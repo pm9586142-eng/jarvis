@@ -120,6 +120,7 @@ enum class SharedAiState {
 
 enum class ScreenDestination {
     OPENING,
+    CLOUD_LIVE,
     DASHBOARD,
     CHAT,
     VOICE_HUD,
@@ -225,6 +226,23 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    fun resolveEffectiveCloudAppUrl(): String {
+        val customCloud = userPreferences.value.cloudAppUrl.trim().trimEnd('/')
+            .ifBlank { prefs.getString(KEY_CLOUD_APP_URL, "").orEmpty().trim().trimEnd('/') }
+        if (customCloud.startsWith("http://") || customCloud.startsWith("https://")) {
+            return customCloud
+        }
+        val remoteLiveUrl = _ecosystemConfig.value.liveWebUrl.trim().trimEnd('/')
+        if (remoteLiveUrl.startsWith("http://") || remoteLiveUrl.startsWith("https://")) {
+            return remoteLiveUrl
+        }
+        val backend = resolveEffectiveBackendUrl()
+        if (backend.startsWith("http://") || backend.startsWith("https://")) {
+            return backend
+        }
+        return DEFAULT_CLOUD_APP_URL
+    }
+
     val voiceManager = JarvisVoiceManager(
         context = application,
         backendUrlProvider = { resolveEffectiveBackendUrl() }
@@ -276,7 +294,24 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
 
     // Navigation & Screen Stack
     private val screenStack = mutableListOf<ScreenDestination>()
-    private val _currentScreen = MutableStateFlow(ScreenDestination.CHAT)
+    private val _cloudReloadNonce = MutableStateFlow(0L)
+    val cloudReloadNonce: StateFlow<Long> = _cloudReloadNonce.asStateFlow()
+
+    private fun computeInitialDestination(): ScreenDestination {
+        val cloudEnabled = prefs.getBoolean(KEY_CLOUD_APP_MODE_ENABLED, true)
+        val buildOrMirrorUrl = prefs.getString(KEY_CLOUD_APP_URL, "").orEmpty().trim()
+            .ifBlank { BuildConfig.BACKEND_URL.trim() }
+            .ifBlank { DEFAULT_CLOUD_APP_URL }
+        val hasValidUrl = !buildOrMirrorUrl.equals("UNSET", ignoreCase = true) &&
+            (buildOrMirrorUrl.startsWith("http://") || buildOrMirrorUrl.startsWith("https://"))
+        return if (cloudEnabled && hasValidUrl && networkStateManager.isOnline.value) {
+            ScreenDestination.CLOUD_LIVE
+        } else {
+            ScreenDestination.CHAT
+        }
+    }
+
+    private val _currentScreen = MutableStateFlow(computeInitialDestination())
     val currentScreen: StateFlow<ScreenDestination> = _currentScreen.asStateFlow()
 
     // Agent & Language
@@ -797,8 +832,17 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
         return if (screenStack.isNotEmpty()) {
             _currentScreen.value = screenStack.removeAt(screenStack.size - 1)
             true
-        } else if (_currentScreen.value != ScreenDestination.CHAT && _currentScreen.value != ScreenDestination.OPENING) {
-            _currentScreen.value = ScreenDestination.CHAT
+        } else if (
+            _currentScreen.value != ScreenDestination.CHAT &&
+            _currentScreen.value != ScreenDestination.CLOUD_LIVE &&
+            _currentScreen.value != ScreenDestination.OPENING
+        ) {
+            val fallbackRoot = if (userPreferences.value.cloudAppModeEnabled && networkStateManager.isOnline.value) {
+                ScreenDestination.CLOUD_LIVE
+            } else {
+                ScreenDestination.CHAT
+            }
+            _currentScreen.value = fallbackRoot
             true
         } else {
             false
@@ -1230,6 +1274,38 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
             syncRemoteConfigInternal(manual = true)
             refreshBackendConnection()
         }
+    }
+
+    fun updateCloudAppModeEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_CLOUD_APP_MODE_ENABLED, enabled).apply()
+        viewModelScope.launch {
+            preferencesRepo.setCloudAppModeEnabled(enabled)
+        }
+    }
+
+    fun updateCloudAppUrl(url: String) {
+        val cleaned = url.trim().trimEnd('/')
+        prefs.edit().putString(KEY_CLOUD_APP_URL, cleaned).apply()
+        viewModelScope.launch {
+            preferencesRepo.setCloudAppUrl(cleaned)
+            _cloudReloadNonce.value = System.currentTimeMillis()
+        }
+    }
+
+    fun openCloudLiveWorkspace() {
+        updateCloudAppModeEnabled(true)
+        screenStack.clear()
+        _currentScreen.value = ScreenDestination.CLOUD_LIVE
+    }
+
+    fun switchToNativeWorkspace() {
+        screenStack.clear()
+        _currentScreen.value = ScreenDestination.CHAT
+    }
+
+    fun triggerCloudLiveReload() {
+        _cloudReloadNonce.value = System.currentTimeMillis()
+        syncRemoteConfigNow()
     }
 
     fun updateAiRoutingMode(mode: AndroidAiRoutingMode) {
@@ -3888,6 +3964,9 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
         const val DEFAULT_SESSION_ID = "default_session"
         const val DEFAULT_SESSION_TITLE = "Primary Neural Link"
         const val NEW_SESSION_TITLE = "New Neural Session"
+        const val KEY_CLOUD_APP_MODE_ENABLED = "cloud_app_mode_enabled"
+        const val KEY_CLOUD_APP_URL = "cloud_app_url"
+        const val DEFAULT_CLOUD_APP_URL = "https://jarvis-gray-three-59.vercel.app"
 
         fun buildAutoSessionTitle(firstMessage: String): String {
             val cleaned = firstMessage.trim().replace(Regex("\\s+"), " ")

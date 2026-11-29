@@ -214,12 +214,12 @@ export const MediaMiniPlayer: React.FC<MediaMiniPlayerProps> = ({
             </button>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 min-w-[138px]">
             <button
               type="button"
               onClick={onToggleMute}
               aria-label={mediaState.isMuted ? 'Unmute media' : 'Mute media'}
-              className="p-1.5 rounded-lg bg-[#0D1527] border border-slate-700 hover:border-cyan-400/50 text-cyan-300 cursor-pointer"
+              className="p-1.5 rounded-lg bg-[#0D1527] border border-slate-700 hover:border-cyan-400/50 text-cyan-300 cursor-pointer shrink-0"
             >
               {mediaState.isMuted || mediaState.volume === 0 ? (
                 <VolumeX className="w-3.5 h-3.5 text-amber-300" />
@@ -227,15 +227,38 @@ export const MediaMiniPlayer: React.FC<MediaMiniPlayerProps> = ({
                 <Volume2 className="w-3.5 h-3.5" />
               )}
             </button>
-            <input
-              type="range"
-              min={0}
-              max={100}
-              value={mediaState.isMuted ? 0 : mediaState.volume}
-              aria-label="Mini player volume"
-              onChange={(e) => onVolumeChange(Number(e.target.value))}
-              className="w-20 accent-cyan-400 cursor-pointer"
-            />
+            {(() => {
+              const effectiveVolume = mediaState.isMuted ? 0 : Math.max(0, Math.min(100, Math.round(mediaState.volume)));
+              return (
+                <div className="flex items-center gap-1.5 flex-1">
+                  <input
+                    type="range"
+                    data-testid="mini-player-volume-slider"
+                    min={0}
+                    max={100}
+                    step={1}
+                    value={effectiveVolume}
+                    aria-label="Mini player volume"
+                    aria-valuemin={0}
+                    aria-valuemax={100}
+                    aria-valuenow={effectiveVolume}
+                    aria-valuetext={`${effectiveVolume}%`}
+                    onInput={(e) => onVolumeChange(Number((e.target as HTMLInputElement).value))}
+                    onChange={(e) => onVolumeChange(Number(e.target.value))}
+                    style={{
+                      background: `linear-gradient(to right, #22d3ee 0%, #38bdf8 ${effectiveVolume}%, rgba(30, 41, 59, 0.95) ${effectiveVolume}%, rgba(30, 41, 59, 0.95) 100%)`,
+                    }}
+                    className="w-24 h-1.5 rounded-full appearance-none accent-cyan-400 cursor-pointer"
+                  />
+                  <span
+                    data-testid="mini-player-volume-value"
+                    className="font-mono-hud text-[10px] text-cyan-300/90 w-7 text-right tabular-nums shrink-0"
+                  >
+                    {effectiveVolume}%
+                  </span>
+                </div>
+              );
+            })()}
           </div>
         </div>
       </div>

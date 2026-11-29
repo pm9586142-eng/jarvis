@@ -44,6 +44,7 @@ import com.example.ui.ScreenDestination
 import com.example.ui.components.CinematicOpeningScreen
 import com.example.ui.screens.AiChatScreen
 import com.example.ui.screens.AutomationScreen
+import com.example.ui.screens.CloudWebWorkspaceScreen
 import com.example.ui.screens.EcosystemDiagnosticsScreen
 import com.example.ui.screens.InsightsScreen
 import com.example.ui.screens.MainDashboardScreen
@@ -87,7 +88,11 @@ class MainActivity : ComponentActivity() {
                 val telemetry by viewModel.telemetry.collectAsState()
                 val memoryBanner by viewModel.memorySavedBanner.collectAsState()
 
-                BackHandler(enabled = currentScreen != ScreenDestination.CHAT && currentScreen != ScreenDestination.OPENING) {
+                BackHandler(
+                    enabled = currentScreen != ScreenDestination.CHAT &&
+                        currentScreen != ScreenDestination.CLOUD_LIVE &&
+                        currentScreen != ScreenDestination.OPENING
+                ) {
                     viewModel.navigateBack()
                 }
 
@@ -121,6 +126,7 @@ class MainActivity : ComponentActivity() {
                                         }
                                     )
                                 }
+                                ScreenDestination.CLOUD_LIVE -> CloudWebWorkspaceScreen(viewModel)
                                 ScreenDestination.DASHBOARD -> MainDashboardScreen(viewModel)
                                 ScreenDestination.CHAT -> AiChatScreen(viewModel)
                                 ScreenDestination.VOICE_HUD -> VoiceHudScreen(viewModel)

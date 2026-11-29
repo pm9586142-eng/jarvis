@@ -34,6 +34,13 @@ import {
   setStoredAccessToken,
 } from '../services/api';
 import { AvailableVoiceOption, getAvailableVoices } from '../services/voice';
+import {
+  getNativeAndroidAppVersion,
+  isRunningInAndroidApk,
+  requestOpenNativeScreen,
+  switchToNativeOfflineUi,
+  syncLatestCloudBuild,
+} from '../services/nativeBridge';
 import { LocalModelManagerPanel } from '../components/LocalModelManagerPanel';
 import { HUD_THEME_PRESET_LIST } from '../services/sharedAiState.js';
 import {
@@ -196,12 +203,61 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     window.setTimeout(() => setVaultNotice(null), 2600);
   };
 
+  const inAndroidApk = isRunningInAndroidApk();
+  const nativeVersion = getNativeAndroidAppVersion();
+
   return (
     <div className="space-y-6">
       {vaultNotice && (
         <div className="glass-panel rounded-xl px-4 py-2.5 border border-emerald-400/50 bg-emerald-500/15 flex items-center gap-2 font-mono-hud text-xs text-emerald-300">
           <CheckCircle2 className="w-4 h-4 shrink-0" />
           <span>{vaultNotice}</span>
+        </div>
+      )}
+
+      {inAndroidApk && (
+        <div
+          className="glass-panel rounded-2xl p-5 border border-cyan-400/40 bg-cyan-500/10 space-y-3"
+          data-testid="android-apk-live-sync-card"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Cloud className="w-4 h-4 text-cyan-300" />
+              <h3 className="font-mono-hud text-xs font-bold text-cyan-300 tracking-wider">
+                ANDROID APK • LIVE AI STUDIO SYNC ACTIVE
+              </h3>
+            </div>
+            <span className="px-2 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/40 font-mono-hud text-[10px] text-emerald-300">
+              APK v{nativeVersion || '1.0'}
+            </span>
+          </div>
+          <p className="text-xs text-slate-300">
+            All features and UI updates deployed from AI Studio automatically appear here without
+            rebuilding the APK.
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() => syncLatestCloudBuild()}
+              className="px-3 py-2 rounded-lg bg-cyan-500/20 border border-cyan-400/50 text-cyan-200 font-mono-hud text-xs font-semibold cursor-pointer"
+            >
+              PULL LATEST UPDATE
+            </button>
+            <button
+              type="button"
+              onClick={() => requestOpenNativeScreen('SETTINGS')}
+              className="px-3 py-2 rounded-lg bg-[#0D1527] border border-slate-700 text-slate-200 font-mono-hud text-xs cursor-pointer"
+            >
+              APK LIVE URL SETTINGS
+            </button>
+            <button
+              type="button"
+              onClick={() => switchToNativeOfflineUi()}
+              className="px-3 py-2 rounded-lg bg-violet-500/15 border border-violet-400/40 text-violet-200 font-mono-hud text-xs cursor-pointer"
+            >
+              SWITCH TO NATIVE OFFLINE UI
+            </button>
+          </div>
         </div>
       )}
 

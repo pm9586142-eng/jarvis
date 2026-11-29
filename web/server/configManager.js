@@ -25,6 +25,7 @@ export const DEFAULT_CONFIG = {
   apiVersion: '2026-11',
   minClientVersionAndroid: '1.0',
   minClientVersionWeb: '2.0.0',
+  liveWebUrl: (process.env.LIVE_WEB_URL || '').trim(),
   defaultModel: 'gemini-3.8-flash',
   fallbackModel: 'gemini-3.8-flash',
   activeProvider: 'gemini',

@@ -25,6 +25,7 @@ import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material.icons.filled.ChatBubbleOutline
 import androidx.compose.material.icons.filled.ChevronLeft
+import androidx.compose.material.icons.filled.CloudSync
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.Edit
@@ -72,6 +73,7 @@ import com.example.ui.theme.ObsidianGlass
 import com.example.ui.theme.ObsidianGlassBorder
 import com.example.ui.theme.ObsidianSurface
 import com.example.ui.theme.QuantumGold
+import com.example.ui.theme.SentinelEmerald
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -331,6 +333,17 @@ fun ChatSidebarContent(
                 SidebarSectionHeader("WORKSPACE", IceBlueBright)
             }
 
+            item(key = "nav_cloud_live") {
+                SidebarNavButton(
+                    icon = Icons.Default.CloudSync,
+                    label = "Live Cloud UI",
+                    subtitle = "Auto-Updated AI Studio View",
+                    accent = SentinelEmerald,
+                    isSelected = false,
+                    tag = "sidebar_cloud_live_btn",
+                    onClick = { onNavigate(ScreenDestination.CLOUD_LIVE) }
+                )
+            }
             item(key = "nav_home") {
                 SidebarNavButton(
                     icon = Icons.Default.Home,

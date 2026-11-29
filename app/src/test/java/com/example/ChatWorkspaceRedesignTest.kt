@@ -1,15 +1,23 @@
 package com.example
 
 import android.app.Application
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
+import com.example.agents.JarvisAgent
+import com.example.data.db.ChatSessionEntity
 import com.example.data.db.ConversationEntity
 import com.example.ui.JarvisViewModel
 import com.example.ui.ScreenDestination
+import com.example.ui.components.ChatSidebarContent
 import com.example.ui.components.resolveChatInlineMedia
 import com.example.ui.screens.AiChatScreen
 import com.example.ui.screens.YouTubeMediaScreen
@@ -23,14 +31,14 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36])
+@Config(sdk = [36], qualifiers = "w411dp-h1400dp")
 class ChatWorkspaceRedesignTest {
 
     @get:Rule
     val composeTestRule = createComposeRule()
 
     @Test
-    fun `AiChatScreen renders full-screen workspace, sidebar sections, and full bottom composer`() {
+    fun `AiChatScreen renders full-screen workspace, sidebar drawer trigger, and full bottom composer`() {
         val app = ApplicationProvider.getApplicationContext<Application>()
         val vm = JarvisViewModel(app)
 
@@ -57,28 +65,73 @@ class ChatWorkspaceRedesignTest {
         composeTestRule.onNodeWithTag("chat_input_field").assertExists()
         composeTestRule.onNodeWithTag("chat_send_button").assertExists()
 
-        // Open sidebar drawer and verify ChatGPT-style sections
+        // Navigate cleanly to Voice Mode via voice conversation composer button while workspace is active
+        composeTestRule.onNodeWithTag("chat_voice_conversation_btn").performClick()
+        composeTestRule.mainClock.advanceTimeBy(150)
+        assertEquals(ScreenDestination.VOICE_HUD, vm.currentScreen.value)
+
+        // Open sidebar drawer and verify core drawer controls
         composeTestRule.onNodeWithTag("open_sessions_drawer_btn").performClick()
         composeTestRule.mainClock.advanceTimeBy(400)
-        composeTestRule.waitForIdle()
 
         composeTestRule.onNodeWithTag("drawer_new_chat_button").assertExists()
         composeTestRule.onNodeWithTag("session_search_input").assertExists()
         composeTestRule.onNodeWithTag("sidebar_settings_btn").assertExists()
-        composeTestRule.onNodeWithTag("chat_sidebar_scroll")
-            .performScrollToNode(androidx.compose.ui.test.hasText("JARVIS Agent"))
-        composeTestRule.onNodeWithText("JARVIS Agent").assertExists()
-        composeTestRule.onNodeWithTag("chat_sidebar_scroll")
-            .performScrollToNode(androidx.compose.ui.test.hasText("VERONICA Agent"))
-        composeTestRule.onNodeWithText("VERONICA Agent").assertExists()
-        composeTestRule.onNodeWithTag("chat_sidebar_scroll")
-            .performScrollToNode(androidx.compose.ui.test.hasText("DUM-E Agent"))
-        composeTestRule.onNodeWithText("DUM-E Agent").assertExists()
+    }
 
-        // Navigate cleanly to Voice Mode via voice conversation composer button
-        composeTestRule.onNodeWithTag("chat_voice_conversation_btn").performClick()
-        composeTestRule.mainClock.advanceTimeBy(150)
-        assertEquals(ScreenDestination.VOICE_HUD, vm.currentScreen.value)
+    @Test
+    fun `ChatSidebarContent displays Saved, Recent, Agents, Workspace Modules, Clear History, and Settings`() {
+        val savedSession = ChatSessionEntity(
+            id = "s_saved",
+            title = "Quantum Notes",
+            agentName = "JARVIS",
+            isSaved = true
+        )
+        val recentSession = ChatSessionEntity(
+            id = "s_recent",
+            title = "Daily Recap",
+            agentName = "VERONICA",
+            isSaved = false
+        )
+
+        composeTestRule.setContent {
+            JarvisTheme {
+                Box(modifier = Modifier.width(300.dp).height(1100.dp)) {
+                    ChatSidebarContent(
+                        sessions = listOf(savedSession, recentSession),
+                        activeSessionId = "s_saved",
+                        sessionSearchQuery = "",
+                        onSessionSearchChange = {},
+                        selectedAgent = JarvisAgent.JARVIS_PRIME,
+                        customAgents = emptyList(),
+                        selectedCustomAgent = null,
+                        showCollapseButton = true,
+                        onCollapse = {},
+                        onNewChat = {},
+                        onSelectSession = {},
+                        onToggleSaveSession = {},
+                        onRenameSession = {},
+                        onDeleteSession = {},
+                        onSelectAgent = {},
+                        onSelectCustomAgent = {},
+                        onNavigate = {},
+                        onClearHistory = {},
+                        hasMessagesInActiveSession = true
+                    )
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("drawer_new_chat_button").assertExists()
+        composeTestRule.onNodeWithTag("session_search_input").assertExists()
+        composeTestRule.onNodeWithText("SAVED CONVERSATIONS (1)").assertExists()
+        composeTestRule.onNodeWithText("RECENT CONVERSATIONS").assertExists()
+        composeTestRule.onNodeWithText("JARVIS Agent").assertExists()
+        composeTestRule.onNodeWithText("VERONICA Agent").assertExists()
+        composeTestRule.onNodeWithText("DUM-E Agent").assertExists()
+        composeTestRule.onNodeWithTag("sidebar_clear_history_btn").assertExists()
+        composeTestRule.onNodeWithTag("sidebar_settings_btn").assertExists()
     }
 
     @Test

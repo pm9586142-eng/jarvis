@@ -168,6 +168,8 @@ data class JarvisUserPreferences(
     val aiRoutingMode: AndroidAiRoutingMode = AndroidAiRoutingMode.HYBRID,
     val openJarvisServiceUrl: String = "",
     val customBackendUrl: String = "",
+    val cloudAppModeEnabled: Boolean = true,
+    val cloudAppUrl: String = "",
     val cachedRemoteConfigJson: String = "",
     val weatherCityName: String = JarvisPreferencesRepository.DEFAULT_WEATHER_CITY,
     val weatherLatitude: Double = JarvisPreferencesRepository.DEFAULT_WEATHER_LAT,
@@ -216,6 +218,8 @@ class JarvisPreferencesRepository(context: Context) {
                 aiRoutingMode = routingMode,
                 openJarvisServiceUrl = prefs[KEY_OPENJARVIS_SERVICE_URL] ?: "",
                 customBackendUrl = prefs[KEY_CUSTOM_BACKEND_URL] ?: "",
+                cloudAppModeEnabled = prefs[KEY_CLOUD_APP_MODE_ENABLED] ?: true,
+                cloudAppUrl = prefs[KEY_CLOUD_APP_URL] ?: "",
                 cachedRemoteConfigJson = prefs[KEY_CACHED_REMOTE_CONFIG_JSON] ?: "",
                 weatherCityName = prefs[KEY_WEATHER_CITY_NAME]?.takeIf { it.isNotBlank() } ?: DEFAULT_WEATHER_CITY,
                 weatherLatitude = prefs[KEY_WEATHER_LAT] ?: DEFAULT_WEATHER_LAT,
@@ -307,6 +311,14 @@ class JarvisPreferencesRepository(context: Context) {
         dataStore.edit { it[KEY_CUSTOM_BACKEND_URL] = url.trim().trimEnd('/') }
     }
 
+    suspend fun setCloudAppModeEnabled(enabled: Boolean) {
+        dataStore.edit { it[KEY_CLOUD_APP_MODE_ENABLED] = enabled }
+    }
+
+    suspend fun setCloudAppUrl(url: String) {
+        dataStore.edit { it[KEY_CLOUD_APP_URL] = url.trim().trimEnd('/') }
+    }
+
     suspend fun setCachedRemoteConfigJson(json: String) {
         dataStore.edit { it[KEY_CACHED_REMOTE_CONFIG_JSON] = json }
     }
@@ -345,6 +357,8 @@ class JarvisPreferencesRepository(context: Context) {
         private val KEY_AI_ROUTING_MODE = stringPreferencesKey("ai_routing_mode")
         private val KEY_OPENJARVIS_SERVICE_URL = stringPreferencesKey("openjarvis_service_url")
         private val KEY_CUSTOM_BACKEND_URL = stringPreferencesKey("custom_backend_url")
+        private val KEY_CLOUD_APP_MODE_ENABLED = booleanPreferencesKey("cloud_app_mode_enabled")
+        private val KEY_CLOUD_APP_URL = stringPreferencesKey("cloud_app_url")
         private val KEY_CACHED_REMOTE_CONFIG_JSON = stringPreferencesKey("cached_remote_config_json")
         private val KEY_WEATHER_CITY_NAME = stringPreferencesKey("weather_city_name")
         private val KEY_WEATHER_LAT = doublePreferencesKey("weather_lat")

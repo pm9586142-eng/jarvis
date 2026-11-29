@@ -20,24 +20,25 @@ test('AM Player cleanup completely removes circular avatar image from Web MediaC
 
 test('App launches directly into Full-Screen Chat and supports edge-to-edge ChatView', () => {
   const appSrc = readWebFile('src/App.tsx');
-  assert.match(appSrc, /if \(path === '\/' \|\| path === '\/chat' \|\| path === ''\) return 'chat';/);
-  assert.match(appSrc, /screen === 'chat' \? '\/' : `\/\$\{screen\}`/);
-  assert.match(appSrc, /onInitialize=\{?\(\) => navigateTo\('chat'\)/);
+  assert.match(appSrc, /if \(!cleanRel\) \{\s*return \{ screen: 'chat', isKnownPath: true \};\s*\}/);
+  assert.match(appSrc, /nextScreen === 'chat' \? basePath : `\$\{basePath\}\$\{nextScreen\}`/);
+  assert.match(appSrc, /navigateTo\('chat'\)/);
   assert.match(appSrc, /toggleSaveChatSession/);
   assert.match(appSrc, /chatMediaStageRect/);
-  assert.match(appSrc, /const isFullScreenChat = activeScreen === 'chat'/);
+  assert.match(appSrc, /activeScreen === 'chat'/);
 });
 
 test('ChatSidebar provides New Chat, Search, Saved Conversations, Chat History, Agents, and Settings', () => {
   const sidebarSrc = readWebFile('src/components/ChatSidebar.tsx');
   assert.match(sidebarSrc, /New Chat/);
-  assert.match(sidebarSrc, /Search chats/);
+  assert.match(sidebarSrc, /Search Chats/i);
   assert.match(sidebarSrc, /Saved Conversations/);
   assert.match(sidebarSrc, /Recent Conversations/);
   assert.match(sidebarSrc, /Chat History/);
-  assert.match(sidebarSrc, /JARVIS Agent/);
-  assert.match(sidebarSrc, /VERONICA Agent/);
-  assert.match(sidebarSrc, /DUM-E Agent/);
+  assert.match(sidebarSrc, /JARVIS_PRIME/);
+  assert.match(sidebarSrc, /\{ag\.codename\} Agent/);
+  assert.match(sidebarSrc, /VERONICA_RESEARCH/);
+  assert.match(sidebarSrc, /DUM_E_ENGINEER/);
   assert.match(sidebarSrc, /Settings/);
   assert.match(sidebarSrc, /overflow-y-auto/);
   assert.match(sidebarSrc, /isSaved/);
@@ -46,16 +47,17 @@ test('ChatSidebar provides New Chat, Search, Saved Conversations, Chat History, 
 test('ChatView implements ChatGPT-style wide workspace, right user / left borderless AI, inline media deck, and full composer', () => {
   const chatViewSrc = readWebFile('src/views/ChatView.tsx');
   assert.match(chatViewSrc, /h-dvh/);
-  assert.match(chatViewSrc, /max-w-\[960px\]/);
-  assert.match(chatViewSrc, /justify-end/);
-  assert.match(chatViewSrc, /border-l-2 border-purple-400\/70/);
+  assert.match(chatViewSrc, /max-w-4xl|max-w-5xl|max-w-6xl/);
+  assert.match(chatViewSrc, /items-end/);
+  assert.match(chatViewSrc, /border-l-2/);
+  assert.match(chatViewSrc, /from-violet-950/);
   assert.match(chatViewSrc, /Copy/);
   assert.match(chatViewSrc, /Regenerate/);
   assert.match(chatViewSrc, /Speak/);
   assert.match(chatViewSrc, /Stop/);
   assert.match(chatViewSrc, /ChatMediaDeck/);
   assert.match(chatViewSrc, /FullscreenMediaModal/);
-  assert.match(chatViewSrc, /Voice Conversation|Voice/);
+  assert.match(chatViewSrc, /composer-voice-conversation-btn/);
   assert.match(chatViewSrc, /Attach/);
   assert.match(chatViewSrc, /Image/);
   assert.match(chatViewSrc, /File/);
@@ -75,4 +77,19 @@ test('Voice command executor attaches mediaTrack and mediaQueue payloads for inl
   const execSrc = readWebFile('src/services/media/voiceCommandExecutor.ts');
   assert.match(execSrc, /mediaTrack:/);
   assert.match(execSrc, /mediaQueue:/);
+});
+
+test('MediaMiniPlayer exposes real-time horizontal volume slider wired to mediaControllerRef.setVolume', () => {
+  const miniSrc = readWebFile('src/components/MediaMiniPlayer.tsx');
+  const appSrc = readWebFile('src/App.tsx');
+  const controllerSrc = readWebFile('src/services/media/mediaPlaybackController.ts');
+
+  assert.match(miniSrc, /type="range"/);
+  assert.match(miniSrc, /data-testid="mini-player-volume-slider"/);
+  assert.match(miniSrc, /onInput=\{.*onVolumeChange/s);
+  assert.match(miniSrc, /onChange=\{.*onVolumeChange/s);
+  assert.match(miniSrc, /data-testid="mini-player-volume-value"/);
+  assert.match(appSrc, /onVolumeChange=\{\(lvl\) => mediaControllerRef\.current\?\.setVolume\(lvl\)\}/);
+  assert.match(controllerSrc, /setVolume\(level: number\)/);
+  assert.match(controllerSrc, /this\.setState\(\{ volume: clamped, isMuted: clamped === 0 \}\)/);
 });

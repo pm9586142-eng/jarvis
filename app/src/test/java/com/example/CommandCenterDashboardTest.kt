@@ -28,9 +28,16 @@ class CommandCenterDashboardTest {
     val composeTestRule = createComposeRule()
 
     @Test
-    fun `viewModel launches directly into Full-Screen Chat by default`() {
+    fun `viewModel launches into Cloud Live Workspace when online and switches cleanly to Native Chat`() {
         val app = ApplicationProvider.getApplicationContext<Application>()
         val vm = JarvisViewModel(app)
+        val expectedInitial = if (vm.isNetworkOnline.value) {
+            ScreenDestination.CLOUD_LIVE
+        } else {
+            ScreenDestination.CHAT
+        }
+        assertEquals(expectedInitial, vm.currentScreen.value)
+        vm.switchToNativeWorkspace()
         assertEquals(ScreenDestination.CHAT, vm.currentScreen.value)
         assertTrue(vm.cpuCoreCount >= 1)
     }

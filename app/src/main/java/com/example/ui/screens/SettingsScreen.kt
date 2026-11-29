@@ -120,11 +120,20 @@ fun SettingsScreen(viewModel: JarvisViewModel) {
     var backendUrlDraft by remember {
         mutableStateOf(prefs.customBackendUrl.ifBlank { viewModel.resolveEffectiveBackendUrl() })
     }
+    var cloudAppUrlDraft by remember {
+        mutableStateOf(prefs.cloudAppUrl.ifBlank { viewModel.resolveEffectiveCloudAppUrl() })
+    }
 
     LaunchedEffect(prefs.customBackendUrl) {
         val resolved = prefs.customBackendUrl.ifBlank { viewModel.resolveEffectiveBackendUrl() }
         if (backendUrlDraft.isBlank() && resolved.isNotBlank()) {
             backendUrlDraft = resolved
+        }
+    }
+    LaunchedEffect(prefs.cloudAppUrl) {
+        val resolved = prefs.cloudAppUrl.ifBlank { viewModel.resolveEffectiveCloudAppUrl() }
+        if (cloudAppUrlDraft.isBlank() && resolved.isNotBlank()) {
+            cloudAppUrlDraft = resolved
         }
     }
 
@@ -219,6 +228,117 @@ fun SettingsScreen(viewModel: JarvisViewModel) {
                         fontSize = 11.sp,
                         fontFamily = FontFamily.Monospace
                     )
+                }
+            }
+
+            // AI Studio -> Android Live Cloud UI Sync Card (Zero-Rebuild Feature Updates)
+            NeuralGlassCard(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("settings_cloud_live_card"),
+                borderColor = SentinelEmerald.copy(alpha = 0.5f)
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                imageVector = Icons.Default.Public,
+                                contentDescription = "AI Studio Live Sync",
+                                tint = SentinelEmerald,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "AI STUDIO → ANDROID LIVE SYNC",
+                                color = tokens.textPrimary,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        Text(
+                            text = if (prefs.cloudAppModeEnabled) "AUTO-SYNC ON" else "NATIVE ONLY",
+                            color = if (prefs.cloudAppModeEnabled) SentinelEmerald else QuantumGold,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            fontFamily = FontFamily.Monospace
+                        )
+                    }
+
+                    SettingsToggleRow(
+                        icon = Icons.Default.CloudSync,
+                        title = "Auto-Load Live Web Features",
+                        subtitle = "Automatically receive every AI Studio & Web feature change without reinstalling the APK.",
+                        checked = prefs.cloudAppModeEnabled,
+                        accent = SentinelEmerald,
+                        tag = "settings_cloud_live_switch",
+                        onCheckedChange = { enabled ->
+                            viewModel.updateCloudAppModeEnabled(enabled)
+                            statusNotice = if (enabled) {
+                                "Live AI Studio sync enabled."
+                            } else {
+                                "Switched to built-in Native offline UI."
+                            }
+                        }
+                    )
+
+                    OutlinedTextField(
+                        value = cloudAppUrlDraft,
+                        onValueChange = { cloudAppUrlDraft = it },
+                        label = { Text("Live AI Studio / Web App URL (HTTPS)", fontSize = 11.sp) },
+                        placeholder = { Text("https://jarvis-gray-three-59.vercel.app", fontSize = 12.sp) },
+                        singleLine = true,
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = SentinelEmerald,
+                            unfocusedBorderColor = tokens.glassBorder,
+                            focusedTextColor = tokens.textPrimary,
+                            unfocusedTextColor = tokens.textPrimary,
+                            focusedLabelColor = SentinelEmerald,
+                            unfocusedLabelColor = tokens.textMuted
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("settings_cloud_url_input")
+                    )
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Button(
+                            onClick = {
+                                viewModel.updateCloudAppUrl(cloudAppUrlDraft)
+                                viewModel.openCloudLiveWorkspace()
+                            },
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = SentinelEmerald.copy(alpha = 0.22f),
+                                contentColor = SentinelEmerald
+                            ),
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .defaultMinSize(minHeight = 48.dp)
+                                .testTag("settings_save_launch_cloud_btn")
+                        ) {
+                            Text("SAVE & LAUNCH LIVE", fontSize = 11.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                viewModel.triggerCloudLiveReload()
+                                viewModel.openCloudLiveWorkspace()
+                            },
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .defaultMinSize(minHeight = 48.dp)
+                                .testTag("settings_check_cloud_update_btn")
+                        ) {
+                            Text("RELOAD LATEST", color = accentBright, fontSize = 11.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
+                        }
+                    }
                 }
             }
 

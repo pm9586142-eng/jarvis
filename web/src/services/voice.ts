@@ -26,6 +26,13 @@ import {
   resolveTruthfulVoiceStatus,
   VOICE_STATUS_LABELS,
 } from './voiceFailoverPolicy.js';
+import {
+  isRunningInAndroidApk,
+  speakViaNativeAndroid,
+  startNativeAndroidListening,
+  stopNativeAndroidListening,
+  stopNativeAndroidSpeech,
+} from './nativeBridge';
 
 export {
   buildLocalizedWelcomeSequence,
@@ -102,18 +109,21 @@ function getSpeechRecognitionCtor(): SpeechRecognitionCtor | null {
 }
 
 export function isSpeechRecognitionSupported(): boolean {
-  return Boolean(getSpeechRecognitionCtor());
+  return Boolean(getSpeechRecognitionCtor()) || isRunningInAndroidApk();
 }
 
 export function isSpeechSynthesisSupported(): boolean {
   return (
     typeof window !== 'undefined' &&
-    ('speechSynthesis' in window || typeof Audio !== 'undefined')
+    ('speechSynthesis' in window || typeof Audio !== 'undefined' || isRunningInAndroidApk())
   );
 }
 
 export function isBrowserNativeTtsSupported(): boolean {
-  return typeof window !== 'undefined' && 'speechSynthesis' in window;
+  return (
+    (typeof window !== 'undefined' && 'speechSynthesis' in window) ||
+    isRunningInAndroidApk()
+  );
 }
 
 export function resolveTtsLangForText(text: string, fallbackBcp47: string): string {
@@ -1014,7 +1024,7 @@ export class WebVoiceEngine implements VoiceEngine {
 
   private switchToDeviceFallback(sessionId: number, params: ActiveSpeakParams): void {
     if (sessionId !== this.ttsSessionId || this.isPausedFlag) return;
-    if (isBrowserNativeTtsSupported()) {
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
       this.activePlaybackMode = 'device';
       this.emitVoiceStatus({
         neuralTtsEnabled: params.neuralTtsEnabled,
@@ -1023,6 +1033,32 @@ export class WebVoiceEngine implements VoiceEngine {
       });
       this.speakChunkAtIndex(sessionId, !this.hasDispatchedStartForSession);
       return;
+    }
+
+    if (isRunningInAndroidApk()) {
+      const combined = this.activeSegments.map((s) => s.text).join(' ');
+      if (
+        speakViaNativeAndroid({
+          text: combined,
+          bcp47Lang: params.bcp47Lang,
+          rate: params.rate,
+          pitch: params.pitch,
+          volume: params.volume,
+        })
+      ) {
+        this.activePlaybackMode = 'device';
+        this.emitVoiceStatus({
+          neuralTtsEnabled: params.neuralTtsEnabled,
+          usingBuiltInFallback: true,
+          onVoiceStatusChange: params.onVoiceStatusChange,
+        });
+        params.onStart?.();
+        const doneCb = params.onEnd;
+        this.resetTtsState();
+        this.notifySpeechDuckEnd();
+        doneCb?.();
+        return;
+      }
     }
 
     this.emitVoiceStatus({
@@ -1201,7 +1237,10 @@ export class WebVoiceEngine implements VoiceEngine {
     this.cleanupCurrentAudio();
     this.resetTtsState();
     this.notifySpeechDuckEnd();
-    if (isBrowserNativeTtsSupported()) {
+    if (isRunningInAndroidApk()) {
+      stopNativeAndroidSpeech();
+    }
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
       try {
         window.speechSynthesis.cancel();
       } catch {
@@ -1276,6 +1315,28 @@ export class WebVoiceEngine implements VoiceEngine {
   async startListening(params: ListenOptions): Promise<void> {
     const Ctor = getSpeechRecognitionCtor();
     if (!Ctor) {
+      if (isRunningInAndroidApk()) {
+        this.suspendWakeWordForSpeechOrCapture();
+        this.stopSpeaking();
+        this.notifyListenDuckStart();
+        const started = startNativeAndroidListening(params.bcp47Lang || 'en-IN', {
+          onTranscript: params.onTranscript,
+          onError: (msg, code) => {
+            this.notifyListenDuckEnd();
+            params.onError(msg, code);
+          },
+          onEnd: () => {
+            this.notifyListenDuckEnd();
+            this.scheduleWakeWordResume(550);
+            params.onEnd();
+          },
+        });
+        if (started) {
+          params.onStart();
+          return;
+        }
+        this.notifyListenDuckEnd();
+      }
       params.onError(
         'Voice recognition is not supported in this browser. Try Google Chrome or Microsoft Edge, or type your command below.',
         'unsupported'
@@ -1417,6 +1478,9 @@ export class WebVoiceEngine implements VoiceEngine {
   }
 
   stopListening(): void {
+    if (isRunningInAndroidApk()) {
+      stopNativeAndroidListening();
+    }
     try {
       this.recognition?.stop();
     } catch {

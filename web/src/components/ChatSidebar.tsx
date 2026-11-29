@@ -331,7 +331,7 @@ export const ChatSidebar: React.FC<ChatSidebarProps> = ({
         <section aria-label="Recent Conversations" className="space-y-1">
           <div className="px-2 flex items-center justify-between">
             <span className="font-mono-hud text-[10px] tracking-[0.14em] text-slate-400 uppercase">
-              Recent Conversations
+              Recent Conversations • Chat History
             </span>
             <span className="font-mono-hud text-[10px] text-slate-500">
               {recentSessions.length}

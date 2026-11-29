@@ -76,4 +76,15 @@
     <string name="youtube_tab_browser">WEB BROWSER</string>
     <string name="youtube_browser_title">SAFE WEB LAUNCHER</string>
     <string name="youtube_browser_placeholder">Enter https:// URL to preview or open…</string>
+    <string name="cloud_live_title">AM AI LIVE SYNC</string>
+    <string name="cloud_live_status_online">LIVE SYNC</string>
+    <string name="cloud_live_status_loading">SYNCING</string>
+    <string name="cloud_live_status_offline">OFFLINE FALLBACK</string>
+    <string name="cloud_live_refresh_desc">Reload latest AI Studio update</string>
+    <string name="cloud_live_native_label">Native UI</string>
+    <string name="cloud_live_settings_desc">Open Live Sync settings</string>
+    <string name="cloud_live_error_title">LIVE CLOUD WORKSPACE UNREACHABLE</string>
+    <string name="cloud_live_error_body">Unable to reach your AI Studio or Web deployment right now. Retry when online or continue in the built-in native Android workspace.</string>
+    <string name="cloud_live_retry">RETRY LIVE SYNC</string>
+    <string name="cloud_live_open_native">OPEN NATIVE WORKSPACE</string>
 </resources>

@@ -1,4 +1,5 @@
 import { BrowserTelemetry } from '../types/jarvis';
+import { getAndroidNativeTelemetry } from './nativeBridge';
 
 export const TELEMETRY_INTERVAL_NORMAL_MS = 5000;
 export const TELEMETRY_INTERVAL_POWER_SAVING_MS = 30000;
@@ -33,11 +34,14 @@ interface PerformanceWithMemory extends Performance {
 export async function collectBrowserTelemetry(): Promise<BrowserTelemetry> {
   const nav = navigator as NavigatorWithExtras;
   const perf = performance as PerformanceWithMemory;
+  const nativeApk = getAndroidNativeTelemetry();
 
-  let batteryPercent: number | null = null;
-  let isCharging: boolean | null = null;
+  let batteryPercent: number | null =
+    typeof nativeApk?.batteryLevel === 'number' ? nativeApk.batteryLevel : null;
+  let isCharging: boolean | null =
+    typeof nativeApk?.isCharging === 'boolean' ? nativeApk.isCharging : null;
 
-  if (typeof nav.getBattery === 'function') {
+  if (batteryPercent === null && typeof nav.getBattery === 'function') {
     try {
       const bat = await nav.getBattery();
       batteryPercent = Math.round(bat.level * 100);
@@ -47,18 +51,29 @@ export async function collectBrowserTelemetry(): Promise<BrowserTelemetry> {
     }
   }
 
-  const heapUsedMb = perf.memory
-    ? Math.round(perf.memory.usedJSHeapSize / (1024 * 1024))
-    : null;
-  const heapLimitMb = perf.memory
-    ? Math.round(perf.memory.jsHeapSizeLimit / (1024 * 1024))
-    : null;
+  const heapUsedMb =
+    typeof nativeApk?.ramUsedMb === 'number'
+      ? nativeApk.ramUsedMb
+      : perf.memory
+        ? Math.round(perf.memory.usedJSHeapSize / (1024 * 1024))
+        : null;
+  const heapLimitMb =
+    typeof nativeApk?.ramTotalMb === 'number'
+      ? nativeApk.ramTotalMb
+      : perf.memory
+        ? Math.round(perf.memory.jsHeapSizeLimit / (1024 * 1024))
+        : null;
 
-  const netLabel = !navigator.onLine
+  const online =
+    typeof nativeApk?.isConnected === 'boolean' ? nativeApk.isConnected && navigator.onLine : navigator.onLine;
+
+  const netLabel = !online
     ? 'Offline'
-    : nav.connection?.effectiveType
-      ? `Online (${nav.connection.effectiveType.toUpperCase()})`
-      : 'Online';
+    : nativeApk?.networkType
+      ? nativeApk.networkType
+      : nav.connection?.effectiveType
+        ? `Online (${nav.connection.effectiveType.toUpperCase()})`
+        : 'Online';
 
   let storageUsedMb: number | null = null;
   let storageQuotaMb: number | null = null;
@@ -76,20 +91,32 @@ export async function collectBrowserTelemetry(): Promise<BrowserTelemetry> {
     }
   }
 
+  const deviceMemoryGb =
+    typeof nativeApk?.ramTotalMb === 'number' && nativeApk.ramTotalMb > 0
+      ? Math.round((nativeApk.ramTotalMb / 1024) * 10) / 10
+      : typeof nav.deviceMemory === 'number'
+        ? nav.deviceMemory
+        : null;
+
   return {
-    online: navigator.onLine,
+    online,
     networkType: netLabel,
     batteryPercent,
     isCharging,
-    deviceMemoryGb: typeof nav.deviceMemory === 'number' ? nav.deviceMemory : null,
+    deviceMemoryGb,
     heapUsedMb,
     heapLimitMb,
     storageUsedMb,
     storageQuotaMb,
-    cpuCores: navigator.hardwareConcurrency || 4,
-    platform: navigator.platform || 'Web Browser',
+    cpuCores: nativeApk?.cpuCores || navigator.hardwareConcurrency || 4,
+    platform: nativeApk?.deviceModel
+      ? `Android APK (${nativeApk.deviceModel})`
+      : navigator.platform || 'Web Browser',
     viewport: `${window.innerWidth}×${window.innerHeight}`,
-    uptimeMinutes: Math.floor((Date.now() - bootTimestamp) / 60000),
+    uptimeMinutes:
+      typeof nativeApk?.uptimeMinutes === 'number'
+        ? nativeApk.uptimeMinutes
+        : Math.floor((Date.now() - bootTimestamp) / 60000),
   };
 }
 
