@@ -307,7 +307,7 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
         return if (cloudEnabled && hasValidUrl && networkStateManager.isOnline.value) {
             ScreenDestination.CLOUD_LIVE
         } else {
-            ScreenDestination.CHAT
+            ScreenDestination.DASHBOARD
         }
     }
 
@@ -833,14 +833,14 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
             _currentScreen.value = screenStack.removeAt(screenStack.size - 1)
             true
         } else if (
-            _currentScreen.value != ScreenDestination.CHAT &&
+            _currentScreen.value != ScreenDestination.DASHBOARD &&
             _currentScreen.value != ScreenDestination.CLOUD_LIVE &&
             _currentScreen.value != ScreenDestination.OPENING
         ) {
             val fallbackRoot = if (userPreferences.value.cloudAppModeEnabled && networkStateManager.isOnline.value) {
                 ScreenDestination.CLOUD_LIVE
             } else {
-                ScreenDestination.CHAT
+                ScreenDestination.DASHBOARD
             }
             _currentScreen.value = fallbackRoot
             true
@@ -1300,7 +1300,7 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
 
     fun switchToNativeWorkspace() {
         screenStack.clear()
-        _currentScreen.value = ScreenDestination.CHAT
+        _currentScreen.value = ScreenDestination.DASHBOARD
     }
 
     fun triggerCloudLiveReload() {

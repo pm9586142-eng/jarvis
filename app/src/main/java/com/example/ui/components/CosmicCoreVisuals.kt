@@ -68,6 +68,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
@@ -615,15 +616,32 @@ fun AmReactor12SectorCanvas(
         SharedAiState.IDLE -> tokens.accentBright
     }
 
+    val cycleDuration = when (sharedAiState) {
+        SharedAiState.THINKING -> 8500
+        SharedAiState.SPEAKING -> 10000
+        SharedAiState.LISTENING -> 12000
+        SharedAiState.OFFLINE -> 28000
+        SharedAiState.IDLE -> 18000
+    }
+
     val infinite = rememberInfiniteTransition(label = "arc_reactor")
     val ringRotation by infinite.animateFloat(
         initialValue = 0f,
         targetValue = 360f,
         animationSpec = infiniteRepeatable(
-            animation = tween(18000, easing = LinearEasing),
+            animation = tween(cycleDuration, easing = LinearEasing),
             repeatMode = RepeatMode.Restart
         ),
         label = "reactor_rot"
+    )
+    val breathePulse by infinite.animateFloat(
+        initialValue = 0.96f,
+        targetValue = 1.04f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(2600, easing = LinearEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "reactor_breathe"
     )
 
     Box(
@@ -653,62 +671,143 @@ fun AmReactor12SectorCanvas(
         Canvas(modifier = Modifier.fillMaxSize()) {
             val cx = size.width / 2f
             val cy = size.height / 2f
-            val outerR = minOf(size.width, size.height) * 0.43f * (1f + audioPulse.coerceIn(0f, 1f) * 0.06f)
-            val innerR = outerR * 0.40f
+            val pulseBoost = 1f + (audioPulse.coerceIn(0f, 1f) * 0.08f)
+            val outerR = minOf(size.width, size.height) * 0.38f * breathePulse * pulseBoost
+            val innerR = outerR * 0.45f
+            val pivot = Offset(cx, cy)
 
-            for (i in 0 until 12) {
-                val startAngle = i * 30f + 2.5f
-                drawArc(
-                    color = stateColor.copy(alpha = if (i % 2 == 0) 0.72f else 0.42f),
-                    startAngle = startAngle,
-                    sweepAngle = 25f,
-                    useCenter = false,
-                    topLeft = Offset(cx - outerR, cy - outerR),
-                    size = Size(outerR * 2f, outerR * 2f),
-                    style = Stroke(width = 16f, cap = StrokeCap.Butt)
+            // Soft holographic backdrop aura
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        stateColor.copy(alpha = if (sharedAiState == SharedAiState.OFFLINE) 0.14f else 0.32f),
+                        tokens.accent.copy(alpha = 0.10f),
+                        Color.Transparent
+                    ),
+                    center = pivot,
+                    radius = outerR * 1.55f
+                )
+            )
+
+            // Tilted orbital elliptical planes (reference cosmic hologram signature)
+            rotate(degrees = -16f + (ringRotation * 0.12f), pivot = pivot) {
+                drawOval(
+                    color = stateColor.copy(alpha = 0.30f),
+                    topLeft = Offset(cx - outerR * 1.24f, cy - outerR * 0.44f),
+                    size = Size(outerR * 2.48f, outerR * 0.88f),
+                    style = Stroke(width = 1.6f)
+                )
+            }
+            rotate(degrees = 19f - (ringRotation * 0.10f), pivot = pivot) {
+                drawOval(
+                    color = AtmosphericVioletGlow.copy(alpha = 0.28f),
+                    topLeft = Offset(cx - outerR * 1.18f, cy - outerR * 0.40f),
+                    size = Size(outerR * 2.36f, outerR * 0.80f),
+                    style = Stroke(width = 1.4f)
                 )
             }
 
+            // Outer 12-sector holographic collimator ring
+            for (i in 0 until 12) {
+                val startAngle = i * 30f + 3f + (ringRotation * 0.15f)
+                drawArc(
+                    color = stateColor.copy(alpha = if (i % 2 == 0) 0.72f else 0.36f),
+                    startAngle = startAngle,
+                    sweepAngle = 22f,
+                    useCenter = false,
+                    topLeft = Offset(cx - outerR, cy - outerR),
+                    size = Size(outerR * 2f, outerR * 2f),
+                    style = Stroke(width = 11f, cap = StrokeCap.Butt)
+                )
+            }
+
+            // Fine hairline outer reticle + orbiting particle nodes
+            drawCircle(
+                color = stateColor.copy(alpha = 0.26f),
+                radius = outerR * 1.13f,
+                center = pivot,
+                style = Stroke(width = 1.2f)
+            )
+            for (p in 0 until 6) {
+                val angleRad = Math.toRadians((ringRotation + p * 60f).toDouble())
+                val px = cx + (outerR * 1.13f) * cos(angleRad).toFloat()
+                val py = cy + (outerR * 1.13f) * sin(angleRad).toFloat()
+                drawCircle(
+                    color = if (p % 2 == 0) stateColor.copy(alpha = 0.88f) else Color.White.copy(alpha = 0.78f),
+                    radius = if (p % 2 == 0) 3.2f else 2.0f,
+                    center = Offset(px, py)
+                )
+            }
+
+            // Rotating mid energy arcs
             drawArc(
-                color = QuantumGold.copy(alpha = 0.78f),
+                color = stateColor.copy(alpha = 0.86f),
                 startAngle = ringRotation,
-                sweepAngle = 90f,
+                sweepAngle = 92f,
                 useCenter = false,
-                topLeft = Offset(cx - outerR * 0.72f, cy - outerR * 0.72f),
-                size = Size(outerR * 1.44f, outerR * 1.44f),
-                style = Stroke(width = 4f, cap = StrokeCap.Round)
+                topLeft = Offset(cx - outerR * 0.76f, cy - outerR * 0.76f),
+                size = Size(outerR * 1.52f, outerR * 1.52f),
+                style = Stroke(width = 3.5f, cap = StrokeCap.Round)
             )
             drawArc(
-                color = stateColor.copy(alpha = 0.78f),
-                startAngle = -ringRotation * 1.4f,
-                sweepAngle = 110f,
+                color = AtmosphericVioletGlow.copy(alpha = 0.65f),
+                startAngle = ringRotation + 180f,
+                sweepAngle = 70f,
                 useCenter = false,
-                topLeft = Offset(cx - innerR * 1.25f, cy - innerR * 1.25f),
-                size = Size(innerR * 2.5f, innerR * 2.5f),
-                style = Stroke(width = 4f, cap = StrokeCap.Round)
+                topLeft = Offset(cx - outerR * 0.76f, cy - outerR * 0.76f),
+                size = Size(outerR * 1.52f, outerR * 1.52f),
+                style = Stroke(width = 2.6f, cap = StrokeCap.Round)
+            )
+
+            // Inner glowing core circle
+            drawCircle(
+                color = stateColor.copy(alpha = 0.45f),
+                radius = innerR * 1.12f,
+                center = pivot,
+                style = Stroke(width = 2.2f)
+            )
+            drawArc(
+                color = stateColor.copy(alpha = 0.90f),
+                startAngle = -ringRotation * 1.5f,
+                sweepAngle = 120f,
+                useCenter = false,
+                topLeft = Offset(cx - innerR * 1.12f, cy - innerR * 1.12f),
+                size = Size(innerR * 2.24f, innerR * 2.24f),
+                style = Stroke(width = 3.6f, cap = StrokeCap.Round)
             )
             drawCircle(
                 brush = Brush.radialGradient(
-                    colors = listOf(stateColor.copy(alpha = 0.55f), stateColor.copy(alpha = 0.12f), Color.Transparent),
-                    center = Offset(cx, cy),
-                    radius = innerR * 1.2f
+                    colors = listOf(stateColor.copy(alpha = 0.48f), stateColor.copy(alpha = 0.14f), Color.Transparent),
+                    center = pivot,
+                    radius = innerR * 1.15f
                 )
             )
         }
 
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Text(
-                text = "AM CORE",
-                color = tokens.textPrimary,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.ExtraBold,
-                fontFamily = FontFamily.Monospace
+                text = "AM",
+                color = Color.White,
+                fontSize = 20.sp,
+                fontWeight = FontWeight.Black,
+                letterSpacing = 2.sp,
+                lineHeight = 20.sp
             )
             Text(
-                text = "12 SECTORS",
+                text = "AI",
                 color = stateColor,
-                fontSize = 9.sp,
-                fontFamily = FontFamily.Monospace
+                fontSize = 18.sp,
+                fontWeight = FontWeight.Black,
+                letterSpacing = 3.sp,
+                lineHeight = 18.sp
+            )
+            Text(
+                text = sharedAiState.name,
+                color = tokens.textMuted,
+                fontSize = 8.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                fontFamily = FontFamily.Monospace,
+                letterSpacing = 1.sp
             )
         }
     }

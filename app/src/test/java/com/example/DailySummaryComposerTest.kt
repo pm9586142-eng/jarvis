@@ -109,9 +109,10 @@ class DailySummaryComposerTest {
     }
 
     @Test
-    fun `MainDashboardScreen renders StartupDailySummaryCard and allows dismissing it`() {
+    fun `MainDashboardScreen renders StartupDailySummaryCard in Classic mode and allows dismissing it`() {
         val app = ApplicationProvider.getApplicationContext<Application>()
         val vm = JarvisViewModel(app)
+        vm.updateDashboardLayoutMode(com.example.data.preferences.DashboardLayoutMode.CLASSIC)
 
         composeTestRule.mainClock.autoAdvance = false
         composeTestRule.setContent {
@@ -119,7 +120,7 @@ class DailySummaryComposerTest {
                 MainDashboardScreen(viewModel = vm)
             }
         }
-        composeTestRule.mainClock.advanceTimeBy(200)
+        composeTestRule.mainClock.advanceTimeBy(300)
 
         composeTestRule.onNodeWithTag("startup_daily_summary_card").assertExists()
         composeTestRule.onNodeWithTag("startup_summary_status_badge").assertExists()

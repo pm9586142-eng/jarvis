@@ -18,11 +18,11 @@ test('AM Player cleanup completely removes circular avatar image from Web MediaC
   assert.match(mediaViewSrc, /youtube/i);
 });
 
-test('App launches directly into Full-Screen Chat and supports edge-to-edge ChatView', () => {
+test('App launches directly onto Center Dashboard and supports edge-to-edge ChatView workspace', () => {
   const appSrc = readWebFile('src/App.tsx');
-  assert.match(appSrc, /if \(!cleanRel\) \{\s*return \{ screen: 'chat', isKnownPath: true \};\s*\}/);
-  assert.match(appSrc, /nextScreen === 'chat' \? basePath : `\$\{basePath\}\$\{nextScreen\}`/);
-  assert.match(appSrc, /navigateTo\('chat'\)/);
+  assert.match(appSrc, /if \(!cleanRel\) \{\s*return \{ screen: 'dashboard', isKnownPath: true \};\s*\}/);
+  assert.match(appSrc, /nextScreen === 'dashboard' \? basePath : `\$\{basePath\}\$\{nextScreen\}`/);
+  assert.match(appSrc, /navigateTo\('dashboard'\)/);
   assert.match(appSrc, /toggleSaveChatSession/);
   assert.match(appSrc, /chatMediaStageRect/);
   assert.match(appSrc, /activeScreen === 'chat'/);

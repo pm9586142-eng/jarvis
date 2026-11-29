@@ -89,7 +89,7 @@ class MainActivity : ComponentActivity() {
                 val memoryBanner by viewModel.memorySavedBanner.collectAsState()
 
                 BackHandler(
-                    enabled = currentScreen != ScreenDestination.CHAT &&
+                    enabled = currentScreen != ScreenDestination.DASHBOARD &&
                         currentScreen != ScreenDestination.CLOUD_LIVE &&
                         currentScreen != ScreenDestination.OPENING
                 ) {
@@ -117,7 +117,7 @@ class MainActivity : ComponentActivity() {
                                     CinematicOpeningScreen(
                                         telemetry = telemetry,
                                         onInitializeJarvis = {
-                                            viewModel.navigateTo(ScreenDestination.CHAT)
+                                            viewModel.navigateTo(ScreenDestination.DASHBOARD)
                                             viewModel.speakDailySummary(prefix = "Biometric match verified.")
                                         },
                                         onEnterVoiceMode = {

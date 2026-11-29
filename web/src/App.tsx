@@ -300,7 +300,7 @@ function getNormalizedBasePath(): string {
 }
 
 function resolveScreenFromLocation(): { screen: ScreenId; isKnownPath: boolean } {
-  if (typeof window === 'undefined') return { screen: 'chat', isKnownPath: true };
+  if (typeof window === 'undefined') return { screen: 'dashboard', isKnownPath: true };
   try {
     const basePath = getNormalizedBasePath();
     let relPath = window.location.pathname;
@@ -309,15 +309,15 @@ function resolveScreenFromLocation(): { screen: ScreenId; isKnownPath: boolean }
     }
     const cleanRel = relPath.replace(/^\/+|\/+$/g, '');
     if (!cleanRel) {
-      return { screen: 'chat', isKnownPath: true };
+      return { screen: 'dashboard', isKnownPath: true };
     }
     const segment = cleanRel.split('/')[0]?.toLowerCase() as ScreenId | '';
     if (segment && VALID_SCREENS.has(segment)) {
       return { screen: segment, isKnownPath: true };
     }
-    return { screen: 'chat', isKnownPath: false };
+    return { screen: 'dashboard', isKnownPath: false };
   } catch {
-    return { screen: 'chat', isKnownPath: true };
+    return { screen: 'dashboard', isKnownPath: true };
   }
 }
 
@@ -391,7 +391,7 @@ export const App: React.FC = () => {
       if (typeof window !== 'undefined') {
         try {
           const basePath = getNormalizedBasePath();
-          const targetUrl = nextScreen === 'chat' ? basePath : `${basePath}${nextScreen}`;
+          const targetUrl = nextScreen === 'dashboard' ? basePath : `${basePath}${nextScreen}`;
           if (window.location.pathname !== targetUrl) {
             window.history.pushState({ screen: nextScreen }, '', targetUrl);
           }
@@ -407,7 +407,7 @@ export const App: React.FC = () => {
     // Cleanly normalize unknown deep paths to the base SPA route without page reload
     if (!initialRoute.isKnownPath && typeof window !== 'undefined') {
       try {
-        window.history.replaceState({ screen: 'chat' }, '', getNormalizedBasePath());
+        window.history.replaceState({ screen: 'dashboard' }, '', getNormalizedBasePath());
       } catch {
         // Ignore history restrictions
       }
@@ -3849,7 +3849,7 @@ export const App: React.FC = () => {
             if (unlockAudio) {
               unlockBrowserAudio();
             }
-            navigateTo('chat');
+            navigateTo('dashboard');
             if (unlockAudio && (settings.welcomeGreetingEnabled ?? true) && !settings.voiceMuted) {
               hasAttemptedSessionWelcomeRef.current = true;
               playWelcomeSequence({ isAuto: false });
@@ -4036,7 +4036,9 @@ export const App: React.FC = () => {
           <SidebarNav
             activeScreen={activeScreen}
             activeNavKey={activeNavKey}
+            mediaSection={mediaSection}
             isOpenMobile={mobileMenuOpen}
+            reducedMotion={effectiveReducedMotion}
             onSelect={(scr: ScreenId, action?: NavCommandAction, navKey?: string) => {
               navigateTo(scr, {
                 navKey: navKey || (scr === 'dashboard' ? 'command_center' : scr),
@@ -4059,81 +4061,89 @@ export const App: React.FC = () => {
           />
 
           <div className="flex-1 min-w-0 flex flex-col">
-            <HeaderHud
-              title={meta.title}
-              subtitle={meta.subtitle}
-              connectionState={connectionState}
-              telemetry={telemetry}
-              securityReport={securityReport}
-              language={language}
-              reducedMotion={effectiveReducedMotion}
-              isListening={isListening}
-              isSpeaking={isSpeaking}
-              audioLevel={audioLevel}
-              layoutMode={layoutMode}
-              themeMode={settings.themeMode || 'dark'}
-              hudThemePreset={activeHudThemePreset}
-              resolvedTheme={resolvedTheme}
-              tasks={tasks}
-              memories={memories}
-              sessions={sessions}
-              securityLogs={securityLogs}
-              activeEngine={activeEngine}
-              localModelReady={localModelReady}
-              pendingSyncCount={pendingSyncCount}
-              classicMode={effectiveClassicMode}
-              wakeWordLegacyJarvis={Boolean(settings.wakeWordLegacyJarvisAlias)}
-              canInstallPwa={canInstallPwa}
-              onInstallPwa={() => void triggerPwaInstallPrompt().then(() => setCanInstallPwa(false))}
-              onToggleClassicMode={() => {
-                if (classicUrlOverride && typeof window !== 'undefined') {
-                  setClassicUrlOverride(false);
-                  try {
-                    const url = new URL(window.location.href);
-                    url.searchParams.delete('classic');
-                    window.history.replaceState({}, '', url.toString());
-                  } catch {
-                    // ignore
+            {!(activeScreen === 'dashboard' && !effectiveClassicMode) && (
+              <HeaderHud
+                title={meta.title}
+                subtitle={meta.subtitle}
+                connectionState={connectionState}
+                telemetry={telemetry}
+                securityReport={securityReport}
+                language={language}
+                reducedMotion={effectiveReducedMotion}
+                isListening={isListening}
+                isSpeaking={isSpeaking}
+                audioLevel={audioLevel}
+                layoutMode={layoutMode}
+                themeMode={settings.themeMode || 'dark'}
+                hudThemePreset={activeHudThemePreset}
+                resolvedTheme={resolvedTheme}
+                tasks={tasks}
+                memories={memories}
+                sessions={sessions}
+                securityLogs={securityLogs}
+                activeEngine={activeEngine}
+                localModelReady={localModelReady}
+                pendingSyncCount={pendingSyncCount}
+                classicMode={effectiveClassicMode}
+                wakeWordLegacyJarvis={Boolean(settings.wakeWordLegacyJarvisAlias)}
+                canInstallPwa={canInstallPwa}
+                onInstallPwa={() => void triggerPwaInstallPrompt().then(() => setCanInstallPwa(false))}
+                onToggleClassicMode={() => {
+                  if (classicUrlOverride && typeof window !== 'undefined') {
+                    setClassicUrlOverride(false);
+                    try {
+                      const url = new URL(window.location.href);
+                      url.searchParams.delete('classic');
+                      window.history.replaceState({}, '', url.toString());
+                    } catch {
+                      // ignore
+                    }
                   }
+                  setSettings((prev) => ({ ...prev, classicMode: !effectiveClassicMode }));
+                }}
+                onStopAudio={() => {
+                  if (isListening) stopVoiceCapture();
+                  if (isSpeaking) stopSpeaking();
+                }}
+                onLanguageChange={(lang) => setLanguage(lang)}
+                onToggleLayoutMode={() =>
+                  setLayoutMode((prev) =>
+                    prev === 'command' ? 'compact' : prev === 'compact' ? 'focus' : 'command'
+                  )
                 }
-                setSettings((prev) => ({ ...prev, classicMode: !effectiveClassicMode }));
-              }}
-              onStopAudio={() => {
-                if (isListening) stopVoiceCapture();
-                if (isSpeaking) stopSpeaking();
-              }}
-              onLanguageChange={(lang) => setLanguage(lang)}
-              onToggleLayoutMode={() =>
-                setLayoutMode((prev) =>
-                  prev === 'command' ? 'compact' : prev === 'compact' ? 'focus' : 'command'
-                )
-              }
-              onSelectHudThemePreset={handleSelectHudThemePreset}
-              onToggleTheme={() =>
-                setSettings((prev) => {
-                  const nextTheme = resolvedTheme === 'dark' ? 'light' : 'dark';
-                  return {
-                    ...prev,
-                    themeMode: nextTheme,
-                    hudThemePreset: nextTheme === 'light' ? 'light_hud' : 'cosmic',
-                  };
-                })
-              }
-              onRetryConnection={refreshHealth}
-              onNavigate={(scr) => navigateTo(scr)}
-              onSelectSession={(sid) => selectChatSession(sid)}
-              onOpenMenu={() => setMobileMenuOpen(true)}
-              mediaPlayingTitle={
-                mediaState.isPlayerVisible && mediaState.currentTrack
-                  ? mediaState.currentTrack.title
-                  : null
-              }
-              isMediaPlaying={mediaState.status === 'playing'}
-              isWakeWordActive={isWakeWordActive}
-              reactorState={reactorState}
-            />
+                onSelectHudThemePreset={handleSelectHudThemePreset}
+                onToggleTheme={() =>
+                  setSettings((prev) => {
+                    const nextTheme = resolvedTheme === 'dark' ? 'light' : 'dark';
+                    return {
+                      ...prev,
+                      themeMode: nextTheme,
+                      hudThemePreset: nextTheme === 'light' ? 'light_hud' : 'cosmic',
+                    };
+                  })
+                }
+                onRetryConnection={refreshHealth}
+                onNavigate={(scr) => navigateTo(scr)}
+                onSelectSession={(sid) => selectChatSession(sid)}
+                onOpenMenu={() => setMobileMenuOpen(true)}
+                mediaPlayingTitle={
+                  mediaState.isPlayerVisible && mediaState.currentTrack
+                    ? mediaState.currentTrack.title
+                    : null
+                }
+                isMediaPlaying={mediaState.status === 'playing'}
+                isWakeWordActive={isWakeWordActive}
+                reactorState={reactorState}
+              />
+            )}
 
-            <main className="flex-1 p-3 sm:p-5 max-w-[1600px] w-full mx-auto">
+            <main
+              className={
+                activeScreen === 'dashboard' && !effectiveClassicMode
+                  ? 'flex-1 w-full mx-auto'
+                  : 'flex-1 p-3 sm:p-5 max-w-[1600px] w-full mx-auto'
+              }
+            >
           {activeScreen === 'dashboard' && (
             <DashboardView
               telemetry={telemetry}
@@ -4141,7 +4151,7 @@ export const App: React.FC = () => {
               connectionState={connectionState}
               layoutMode={layoutMode}
               classicMode={effectiveClassicMode}
-              centerCoreVisualMode={settings.centerCoreVisualMode || 'hologram_3d'}
+              centerCoreVisualMode={settings.centerCoreVisualMode || 'arc_reactor'}
               onChangeCenterCoreVisualMode={(mode) =>
                 setSettings((prev) => ({ ...prev, centerCoreVisualMode: mode }))
               }
@@ -4183,6 +4193,8 @@ export const App: React.FC = () => {
               }
               isMediaPlaying={mediaState.status === 'playing'}
               weatherCity={settings.weatherCity || ''}
+              language={language}
+              onOpenMobileMenu={() => setMobileMenuOpen(true)}
               onUpdateWeatherCity={(city) =>
                 setSettings((prev) => ({ ...prev, weatherCity: city }))
               }
@@ -4228,7 +4240,12 @@ export const App: React.FC = () => {
                 stopSpeaking();
                 navigateTo('opening');
               }}
-              onSubmitCommand={(rawText) => {
+              onSubmitCommand={(rawText, attachment) => {
+                if (attachment) {
+                  navigateTo('chat');
+                  void sendPromptToGemini(rawText, false, undefined, attachment);
+                  return;
+                }
                 void executeUniversalCommand(rawText, 'chat', { allowAiActionFallback: true }).then(
                   (outcome) => {
                     if (!outcome.handled) {

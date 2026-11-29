@@ -553,6 +553,35 @@ export const AMReactor: React.FC<AMReactorProps> = ({
             )}
           </g>
 
+          {/* Fine tilted holographic orbital ellipses (disabled on xs or reducedMotion) */}
+          {showDetails && !isReference && (
+            <g opacity={state === 'OFFLINE' ? 0.25 : 0.62}>
+              <ellipse
+                cx={cx}
+                cy={cy}
+                rx="132"
+                ry="48"
+                fill="none"
+                stroke={palette.primary}
+                strokeWidth="1.15"
+                strokeOpacity="0.55"
+                transform={`rotate(-18 ${cx} ${cy})`}
+              />
+              <ellipse
+                cx={cx}
+                cy={cy}
+                rx="126"
+                ry="44"
+                fill="none"
+                stroke="#7C3AED"
+                strokeWidth="1.05"
+                strokeOpacity="0.45"
+                strokeDasharray="10 6"
+                transform={`rotate(22 ${cx} ${cy})`}
+              />
+            </g>
+          )}
+
           {/* Orbiting energy particles */}
           {showDetails && !animationsDisabled && (
             <g
@@ -617,29 +646,39 @@ export const AMReactor: React.FC<AMReactorProps> = ({
           />
         </svg>
 
-        {/* Central Clickable Core Hit Area -> Exact Central Identity: "AM" */}
+        {/* Central Clickable Core Hit Area -> Center Identity: "AM AI" on main sizes */}
         {onClick ? (
           <button
             type="button"
             onClick={onClick}
-            aria-label={`AM Core Reactor (${state}) — Click to interact`}
-            className="absolute w-[34%] h-[34%] rounded-full flex flex-col items-center justify-center text-center bg-transparent border-0 cursor-pointer focus-visible:outline-none hover:scale-105 transition-transform"
+            aria-label={`AM AI Core Reactor (${state}) — Click to interact`}
+            className="absolute w-[36%] h-[36%] rounded-full flex flex-col items-center justify-center text-center bg-transparent border-0 cursor-pointer focus-visible:outline-none hover:scale-105 transition-transform"
           >
             <span
               data-testid="am-reactor-core-text"
-              className={`font-display font-black tracking-[0.2em] leading-none text-cyan-50 drop-shadow-[0_0_20px_rgba(0,229,255,0.95)] ${coreFontSize}`}
+              className={`font-display font-black tracking-[0.16em] leading-none text-cyan-50 drop-shadow-[0_0_20px_rgba(0,229,255,0.95)] ${coreFontSize}`}
             >
               AM
             </span>
+            {(size === 'lg' || size === 'xl' || size === 'hero') && (
+              <span className="font-display text-xs sm:text-sm font-black tracking-[0.26em] text-[#00E5FF] mt-0.5 drop-shadow-[0_0_12px_rgba(0,229,255,0.85)]">
+                AI
+              </span>
+            )}
           </button>
         ) : (
           <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center">
             <span
               data-testid="am-reactor-core-text"
-              className={`font-display font-black tracking-[0.2em] leading-none text-cyan-50 drop-shadow-[0_0_20px_rgba(0,229,255,0.95)] ${coreFontSize}`}
+              className={`font-display font-black tracking-[0.16em] leading-none text-cyan-50 drop-shadow-[0_0_20px_rgba(0,229,255,0.95)] ${coreFontSize}`}
             >
               AM
             </span>
+            {(size === 'lg' || size === 'xl' || size === 'hero') && (
+              <span className="font-display text-xs sm:text-sm font-black tracking-[0.26em] text-[#00E5FF] mt-0.5 drop-shadow-[0_0_12px_rgba(0,229,255,0.85)]">
+                AI
+              </span>
+            )}
           </div>
         )}
       </div>

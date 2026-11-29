@@ -203,7 +203,7 @@ export const DEFAULT_SETTINGS: JarvisSettings = {
   brainCollaborationMode: 'auto',
   themeMode: 'dark',
   hudThemePreset: 'cosmic',
-  centerCoreVisualMode: 'hologram_3d',
+  centerCoreVisualMode: 'arc_reactor',
   userNamespace: 'default',
   taskNotificationsEnabled: true,
   quickActions: DEFAULT_QUICK_ACTIONS,

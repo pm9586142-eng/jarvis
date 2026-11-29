@@ -142,7 +142,7 @@ enum class CoreVisualMode(val key: String, val label: String) {
     companion object {
         fun fromKey(value: String?): CoreVisualMode =
             entries.find { it.key.equals(value, ignoreCase = true) || it.name.equals(value, ignoreCase = true) }
-                ?: HOLOGRAM_3D
+                ?: ARC_REACTOR
     }
 }
 
@@ -164,7 +164,7 @@ data class JarvisUserPreferences(
     val accentTheme: JarvisAccentTheme = JarvisAccentTheme.CYAN,
     val hudThemePreset: HudThemePreset = HudThemePreset.COSMIC_DEFAULT,
     val dashboardLayoutMode: DashboardLayoutMode = DashboardLayoutMode.COSMIC,
-    val coreVisualMode: CoreVisualMode = CoreVisualMode.HOLOGRAM_3D,
+    val coreVisualMode: CoreVisualMode = CoreVisualMode.ARC_REACTOR,
     val aiRoutingMode: AndroidAiRoutingMode = AndroidAiRoutingMode.HYBRID,
     val openJarvisServiceUrl: String = "",
     val customBackendUrl: String = "",

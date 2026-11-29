@@ -38,6 +38,8 @@ import androidx.compose.material.icons.filled.FolderShared
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Hub
 import androidx.compose.material.icons.filled.Insights
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.CloudSync
 import androidx.compose.material.icons.filled.LibraryMusic
@@ -68,7 +70,10 @@ import androidx.compose.material3.NavigationDrawerItemDefaults
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -126,34 +131,38 @@ fun CommandCenterDrawerContent(
     val tokens = LocalJarvisTokens.current
     val primaryNav = remember {
         listOf(
-            CommandDrawerEntry("Command Center", Icons.Default.Dashboard, ScreenDestination.DASHBOARD, "drawer_command_center"),
-            CommandDrawerEntry("AI Core Chat", Icons.Default.AutoAwesome, ScreenDestination.CHAT, "drawer_ai_core"),
-            CommandDrawerEntry("Multi-AI Brain", Icons.Default.Hub, ScreenDestination.MULTI_AI_CENTER, "drawer_multi_ai"),
-            CommandDrawerEntry("Research Studio", Icons.Default.ManageSearch, ScreenDestination.RESEARCH_STUDIO, "drawer_research_studio"),
-            CommandDrawerEntry("Agents & Workflows", Icons.Default.SmartToy, ScreenDestination.MULTI_AGENT, "drawer_agents"),
-            CommandDrawerEntry("Tasks & Calendar", Icons.Default.TaskAlt, ScreenDestination.PRODUCTIVITY, "drawer_tasks"),
-            CommandDrawerEntry("Memory Vault", Icons.Default.FolderShared, ScreenDestination.MEMORY_VAULT, "drawer_memory"),
-            CommandDrawerEntry("Knowledge Insights", Icons.Default.Insights, ScreenDestination.INSIGHTS, "drawer_knowledge_base"),
-            CommandDrawerEntry("Tools & Skills", Icons.Default.Extension, ScreenDestination.PLUGINS, "drawer_tools_skills"),
-            CommandDrawerEntry("Ecosystem Sync", Icons.Default.CloudSync, ScreenDestination.ECOSYSTEM_DIAGNOSTICS, "drawer_ecosystem_sync")
+            CommandDrawerEntry("Home", Icons.Default.Home, ScreenDestination.DASHBOARD, "drawer_command_center"),
+            CommandDrawerEntry("AI Chat", Icons.AutoMirrored.Filled.Chat, ScreenDestination.CHAT, "drawer_ai_core"),
+            CommandDrawerEntry("Voice Assistant", Icons.Default.Mic, ScreenDestination.VOICE_HUD, "drawer_voice"),
+            CommandDrawerEntry("AM Player", Icons.Default.PlayArrow, ScreenDestination.YOUTUBE_MEDIA, "drawer_youtube_media"),
+            CommandDrawerEntry("Browser", Icons.Default.Public, ScreenDestination.AUTOMATION_HUB, "drawer_automation"),
+            CommandDrawerEntry("Memory", Icons.Default.Memory, ScreenDestination.MEMORY_VAULT, "drawer_memory"),
+            CommandDrawerEntry("Tasks & Notes", Icons.Default.TaskAlt, ScreenDestination.PRODUCTIVITY, "drawer_tasks"),
+            CommandDrawerEntry("Settings", Icons.Default.Settings, ScreenDestination.SETTINGS, "drawer_settings")
         )
     }
 
     val subsystemsNav = remember {
         listOf(
-            CommandDrawerEntry("Ultron 3D Hologram", Icons.Default.ViewInAr, ScreenDestination.ULTRON_HOLOGRAM, "drawer_ultron"),
-            CommandDrawerEntry("Orbital Aegis 3D", Icons.Default.SportsEsports, ScreenDestination.ORBITAL_GAME, "drawer_orbital"),
-            CommandDrawerEntry("Music Studio", Icons.Default.LibraryMusic, ScreenDestination.MUSIC_STUDIO, "drawer_music_studio"),
-            CommandDrawerEntry("Automation & Web", Icons.Default.Public, ScreenDestination.AUTOMATION_HUB, "drawer_automation"),
-            CommandDrawerEntry("YouTube & Browser", Icons.Default.PlayArrow, ScreenDestination.YOUTUBE_MEDIA, "drawer_youtube_media"),
             CommandDrawerEntry("OpenJarvis Core", Icons.Default.RocketLaunch, ScreenDestination.OPEN_JARVIS, "drawer_openjarvis"),
-            CommandDrawerEntry("Voice Matrix", Icons.Default.Mic, ScreenDestination.VOICE_HUD, "drawer_voice"),
+            CommandDrawerEntry("Ultron 3D Hologram", Icons.Default.ViewInAr, ScreenDestination.ULTRON_HOLOGRAM, "drawer_ultron"),
+            CommandDrawerEntry("Multi-AI Brain", Icons.Default.Hub, ScreenDestination.MULTI_AI_CENTER, "drawer_multi_ai"),
+            CommandDrawerEntry("Multi-Agent Workflows", Icons.Default.SmartToy, ScreenDestination.MULTI_AGENT, "drawer_agents"),
+            CommandDrawerEntry("Research Studio", Icons.Default.ManageSearch, ScreenDestination.RESEARCH_STUDIO, "drawer_research_studio"),
             CommandDrawerEntry("Security Matrix", Icons.Default.Security, ScreenDestination.SECURITY, "drawer_security"),
             CommandDrawerEntry("Telemetry & CLI", Icons.Default.Terminal, ScreenDestination.SYSTEM_TELEMETRY, "drawer_telemetry"),
+            CommandDrawerEntry("Tools & Skills", Icons.Default.Extension, ScreenDestination.PLUGINS, "drawer_tools_skills"),
+            CommandDrawerEntry("Knowledge Insights", Icons.Default.Insights, ScreenDestination.INSIGHTS, "drawer_knowledge_base"),
             CommandDrawerEntry("Smart Home", Icons.Default.Home, ScreenDestination.SMART_HOME, "drawer_smart_home"),
             CommandDrawerEntry("Vision Scanner", Icons.Default.CameraAlt, ScreenDestination.VISION_SCANNER, "drawer_vision"),
-            CommandDrawerEntry("System Settings", Icons.Default.Settings, ScreenDestination.SETTINGS, "drawer_settings")
+            CommandDrawerEntry("Music Studio", Icons.Default.LibraryMusic, ScreenDestination.MUSIC_STUDIO, "drawer_music_studio"),
+            CommandDrawerEntry("Orbital Aegis 3D", Icons.Default.SportsEsports, ScreenDestination.ORBITAL_GAME, "drawer_orbital"),
+            CommandDrawerEntry("Ecosystem Sync", Icons.Default.CloudSync, ScreenDestination.ECOSYSTEM_DIAGNOSTICS, "drawer_ecosystem_sync")
         )
+    }
+
+    var subsystemsExpanded by remember {
+        mutableStateOf(subsystemsNav.any { it.destination == currentScreen })
     }
 
     ModalDrawerSheet(
@@ -163,6 +172,7 @@ fun CommandCenterDrawerContent(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .windowInsetsPadding(WindowInsets.navigationBars)
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 12.dp, vertical = 16.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp)
@@ -175,56 +185,47 @@ fun CommandCenterDrawerContent(
             ) {
                 Box(
                     modifier = Modifier
-                        .size(38.dp)
+                        .size(40.dp)
                         .background(tokens.accent.copy(alpha = 0.16f), CircleShape)
                         .border(1.dp, tokens.accentBright.copy(alpha = 0.6f), CircleShape),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = "OS",
+                        text = "AM",
                         color = tokens.accentBright,
                         fontWeight = FontWeight.ExtraBold,
-                        fontSize = 14.sp,
+                        fontSize = 13.sp,
                         fontFamily = FontFamily.Monospace
                     )
                 }
                 Spacer(modifier = Modifier.width(12.dp))
                 Column {
                     Text(
-                        text = "A M  A I  O S",
-                        color = tokens.accentBright,
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.Bold,
-                        fontFamily = FontFamily.Monospace,
+                        text = "AM AI",
+                        color = tokens.textPrimary,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.ExtraBold,
                         letterSpacing = 2.sp
                     )
                     Text(
-                        text = "UNIFIED COMMAND CENTER",
-                        color = tokens.textMuted,
-                        fontSize = 10.sp,
-                        fontFamily = FontFamily.Monospace
+                        text = "COSMIC INTELLIGENCE",
+                        color = tokens.accentBright,
+                        fontSize = 9.5.sp,
+                        fontFamily = FontFamily.Monospace,
+                        letterSpacing = 1.4.sp
                     )
                 }
             }
 
             HorizontalDivider(color = tokens.glassBorder, modifier = Modifier.padding(vertical = 8.dp))
 
-            Text(
-                text = "PRIMARY COMMAND",
-                color = tokens.accentBright,
-                fontSize = 10.sp,
-                fontWeight = FontWeight.Bold,
-                fontFamily = FontFamily.Monospace,
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
-            )
-
             primaryNav.forEach { item ->
-                val selected = currentScreen == item.destination && item.label != "Agents & Workflows"
+                val selected = currentScreen == item.destination
                 NavigationDrawerItem(
                     label = {
                         Text(
                             text = item.label,
-                            fontSize = 13.5.sp,
+                            fontSize = 14.sp,
                             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
                         )
                     },
@@ -256,45 +257,90 @@ fun CommandCenterDrawerContent(
 
             HorizontalDivider(color = tokens.glassBorder, modifier = Modifier.padding(vertical = 8.dp))
 
-            Text(
-                text = "WEB PARITY & SUBSYSTEMS",
-                color = tokens.textMuted,
-                fontSize = 10.sp,
-                fontWeight = FontWeight.Bold,
-                fontFamily = FontFamily.Monospace,
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
-            )
-
-            subsystemsNav.forEach { item ->
-                NavigationDrawerItem(
-                    label = { Text(text = item.label, fontSize = 13.sp) },
-                    icon = {
-                        Icon(
-                            imageVector = item.icon,
-                            contentDescription = item.label,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    },
-                    selected = currentScreen == item.destination,
-                    onClick = {
-                        onCloseDrawer()
-                        onSelectDestination(item.destination)
-                    },
-                    colors = NavigationDrawerItemDefaults.colors(
-                        selectedContainerColor = tokens.accent.copy(alpha = 0.16f),
-                        selectedIconColor = tokens.accentBright,
-                        selectedTextColor = tokens.accentBright,
-                        unselectedContainerColor = Color.Transparent,
-                        unselectedIconColor = tokens.textMuted,
-                        unselectedTextColor = tokens.textPrimary
-                    ),
-                    modifier = Modifier
-                        .defaultMinSize(minHeight = 48.dp)
-                        .testTag(item.tag)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .defaultMinSize(minHeight = 48.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .clickable { subsystemsExpanded = !subsystemsExpanded }
+                    .padding(horizontal = 12.dp, vertical = 8.dp)
+                    .testTag("drawer_subsystems_toggle"),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "SUBSYSTEMS (${subsystemsNav.size})",
+                    color = tokens.textMuted,
+                    fontSize = 10.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    fontFamily = FontFamily.Monospace,
+                    letterSpacing = 1.2.sp
+                )
+                Icon(
+                    imageVector = if (subsystemsExpanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                    contentDescription = if (subsystemsExpanded) "Collapse subsystems" else "Expand subsystems",
+                    tint = tokens.textMuted,
+                    modifier = Modifier.size(18.dp)
                 )
             }
 
+            if (subsystemsExpanded) {
+                subsystemsNav.forEach { item ->
+                    NavigationDrawerItem(
+                        label = { Text(text = item.label, fontSize = 13.sp) },
+                        icon = {
+                            Icon(
+                                imageVector = item.icon,
+                                contentDescription = item.label,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        },
+                        selected = currentScreen == item.destination,
+                        onClick = {
+                            onCloseDrawer()
+                            onSelectDestination(item.destination)
+                        },
+                        colors = NavigationDrawerItemDefaults.colors(
+                            selectedContainerColor = tokens.accent.copy(alpha = 0.16f),
+                            selectedIconColor = tokens.accentBright,
+                            selectedTextColor = tokens.accentBright,
+                            unselectedContainerColor = Color.Transparent,
+                            unselectedIconColor = tokens.textMuted,
+                            unselectedTextColor = tokens.textPrimary
+                        ),
+                        modifier = Modifier
+                            .defaultMinSize(minHeight = 48.dp)
+                            .testTag(item.tag)
+                    )
+                }
+            }
+
             HorizontalDivider(color = tokens.glassBorder, modifier = Modifier.padding(vertical = 8.dp))
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(tokens.glassBg, RoundedCornerShape(12.dp))
+                    .border(1.dp, tokens.glassBorder, RoundedCornerShape(12.dp))
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Text(
+                    text = "COSMIC INTELLIGENCE",
+                    color = tokens.accentBright,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    fontFamily = FontFamily.Monospace,
+                    letterSpacing = 1.5.sp
+                )
+                Text(
+                    text = "Powered by AM AI",
+                    color = tokens.textMuted,
+                    fontSize = 10.sp
+                )
+            }
+
+            Spacer(modifier = Modifier.height(6.dp))
 
             NavigationDrawerItem(
                 label = { Text("Biometric Lock Gate", fontSize = 13.sp) },

@@ -2,6 +2,7 @@ package com.example.ui.screens
 
 import android.Manifest
 import android.content.pm.PackageManager
+import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.LinearEasing
@@ -22,20 +23,31 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Chat
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CloudSync
 import androidx.compose.material.icons.filled.Extension
 import androidx.compose.material.icons.filled.FolderShared
@@ -44,7 +56,10 @@ import androidx.compose.material.icons.filled.Hub
 import androidx.compose.material.icons.filled.Insights
 import androidx.compose.material.icons.filled.LibraryMusic
 import androidx.compose.material.icons.filled.ManageSearch
+import androidx.compose.material.icons.filled.Memory
+import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Refresh
@@ -52,6 +67,7 @@ import androidx.compose.material.icons.filled.RocketLaunch
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SportsEsports
+import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.TaskAlt
 import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material.icons.filled.ViewInAr
@@ -60,8 +76,11 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.Icon
-import androidx.compose.material3.ModalNavigationDrawer
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDrawerState
@@ -81,15 +100,20 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import com.example.data.preferences.CoreVisualMode
 import com.example.data.preferences.DashboardLayoutMode
+import com.example.media.YouTubePlaybackStatus
 import com.example.ui.DailyBriefingState
 import com.example.ui.JarvisViewModel
 import com.example.ui.ScreenDestination
@@ -114,6 +138,7 @@ import com.example.ui.components.QuickCommandsPanel
 import com.example.ui.components.QuickNewTaskDialog
 import com.example.ui.components.StartupDailySummaryCard
 import com.example.ui.components.SystemMonitorAndroidPanel
+import com.example.ui.theme.AlertCrimson
 import com.example.ui.theme.AtmosphericVioletGlow
 import com.example.ui.theme.LocalJarvisTokens
 import com.example.ui.theme.QuantumGold
@@ -135,6 +160,7 @@ fun MainDashboardScreen(viewModel: JarvisViewModel) {
     val language by viewModel.selectedLanguage.collectAsState()
     val securityReport by viewModel.securityReport.collectAsState()
     val isListening by viewModel.voiceManager.isListening.collectAsState()
+    val isSpeaking by viewModel.voiceManager.isSpeaking.collectAsState()
     val audioLevel by viewModel.voiceManager.audioRmsLevel.collectAsState()
     val dailyBriefing by viewModel.dailyBriefing.collectAsState()
     val startupSummaryDismissed by viewModel.startupSummaryDismissed.collectAsState()
@@ -150,7 +176,11 @@ fun MainDashboardScreen(viewModel: JarvisViewModel) {
     val sharedAiState by viewModel.sharedAiState.collectAsState()
     val ecosystemConfig by viewModel.ecosystemConfig.collectAsState()
     val isSyncingConfig by viewModel.isSyncingConfig.collectAsState()
+    val pendingAttachment by viewModel.pendingAttachment.collectAsState()
+    val attachmentError by viewModel.attachmentError.collectAsState()
+    val youTubeState by viewModel.youTubeState.collectAsState()
 
+    var chatDraft by remember { mutableStateOf("") }
     var showNewTaskDialog by remember { mutableStateOf(false) }
     var showSearchDialog by remember { mutableStateOf(false) }
     var showNotificationsDialog by remember { mutableStateOf(false) }
@@ -160,34 +190,57 @@ fun MainDashboardScreen(viewModel: JarvisViewModel) {
         contract = ActivityResultContracts.RequestPermission()
     ) { granted ->
         if (granted) {
+            viewModel.markMicPermissionDenied(false)
             viewModel.startVoiceListening()
         } else {
             viewModel.markMicPermissionDenied(true)
         }
     }
 
-    val handleMicToggle: () -> Unit = {
-        if (isListening) {
-            viewModel.stopVoiceListening()
-        } else {
-            val hasMic = ContextCompat.checkSelfPermission(
-                context,
-                Manifest.permission.RECORD_AUDIO
-            ) == PackageManager.PERMISSION_GRANTED
-            if (hasMic) {
-                viewModel.startVoiceListening()
-            } else {
-                micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+    val documentPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            viewModel.attachUri(uri)
+        }
+    }
+
+    val handleVoiceActivation: () -> Unit = {
+        when {
+            isSpeaking -> viewModel.stopSpeaking()
+            isListening -> viewModel.stopVoiceListening()
+            else -> {
+                val hasMic = ContextCompat.checkSelfPermission(
+                    context,
+                    Manifest.permission.RECORD_AUDIO
+                ) == PackageManager.PERMISSION_GRANTED
+                if (hasMic) {
+                    viewModel.startVoiceListening()
+                } else {
+                    micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                }
             }
         }
     }
 
+    val submitCenterPrompt: () -> Unit = {
+        val clean = chatDraft.trim()
+        if (clean.isNotEmpty() || pendingAttachment != null) {
+            val promptToSend = clean.ifBlank {
+                "Analyze attached file: ${pendingAttachment?.name ?: "document"}"
+            }
+            chatDraft = ""
+            viewModel.sendMessage(promptToSend)
+            viewModel.navigateTo(ScreenDestination.CHAT)
+        }
+    }
+
     val currentHour = remember { Calendar.getInstance().get(Calendar.HOUR_OF_DAY) }
-    val greeting = remember(currentHour) {
+    val sirGreeting = remember(currentHour) {
         when (currentHour) {
-            in 5..11 -> "Good morning."
-            in 12..16 -> "Good afternoon."
-            else -> "Good evening."
+            in 5..11 -> "Good morning,"
+            in 12..16 -> "Good afternoon,"
+            else -> "Good evening,"
         }
     }
 
@@ -203,14 +256,14 @@ fun MainDashboardScreen(viewModel: JarvisViewModel) {
 
     val stars = remember {
         val rng = Random(88)
-        List(56) { Triple(rng.nextFloat(), rng.nextFloat(), 0.8f + rng.nextFloat() * 1.8f) }
+        List(64) { Triple(rng.nextFloat(), rng.nextFloat(), 0.8f + rng.nextFloat() * 1.8f) }
     }
     val infiniteTransition = rememberInfiniteTransition(label = "cosmic_bg")
     val starTwinkle by infiniteTransition.animateFloat(
         initialValue = 0f,
         targetValue = 6.28f,
         animationSpec = infiniteRepeatable(
-            animation = tween(5000, easing = LinearEasing),
+            animation = tween(5500, easing = LinearEasing),
             repeatMode = RepeatMode.Restart
         ),
         label = "twinkle"
@@ -231,32 +284,33 @@ fun MainDashboardScreen(viewModel: JarvisViewModel) {
                 .fillMaxSize()
                 .background(tokens.screenBg)
         ) {
+            // Subtle deep midnight cosmic atmosphere & starfield
             Canvas(modifier = Modifier.fillMaxSize()) {
                 val w = size.width
                 val h = size.height
                 drawCircle(
                     brush = Brush.radialGradient(
                         colors = listOf(
-                            tokens.accentGlow.copy(alpha = if (tokens.isLight) 0.08f else 0.16f),
+                            tokens.accentBright.copy(alpha = if (tokens.isLight) 0.08f else 0.14f),
                             Color.Transparent
                         ),
-                        center = Offset(w * 0.82f, h * 0.22f),
-                        radius = w * 0.72f
+                        center = Offset(w * 0.5f, h * 0.34f),
+                        radius = w * 0.80f
                     )
                 )
                 drawCircle(
                     brush = Brush.radialGradient(
                         colors = listOf(
-                            tokens.accent.copy(alpha = if (tokens.isLight) 0.06f else 0.14f),
+                            AtmosphericVioletGlow.copy(alpha = if (tokens.isLight) 0.05f else 0.12f),
                             Color.Transparent
                         ),
-                        center = Offset(w * 0.18f, h * 0.75f),
-                        radius = w * 0.65f
+                        center = Offset(w * 0.16f, h * 0.72f),
+                        radius = w * 0.62f
                     )
                 )
                 if (!tokens.isLight) {
                     for ((idx, s) in stars.withIndex()) {
-                        val alpha = (0.25f + 0.5f * sin(starTwinkle + idx)).coerceIn(0.1f, 0.85f)
+                        val alpha = (0.22f + 0.48f * sin(starTwinkle + idx)).coerceIn(0.1f, 0.82f)
                         drawCircle(
                             color = if (idx % 2 == 0) tokens.accentBright.copy(alpha = alpha) else SynapticSpark.copy(alpha = alpha),
                             radius = s.third,
@@ -266,264 +320,227 @@ fun MainDashboardScreen(viewModel: JarvisViewModel) {
                 }
             }
 
-            Column(modifier = Modifier.fillMaxSize()) {
-                JarvisHeader(
-                    title = "A M  A I",
-                    subtitle = "UNIFIED COMMAND CENTER • v${ecosystemConfig.version} (${userPrefs.hudThemePreset.shortLabel})",
+            if (userPrefs.dashboardLayoutMode == DashboardLayoutMode.CLASSIC) {
+                // Classic layout option preserved when user selects CLASSIC layout mode
+                ClassicDashboardLayout(
+                    viewModel = viewModel,
                     telemetry = telemetry,
-                    currentLanguage = language,
-                    onLanguageSelected = { viewModel.selectLanguage(it) },
-                    showBackButton = false,
-                    onOpenSettings = { viewModel.navigateTo(ScreenDestination.SETTINGS) },
-                    onOpenDrawer = { scope.launch { drawerState.open() } },
-                    statusLabel = statusLabel,
-                    statusIsHealthy = statusHealthy,
-                    showLiveClock = true,
-                    onOpenSearch = { showSearchDialog = true },
-                    unreadNotificationCount = pendingTasks.size + criticalLogs.size,
-                    onOpenNotifications = { showNotificationsDialog = true },
-                    onOpenProfile = { showProfileDialog = true }
-                )
-
-                BoxWithConstraints(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth()
-                ) {
-                    val isTabletWide = maxWidth >= 820.dp
-                    val layoutMode = userPrefs.dashboardLayoutMode
-
-                    Column(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .verticalScroll(rememberScrollState())
-                            .padding(horizontal = 14.dp, vertical = 12.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        CockpitTopStrip(
-                            sharedAiState = sharedAiState,
-                            layoutMode = layoutMode,
-                            isSyncing = isSyncingConfig,
-                            onNavigate = { viewModel.navigateTo(it) },
-                            onTriggerStandby = {
-                                viewModel.stopSpeaking()
-                                viewModel.stopVoiceListening()
-                            },
-                            onSyncNow = { viewModel.syncRemoteConfigNow() },
-                            onToggleClassicLayout = {
-                                val next = if (layoutMode == DashboardLayoutMode.CLASSIC) {
-                                    DashboardLayoutMode.COSMIC
-                                } else {
-                                    DashboardLayoutMode.CLASSIC
-                                }
-                                viewModel.updateDashboardLayoutMode(next)
-                            }
-                        )
-
-                        if (!startupSummaryDismissed && layoutMode != DashboardLayoutMode.FOCUS) {
-                            StartupDailySummaryCard(
-                                dailyBriefing = dailyBriefing,
-                                pendingTasksCount = pendingTasks.size,
-                                highPriorityPendingCount = pendingTasks.count { it.priority.equals("HIGH", ignoreCase = true) },
-                                securityReport = securityReport,
-                                autoSpeakOnLaunch = userPrefs.autoSpeakDailySummary,
-                                onPlay = { viewModel.speakDailySummary() },
-                                onPause = { viewModel.pauseDailySummary() },
-                                onResume = { viewModel.resumeDailySummary() },
-                                onStop = { viewModel.stopDailySummary() },
-                                onDismiss = { viewModel.dismissStartupSummaryBanner() },
-                                onToggleAutoSpeak = { viewModel.updateAutoSpeakDailySummary(it) },
-                                onOpenTasks = { viewModel.navigateTo(ScreenDestination.PRODUCTIVITY) },
-                                onOpenSecurity = { viewModel.navigateTo(ScreenDestination.SECURITY) }
-                            )
-                        }
-
-                        HeroCommandCoreCard(
-                            greeting = greeting,
-                            audioLevel = audioLevel,
-                            isListening = isListening,
-                            sharedAiState = sharedAiState,
-                            coreVisualMode = userPrefs.coreVisualMode,
-                            dailyBriefing = dailyBriefing,
-                            engineLabel = multiProviderStatus.activeProviderLabel,
-                            ramMb = "${viewModel.hardwareSpecs.availableRamMb}MB",
-                            vaultCount = memories.size,
-                            tasksCount = pendingTasks.size,
-                            localAiLabel = if (localModelInstalled) (localModelName ?: "READY") else "CLOUD",
-                            syncVersion = "v${ecosystemConfig.version}",
-                            onCoreTap = handleMicToggle,
-                            onReactorSectorTap = { dest -> viewModel.navigateTo(dest) },
-                            onSpeakBriefing = { viewModel.speakDailySummary() },
-                            onRefreshBriefing = { viewModel.refreshDailyBriefing(forceRefresh = true) },
-                            onOpenChat = { viewModel.navigateTo(ScreenDestination.CHAT) }
-                        )
-
-                        CosmicHudThemeAndLayoutBar(
-                            currentPreset = userPrefs.hudThemePreset,
-                            currentLayout = layoutMode,
-                            currentCoreMode = userPrefs.coreVisualMode,
-                            onSelectPreset = { viewModel.updateHudThemePreset(it) },
-                            onSelectLayout = { viewModel.updateDashboardLayoutMode(it) },
-                            onSelectCoreMode = { viewModel.updateCoreVisualMode(it) }
-                        )
-
-                        // Signature Web Protocols Strip
-                        if (layoutMode != DashboardLayoutMode.FOCUS) {
-                            SignatureProtocolsRow(
-                                onGoodMorning = {
-                                    viewModel.refreshDailyBriefing(forceRefresh = true)
-                                    viewModel.speakDailySummary()
-                                },
-                                onFocus = { viewModel.updateDashboardLayoutMode(DashboardLayoutMode.FOCUS) },
-                                onMusic = { viewModel.navigateTo(ScreenDestination.MUSIC_STUDIO) },
-                                onDiagnostics = { viewModel.navigateTo(ScreenDestination.ECOSYSTEM_DIAGNOSTICS) },
-                                onStandby = {
-                                    viewModel.stopSpeaking()
-                                    viewModel.stopVoiceListening()
-                                }
-                            )
-                        }
-
-                        if (layoutMode == DashboardLayoutMode.COSMIC || layoutMode == DashboardLayoutMode.CLASSIC) {
-                            if (isTabletWide) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(14.dp),
-                                    verticalAlignment = Alignment.Top
-                                ) {
-                                    Column(
-                                        modifier = Modifier.weight(1.3f),
-                                        verticalArrangement = Arrangement.spacedBy(14.dp)
-                                    ) {
-                                        AiCoreOverviewPanel(
-                                            isGeminiReady = viewModel.isGeminiReady,
-                                            memoryCount = memories.size,
-                                            isListening = isListening,
-                                            telemetry = telemetry,
-                                            securityReport = securityReport
-                                        )
-                                        ActiveAgentsCommandPanel { agent, screen ->
-                                            agent?.let { viewModel.selectAgent(it) }
-                                            viewModel.navigateTo(screen)
-                                        }
-                                        QuickCommandsPanel(
-                                            onStartNewTask = { showNewTaskDialog = true },
-                                            onOpenCalendar = { viewModel.navigateTo(ScreenDestination.PRODUCTIVITY) },
-                                            onStartVoiceChat = { viewModel.navigateTo(ScreenDestination.VOICE_HUD) },
-                                            onRunWorkflow = { viewModel.navigateTo(ScreenDestination.MULTI_AGENT) }
-                                        )
-                                        LiveIntelligenceFeedPanel(
-                                            conversations = conversations,
-                                            securityLogs = securityLogs,
-                                            onOpenChat = { viewModel.navigateTo(ScreenDestination.CHAT) }
-                                        )
-                                        MissionTimelinePanel(
-                                            tasks = tasks,
-                                            onToggleTask = { viewModel.toggleTask(it) },
-                                            onOpenPlanner = { viewModel.navigateTo(ScreenDestination.PRODUCTIVITY) }
-                                        )
-                                    }
-
-                                    Column(
-                                        modifier = Modifier.weight(1f),
-                                        verticalArrangement = Arrangement.spacedBy(14.dp)
-                                    ) {
-                                        SystemMonitorAndroidPanel(
-                                            telemetry = telemetry,
-                                            cpuCoreCount = viewModel.cpuCoreCount
-                                        )
-                                        MemoryInsightsAndroidPanel(
-                                            memoryCount = memories.size,
-                                            conversationCount = conversations.size,
-                                            taskCount = tasks.size,
-                                            onViewMemoryMap = { viewModel.navigateTo(ScreenDestination.MEMORY_VAULT) }
-                                        )
-                                        LlmStatusAndroidPanel(
-                                            isGeminiReady = viewModel.isGeminiReady,
-                                            geminiModelName = viewModel.aiRepository.modelName,
-                                            multiProviderStatus = multiProviderStatus,
-                                            usesBackendProxy = viewModel.aiRepository.usesBackendProxy,
-                                            localModelInstalled = localModelInstalled,
-                                            localModelName = localModelName
-                                        )
-                                    }
-                                }
-                            } else {
-                                AiCoreOverviewPanel(
-                                    isGeminiReady = viewModel.isGeminiReady,
-                                    memoryCount = memories.size,
-                                    isListening = isListening,
-                                    telemetry = telemetry,
-                                    securityReport = securityReport
-                                )
-                                ActiveAgentsCommandPanel { agent, screen ->
-                                    agent?.let { viewModel.selectAgent(it) }
-                                    viewModel.navigateTo(screen)
-                                }
-                                QuickCommandsPanel(
-                                    onStartNewTask = { showNewTaskDialog = true },
-                                    onOpenCalendar = { viewModel.navigateTo(ScreenDestination.PRODUCTIVITY) },
-                                    onStartVoiceChat = { viewModel.navigateTo(ScreenDestination.VOICE_HUD) },
-                                    onRunWorkflow = { viewModel.navigateTo(ScreenDestination.MULTI_AGENT) }
-                                )
-                                if (layoutMode == DashboardLayoutMode.COSMIC) {
-                                    LiveIntelligenceFeedPanel(
-                                        conversations = conversations,
-                                        securityLogs = securityLogs,
-                                        onOpenChat = { viewModel.navigateTo(ScreenDestination.CHAT) }
-                                    )
-                                    MissionTimelinePanel(
-                                        tasks = tasks,
-                                        onToggleTask = { viewModel.toggleTask(it) },
-                                        onOpenPlanner = { viewModel.navigateTo(ScreenDestination.PRODUCTIVITY) }
-                                    )
-                                }
-                                SystemMonitorAndroidPanel(
-                                    telemetry = telemetry,
-                                    cpuCoreCount = viewModel.cpuCoreCount
-                                )
-                                MemoryInsightsAndroidPanel(
-                                    memoryCount = memories.size,
-                                    conversationCount = conversations.size,
-                                    taskCount = tasks.size,
-                                    onViewMemoryMap = { viewModel.navigateTo(ScreenDestination.MEMORY_VAULT) }
-                                )
-                                LlmStatusAndroidPanel(
-                                    isGeminiReady = viewModel.isGeminiReady,
-                                    geminiModelName = viewModel.aiRepository.modelName,
-                                    multiProviderStatus = multiProviderStatus,
-                                    usesBackendProxy = viewModel.aiRepository.usesBackendProxy,
-                                    localModelInstalled = localModelInstalled,
-                                    localModelName = localModelName
-                                )
-                            }
-                        } else if (layoutMode == DashboardLayoutMode.COMPACT) {
-                            QuickCommandsPanel(
-                                onStartNewTask = { showNewTaskDialog = true },
-                                onOpenCalendar = { viewModel.navigateTo(ScreenDestination.PRODUCTIVITY) },
-                                onStartVoiceChat = { viewModel.navigateTo(ScreenDestination.VOICE_HUD) },
-                                onRunWorkflow = { viewModel.navigateTo(ScreenDestination.MULTI_AGENT) }
-                            )
-                        }
-
-                        // Complete Subsystems & Web-Parity Modules Grid
-                        PreservedSubsystemsGrid(
-                            onNavigate = { viewModel.navigateTo(it) }
-                        )
-
-                        Spacer(modifier = Modifier.height(6.dp))
-                    }
-                }
-
-                CommandCenterBottomBar(
-                    telemetry = telemetry,
-                    dailyBriefing = dailyBriefing,
+                    language = language,
+                    securityReport = securityReport,
                     isListening = isListening,
                     audioLevel = audioLevel,
-                    onToggleMic = handleMicToggle,
-                    onTalkToJarvis = { viewModel.navigateTo(ScreenDestination.VOICE_HUD) },
-                    onPlayBriefing = { viewModel.speakDailySummary() }
+                    dailyBriefing = dailyBriefing,
+                    startupSummaryDismissed = startupSummaryDismissed,
+                    userPrefs = userPrefs,
+                    memoriesCount = memories.size,
+                    tasks = tasks,
+                    conversations = conversations,
+                    securityLogs = securityLogs,
+                    pendingTasks = pendingTasks,
+                    criticalLogsCount = criticalLogs.size,
+                    statusLabel = statusLabel,
+                    statusHealthy = statusHealthy,
+                    multiProviderStatus = multiProviderStatus,
+                    localModelInstalled = localModelInstalled,
+                    localModelName = localModelName,
+                    sharedAiState = sharedAiState,
+                    ecosystemVersion = "v${ecosystemConfig.version}",
+                    isSyncingConfig = isSyncingConfig,
+                    greeting = "$sirGreeting Sir.",
+                    handleMicToggle = handleVoiceActivation,
+                    onOpenDrawer = { scope.launch { drawerState.open() } },
+                    onOpenSearch = { showSearchDialog = true },
+                    onOpenNotifications = { showNotificationsDialog = true },
+                    onOpenProfile = { showProfileDialog = true },
+                    onOpenNewTask = { showNewTaskDialog = true }
                 )
+            } else {
+                // NEW CENTER-FOCUSED COSMIC INTELLIGENCE DASHBOARD
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .imePadding()
+                        .windowInsetsPadding(WindowInsets.navigationBars)
+                ) {
+                    // A. Minimal Cinematic Header (Home Only)
+                    HomeMinimalHeader(
+                        isConnected = telemetry.isConnected,
+                        isAiReady = viewModel.isGeminiReady,
+                        onOpenDrawer = { scope.launch { drawerState.open() } },
+                        onOpenSettings = { viewModel.navigateTo(ScreenDestination.SETTINGS) },
+                        onOpenProfile = { showProfileDialog = true }
+                    )
+
+                    BoxWithConstraints(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                    ) {
+                        val isWide = maxWidth >= 820.dp
+                        val isShortcutsWide = maxWidth >= 560.dp
+                        val scrollState = rememberScrollState()
+
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .verticalScroll(scrollState)
+                                .padding(horizontal = 16.dp, vertical = 10.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(18.dp)
+                        ) {
+                            Spacer(modifier = Modifier.height(2.dp))
+
+                            // Core Visual Mode Pill Toggle (Arc Reactor / 3D Hologram)
+                            Row(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .background(tokens.glassBg.copy(alpha = 0.72f))
+                                    .border(1.dp, tokens.glassBorder, RoundedCornerShape(999.dp))
+                                    .padding(4.dp),
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                CoreVisualMode.entries.forEach { mode ->
+                                    val selected = userPrefs.coreVisualMode == mode
+                                    Box(
+                                        modifier = Modifier
+                                            .defaultMinSize(minHeight = 36.dp)
+                                            .clip(RoundedCornerShape(999.dp))
+                                            .background(
+                                                if (selected) tokens.accent.copy(alpha = 0.22f) else Color.Transparent
+                                            )
+                                            .clickable { viewModel.updateCoreVisualMode(mode) }
+                                            .padding(horizontal = 14.dp, vertical = 7.dp)
+                                            .testTag("core_visual_${mode.key}"),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = mode.label,
+                                            color = if (selected) tokens.accentBright else tokens.textMuted,
+                                            fontSize = 10.5.sp,
+                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                            fontFamily = FontFamily.Monospace,
+                                            letterSpacing = 1.sp
+                                        )
+                                    }
+                                }
+                            }
+
+                            // B & C. Central Holographic Core + Dynamic Greeting Callout
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .widthIn(max = 920.dp)
+                                    .testTag("hero_command_core_card"),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                if (isWide) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.Center
+                                    ) {
+                                        Box(
+                                            modifier = Modifier.size(260.dp),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            CentralReactorView(
+                                                coreVisualMode = userPrefs.coreVisualMode,
+                                                sharedAiState = sharedAiState,
+                                                audioLevel = audioLevel,
+                                                onCoreTap = handleVoiceActivation,
+                                                onSectorSelected = { dest -> viewModel.navigateTo(dest) }
+                                            )
+                                        }
+                                        Spacer(modifier = Modifier.width(24.dp))
+                                        HomeGreetingCallout(
+                                            greetingLine = sirGreeting,
+                                            modifier = Modifier.widthIn(max = 300.dp)
+                                        )
+                                    }
+                                } else {
+                                    Column(
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                                    ) {
+                                        Box(
+                                            modifier = Modifier.size(228.dp),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            CentralReactorView(
+                                                coreVisualMode = userPrefs.coreVisualMode,
+                                                sharedAiState = sharedAiState,
+                                                audioLevel = audioLevel,
+                                                onCoreTap = handleVoiceActivation,
+                                                onSectorSelected = { dest -> viewModel.navigateTo(dest) }
+                                            )
+                                        }
+                                        HomeGreetingCallout(
+                                            greetingLine = sirGreeting,
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .widthIn(max = 360.dp)
+                                        )
+                                    }
+                                }
+                            }
+
+                            // D. Prominent Voice Activation Control with Flanking Equalizer
+                            VoiceActivationPillRow(
+                                isListening = isListening,
+                                isSpeaking = isSpeaking,
+                                sharedAiState = sharedAiState,
+                                audioLevel = audioLevel,
+                                onActivateOrStop = handleVoiceActivation
+                            )
+
+                            // E. Central Premium Chat Input Bar
+                            CentralHomeChatComposer(
+                                draft = chatDraft,
+                                onDraftChange = { chatDraft = it },
+                                pendingAttachmentName = pendingAttachment?.name,
+                                attachmentError = attachmentError,
+                                isListening = isListening,
+                                onClearAttachment = { viewModel.clearPendingAttachment() },
+                                onDismissError = { viewModel.clearAttachmentError() },
+                                onAttachClick = {
+                                    documentPickerLauncher.launch(
+                                        arrayOf(
+                                            "image/*",
+                                            "application/pdf",
+                                            "text/plain",
+                                            "text/markdown",
+                                            "text/csv",
+                                            "application/json"
+                                        )
+                                    )
+                                },
+                                onMicClick = handleVoiceActivation,
+                                onSendClick = submitCenterPrompt
+                            )
+
+                            // 4. Compact Quick Access Shortcuts (exact 4 items)
+                            HomeQuickAccessShortcuts(
+                                isWide = isWide || isShortcutsWide,
+                                onOpenAmPlayer = { viewModel.navigateTo(ScreenDestination.YOUTUBE_MEDIA) },
+                                onOpenBrowser = { viewModel.navigateTo(ScreenDestination.AUTOMATION_HUB) },
+                                onOpenMemory = { viewModel.navigateTo(ScreenDestination.MEMORY_VAULT) },
+                                onOpenTasks = { viewModel.navigateTo(ScreenDestination.PRODUCTIVITY) }
+                            )
+
+                            Spacer(modifier = Modifier.weight(1f, fill = false))
+
+                            // 5. Minimal System Status Strip (Real State Only)
+                            HomeSystemStatusStrip(
+                                isConnected = telemetry.isConnected,
+                                isAiReady = viewModel.isGeminiReady,
+                                isListening = isListening,
+                                isSpeaking = isSpeaking,
+                                memoryCount = memories.size,
+                                youTubeStatus = youTubeState.status
+                            )
+                        }
+                    }
+                }
             }
         }
     }
@@ -576,13 +593,35 @@ fun MainDashboardScreen(viewModel: JarvisViewModel) {
         AlertDialog(
             onDismissRequest = { showProfileDialog = false },
             containerColor = tokens.surfaceBg,
-            title = { Text("Operator Profile • AM AI", color = tokens.accentBright, fontFamily = FontFamily.Monospace) },
+            title = {
+                Text(
+                    "Operator Profile • AM AI",
+                    color = tokens.accentBright,
+                    fontFamily = FontFamily.Monospace
+                )
+            },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("Active Orchestrator: ${activeAgent.codename}", color = tokens.textPrimary, fontSize = 13.sp)
-                    Text("Ecosystem Config: v${ecosystemConfig.version} (${ecosystemConfig.activeProvider})", color = tokens.accentBright, fontSize = 12.sp)
-                    Text("Security Clearance: DEFCON ${securityReport.defconLevel} (${securityReport.score}/100)", color = SentinelEmerald, fontSize = 12.sp)
-                    Text("AI Failover Pool: ${if (viewModel.isGeminiReady) "Connected" else "Standby"}", color = tokens.textMuted, fontSize = 12.sp)
+                    Text(
+                        "Active Orchestrator: ${activeAgent.codename}",
+                        color = tokens.textPrimary,
+                        fontSize = 13.sp
+                    )
+                    Text(
+                        "Ecosystem Config: v${ecosystemConfig.version} (${ecosystemConfig.activeProvider})",
+                        color = tokens.accentBright,
+                        fontSize = 12.sp
+                    )
+                    Text(
+                        "Security Clearance: DEFCON ${securityReport.defconLevel} (${securityReport.score}/100)",
+                        color = SentinelEmerald,
+                        fontSize = 12.sp
+                    )
+                    Text(
+                        "AI Failover Pool: ${if (viewModel.isGeminiReady) "Connected" else "Standby"}",
+                        color = tokens.textMuted,
+                        fontSize = 12.sp
+                    )
                 }
             },
             confirmButton = {
@@ -601,6 +640,836 @@ fun MainDashboardScreen(viewModel: JarvisViewModel) {
                     }
                 ) { Text("Lock Gate", color = QuantumGold) }
             }
+        )
+    }
+}
+
+@Composable
+private fun HomeMinimalHeader(
+    isConnected: Boolean,
+    isAiReady: Boolean,
+    onOpenDrawer: () -> Unit,
+    onOpenSettings: () -> Unit,
+    onOpenProfile: () -> Unit
+) {
+    val tokens = LocalJarvisTokens.current
+    val dotColor = when {
+        !isConnected -> AlertCrimson
+        isAiReady -> SentinelEmerald
+        else -> QuantumGold
+    }
+    val statusText = when {
+        !isConnected -> "Offline"
+        isAiReady -> "System Online"
+        else -> "Standby"
+    }
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 10.dp)
+            .testTag("home_minimal_header"),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            IconButton(
+                onClick = onOpenDrawer,
+                modifier = Modifier
+                    .size(48.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(tokens.glassBg.copy(alpha = 0.7f))
+                    .border(1.dp, tokens.glassBorder, RoundedCornerShape(12.dp))
+                    .testTag("header_menu_button")
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Menu,
+                    contentDescription = "Open navigation menu",
+                    tint = tokens.accentBright
+                )
+            }
+
+            Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(dotColor.copy(alpha = 0.12f))
+                    .border(1.dp, dotColor.copy(alpha = 0.45f), RoundedCornerShape(999.dp))
+                    .padding(horizontal = 10.dp, vertical = 6.dp)
+                    .testTag("home_connection_pill"),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(7.dp)
+                        .background(dotColor, CircleShape)
+                )
+                Text(
+                    text = statusText,
+                    color = dotColor,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(
+                text = buildAnnotatedString {
+                    withStyle(SpanStyle(color = tokens.textPrimary)) { append("AM ") }
+                    withStyle(SpanStyle(color = tokens.accentBright)) { append("AI") }
+                },
+                fontSize = 20.sp,
+                fontWeight = FontWeight.Black,
+                letterSpacing = 2.5.sp
+            )
+            Text(
+                text = "COSMIC INTELLIGENCE",
+                color = tokens.textMuted,
+                fontSize = 8.5.sp,
+                fontWeight = FontWeight.Bold,
+                fontFamily = FontFamily.Monospace,
+                letterSpacing = 1.6.sp
+            )
+        }
+
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            IconButton(
+                onClick = onOpenSettings,
+                modifier = Modifier
+                    .size(48.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(tokens.glassBg.copy(alpha = 0.7f))
+                    .border(1.dp, tokens.glassBorder, RoundedCornerShape(12.dp))
+                    .testTag("home_settings_shortcut")
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Settings,
+                    contentDescription = "Settings",
+                    tint = tokens.textPrimary,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+            IconButton(
+                onClick = onOpenProfile,
+                modifier = Modifier
+                    .size(48.dp)
+                    .clip(CircleShape)
+                    .background(tokens.accent.copy(alpha = 0.16f))
+                    .border(1.dp, tokens.accentBright.copy(alpha = 0.45f), CircleShape)
+                    .testTag("home_profile_btn")
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Person,
+                    contentDescription = "Operator profile",
+                    tint = tokens.accentBright,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun CentralReactorView(
+    coreVisualMode: CoreVisualMode,
+    sharedAiState: SharedAiState,
+    audioLevel: Float,
+    onCoreTap: () -> Unit,
+    onSectorSelected: (ScreenDestination) -> Unit
+) {
+    if (coreVisualMode == CoreVisualMode.HOLOGRAM_3D) {
+        HologramSphere3DCanvas(
+            sharedAiState = sharedAiState,
+            audioPulse = audioLevel,
+            modifier = Modifier.fillMaxSize(),
+            onCoreTap = onCoreTap
+        )
+    } else {
+        AmReactor12SectorCanvas(
+            sharedAiState = sharedAiState,
+            audioPulse = audioLevel,
+            modifier = Modifier.fillMaxSize(),
+            onSectorSelected = { dest, _ -> onSectorSelected(dest) },
+            onCoreTap = onCoreTap
+        )
+    }
+}
+
+@Composable
+private fun HomeGreetingCallout(
+    greetingLine: String,
+    modifier: Modifier = Modifier
+) {
+    val tokens = LocalJarvisTokens.current
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(18.dp))
+            .background(tokens.glassBg.copy(alpha = 0.84f))
+            .border(1.dp, tokens.accentBright.copy(alpha = 0.42f), RoundedCornerShape(18.dp))
+            .padding(horizontal = 18.dp, vertical = 14.dp)
+            .testTag("home_greeting_card"),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Text(
+            text = buildAnnotatedString {
+                withStyle(SpanStyle(color = tokens.textPrimary)) { append("$greetingLine ") }
+                withStyle(SpanStyle(color = tokens.accentBright)) { append("Sir.") }
+            },
+            fontSize = 21.sp,
+            fontWeight = FontWeight.Bold
+        )
+        Text(
+            text = "I am AM AI.\nHow can I help you today?",
+            color = tokens.textPrimary.copy(alpha = 0.88f),
+            fontSize = 13.5.sp,
+            lineHeight = 19.sp
+        )
+    }
+}
+
+@Composable
+private fun VoiceActivationPillRow(
+    isListening: Boolean,
+    isSpeaking: Boolean,
+    sharedAiState: SharedAiState,
+    audioLevel: Float,
+    onActivateOrStop: () -> Unit
+) {
+    val tokens = LocalJarvisTokens.current
+    val activeTint = when {
+        isListening -> SentinelEmerald
+        isSpeaking -> AtmosphericVioletGlow
+        sharedAiState == SharedAiState.THINKING -> QuantumGold
+        else -> tokens.accentBright
+    }
+    val label = when {
+        isListening -> "Listening... Tap to Stop"
+        isSpeaking -> "Speaking... Tap to Stop"
+        sharedAiState == SharedAiState.THINKING -> "Processing..."
+        else -> "Activate Voice"
+    }
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .widthIn(max = 520.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center
+    ) {
+        EqualizerBars(
+            active = isListening || isSpeaking,
+            audioLevel = audioLevel,
+            tint = activeTint
+        )
+
+        Spacer(modifier = Modifier.width(10.dp))
+
+        Row(
+            modifier = Modifier
+                .defaultMinSize(minHeight = 48.dp)
+                .clip(RoundedCornerShape(999.dp))
+                .background(activeTint.copy(alpha = if (isListening || isSpeaking) 0.24f else 0.14f))
+                .border(1.2.dp, activeTint.copy(alpha = 0.72f), RoundedCornerShape(999.dp))
+                .clickable { onActivateOrStop() }
+                .padding(horizontal = 20.dp, vertical = 12.dp)
+                .testTag("talk_to_jarvis_button"),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Icon(
+                imageVector = if (isListening || isSpeaking) Icons.Default.Stop else Icons.Default.Mic,
+                contentDescription = label,
+                tint = activeTint,
+                modifier = Modifier.size(18.dp)
+            )
+            Text(
+                text = label,
+                color = tokens.textPrimary,
+                fontSize = 13.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+
+        Spacer(modifier = Modifier.width(10.dp))
+
+        EqualizerBars(
+            active = isListening || isSpeaking,
+            audioLevel = audioLevel,
+            tint = activeTint
+        )
+    }
+}
+
+@Composable
+private fun EqualizerBars(
+    active: Boolean,
+    audioLevel: Float,
+    tint: Color
+) {
+    val heights = remember(active, audioLevel) {
+        val base = listOf(0.28f, 0.52f, 0.85f, 0.62f, 0.36f)
+        if (!active) base else base.map { (it * (0.55f + audioLevel.coerceIn(0f, 1f) * 0.9f)).coerceIn(0.25f, 1f) }
+    }
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(3.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        heights.forEach { frac ->
+            Box(
+                modifier = Modifier
+                    .width(2.5.dp)
+                    .height((22 * frac).dp)
+                    .clip(RoundedCornerShape(99.dp))
+                    .background(tint.copy(alpha = if (active) 0.9f else 0.42f))
+            )
+        }
+    }
+}
+
+@Composable
+private fun CentralHomeChatComposer(
+    draft: String,
+    onDraftChange: (String) -> Unit,
+    pendingAttachmentName: String?,
+    attachmentError: String?,
+    isListening: Boolean,
+    onClearAttachment: () -> Unit,
+    onDismissError: () -> Unit,
+    onAttachClick: () -> Unit,
+    onMicClick: () -> Unit,
+    onSendClick: () -> Unit
+) {
+    val tokens = LocalJarvisTokens.current
+    val canSend = draft.isNotBlank() || pendingAttachmentName != null
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .widthIn(max = 680.dp)
+            .testTag("dashboard_chat_input_card"),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        if (pendingAttachmentName != null) {
+            Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(tokens.accent.copy(alpha = 0.14f))
+                    .border(1.dp, tokens.accentBright.copy(alpha = 0.4f), RoundedCornerShape(10.dp))
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.AttachFile,
+                    contentDescription = null,
+                    tint = tokens.accentBright,
+                    modifier = Modifier.size(15.dp)
+                )
+                Text(
+                    text = pendingAttachmentName,
+                    color = tokens.textPrimary,
+                    fontSize = 12.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false)
+                )
+                IconButton(
+                    onClick = onClearAttachment,
+                    modifier = Modifier.size(24.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Close,
+                        contentDescription = "Remove attachment",
+                        tint = tokens.textMuted,
+                        modifier = Modifier.size(14.dp)
+                    )
+                }
+            }
+        }
+
+        if (!attachmentError.isNullOrBlank()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(AlertCrimson.copy(alpha = 0.12f))
+                    .border(1.dp, AlertCrimson.copy(alpha = 0.4f), RoundedCornerShape(10.dp))
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = attachmentError,
+                    color = AlertCrimson,
+                    fontSize = 11.5.sp,
+                    modifier = Modifier.weight(1f)
+                )
+                IconButton(onClick = onDismissError, modifier = Modifier.size(24.dp)) {
+                    Icon(
+                        imageVector = Icons.Default.Close,
+                        contentDescription = "Dismiss error",
+                        tint = AlertCrimson,
+                        modifier = Modifier.size(14.dp)
+                    )
+                }
+            }
+        }
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(22.dp))
+                .background(tokens.glassBg.copy(alpha = 0.88f))
+                .border(1.2.dp, tokens.accentBright.copy(alpha = 0.45f), RoundedCornerShape(22.dp))
+                .padding(horizontal = 8.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            IconButton(
+                onClick = onAttachClick,
+                modifier = Modifier
+                    .size(48.dp)
+                    .testTag("home_attach_btn")
+            ) {
+                Icon(
+                    imageVector = Icons.Default.AttachFile,
+                    contentDescription = "Attach file or image",
+                    tint = tokens.accentBright,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+
+            OutlinedTextField(
+                value = draft,
+                onValueChange = onDraftChange,
+                placeholder = {
+                    Text(
+                        text = "Ask AM AI anything...",
+                        color = tokens.textMuted,
+                        fontSize = 14.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                keyboardActions = KeyboardActions(onSend = { if (canSend) onSendClick() }),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = Color.Transparent,
+                    unfocusedBorderColor = Color.Transparent,
+                    focusedTextColor = tokens.textPrimary,
+                    unfocusedTextColor = tokens.textPrimary,
+                    cursorColor = tokens.accentBright,
+                    focusedContainerColor = Color.Transparent,
+                    unfocusedContainerColor = Color.Transparent
+                ),
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag("dashboard_chat_input")
+            )
+
+            IconButton(
+                onClick = onMicClick,
+                modifier = Modifier
+                    .size(48.dp)
+                    .clip(CircleShape)
+                    .background(if (isListening) SentinelEmerald.copy(alpha = 0.2f) else Color.Transparent)
+                    .testTag("home_input_mic_btn")
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Mic,
+                    contentDescription = "Voice dictation",
+                    tint = if (isListening) SentinelEmerald else tokens.textMuted,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+
+            IconButton(
+                onClick = onSendClick,
+                enabled = canSend,
+                modifier = Modifier
+                    .size(48.dp)
+                    .clip(CircleShape)
+                    .background(
+                        if (canSend) tokens.accentBright else tokens.accent.copy(alpha = 0.2f)
+                    )
+                    .testTag("home_chat_send_btn")
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.Send,
+                    contentDescription = "Send prompt",
+                    tint = if (canSend) tokens.screenBg else tokens.textMuted,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+        }
+    }
+}
+
+private data class HomeShortcutEntry(
+    val label: String,
+    val icon: ImageVector,
+    val tint: Color,
+    val tag: String,
+    val onClick: () -> Unit
+)
+
+@Composable
+private fun HomeQuickAccessShortcuts(
+    isWide: Boolean,
+    onOpenAmPlayer: () -> Unit,
+    onOpenBrowser: () -> Unit,
+    onOpenMemory: () -> Unit,
+    onOpenTasks: () -> Unit
+) {
+    val tokens = LocalJarvisTokens.current
+    val items = listOf(
+        HomeShortcutEntry("AM Player", Icons.Default.PlayArrow, Color(0xFFEF4444), "shortcut_am_player", onOpenAmPlayer),
+        HomeShortcutEntry("Browser", Icons.Default.Public, tokens.accentBright, "shortcut_browser", onOpenBrowser),
+        HomeShortcutEntry("Memory", Icons.Default.Memory, AtmosphericVioletGlow, "shortcut_memory", onOpenMemory),
+        HomeShortcutEntry("Tasks & Notes", Icons.Default.TaskAlt, SentinelEmerald, "shortcut_tasks_notes", onOpenTasks)
+    )
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .widthIn(max = 680.dp)
+            .testTag("home_quick_shortcuts"),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        val rows = if (isWide) listOf(items) else items.chunked(2)
+        rows.forEach { rowItems ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                rowItems.forEach { entry ->
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .defaultMinSize(minHeight = 68.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(tokens.glassBg.copy(alpha = 0.78f))
+                            .border(1.dp, tokens.glassBorder, RoundedCornerShape(14.dp))
+                            .clickable { entry.onClick() }
+                            .padding(horizontal = 10.dp, vertical = 12.dp)
+                            .testTag(entry.tag),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Icon(
+                            imageVector = entry.icon,
+                            contentDescription = entry.label,
+                            tint = entry.tint,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Text(
+                            text = entry.label,
+                            color = tokens.textPrimary,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HomeSystemStatusStrip(
+    isConnected: Boolean,
+    isAiReady: Boolean,
+    isListening: Boolean,
+    isSpeaking: Boolean,
+    memoryCount: Int,
+    youTubeStatus: YouTubePlaybackStatus
+) {
+    val tokens = LocalJarvisTokens.current
+    val aiStatus = when {
+        !isConnected -> "AI Offline" to AlertCrimson
+        isAiReady -> "AI Connected" to SentinelEmerald
+        else -> "AI Standby" to QuantumGold
+    }
+    val voiceStatus = when {
+        isListening -> "Listening" to SentinelEmerald
+        isSpeaking -> "Speaking" to AtmosphericVioletGlow
+        else -> "Voice Ready" to tokens.accentBright
+    }
+    val memoryStatus = "Memory Active ($memoryCount)" to AtmosphericVioletGlow
+    val mediaStatus = when (youTubeStatus) {
+        YouTubePlaybackStatus.PLAYING -> "Media Playing" to SentinelEmerald
+        YouTubePlaybackStatus.PAUSED -> "Media Paused" to QuantumGold
+        else -> "Media Ready" to tokens.accentBright
+    }
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .widthIn(max = 680.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(tokens.glassBg.copy(alpha = 0.72f))
+            .border(1.dp, tokens.glassBorder, RoundedCornerShape(14.dp))
+            .horizontalScroll(rememberScrollState())
+            .padding(horizontal = 14.dp, vertical = 10.dp)
+            .testTag("home_system_status_bar"),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        listOf(aiStatus, voiceStatus, memoryStatus, mediaStatus).forEach { (label, tint) ->
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(7.dp)
+                        .background(tint, CircleShape)
+                )
+                Text(
+                    text = label,
+                    color = tokens.textPrimary.copy(alpha = 0.9f),
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ClassicDashboardLayout(
+    viewModel: JarvisViewModel,
+    telemetry: com.example.system.SystemTelemetry,
+    language: com.example.agents.JarvisLanguage,
+    securityReport: com.example.security.SecurityReport,
+    isListening: Boolean,
+    audioLevel: Float,
+    dailyBriefing: DailyBriefingState,
+    startupSummaryDismissed: Boolean,
+    userPrefs: com.example.data.preferences.JarvisUserPreferences,
+    memoriesCount: Int,
+    tasks: List<com.example.data.db.TaskEntity>,
+    conversations: List<com.example.data.db.ConversationEntity>,
+    securityLogs: List<com.example.data.db.SecurityLogEntity>,
+    pendingTasks: List<com.example.data.db.TaskEntity>,
+    criticalLogsCount: Int,
+    statusLabel: String,
+    statusHealthy: Boolean,
+    multiProviderStatus: com.example.ai.MultiProviderPoolStatus,
+    localModelInstalled: Boolean,
+    localModelName: String?,
+    sharedAiState: SharedAiState,
+    ecosystemVersion: String,
+    isSyncingConfig: Boolean,
+    greeting: String,
+    handleMicToggle: () -> Unit,
+    onOpenDrawer: () -> Unit,
+    onOpenSearch: () -> Unit,
+    onOpenNotifications: () -> Unit,
+    onOpenProfile: () -> Unit,
+    onOpenNewTask: () -> Unit
+) {
+    Column(modifier = Modifier.fillMaxSize()) {
+        JarvisHeader(
+            title = "A M  A I",
+            subtitle = "UNIFIED COMMAND CENTER • $ecosystemVersion (${userPrefs.hudThemePreset.shortLabel})",
+            telemetry = telemetry,
+            currentLanguage = language,
+            onLanguageSelected = { viewModel.selectLanguage(it) },
+            showBackButton = false,
+            onOpenSettings = { viewModel.navigateTo(ScreenDestination.SETTINGS) },
+            onOpenDrawer = onOpenDrawer,
+            statusLabel = statusLabel,
+            statusIsHealthy = statusHealthy,
+            showLiveClock = true,
+            onOpenSearch = onOpenSearch,
+            unreadNotificationCount = pendingTasks.size + criticalLogsCount,
+            onOpenNotifications = onOpenNotifications,
+            onOpenProfile = onOpenProfile
+        )
+
+        BoxWithConstraints(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+        ) {
+            val isTabletWide = maxWidth >= 820.dp
+            val layoutMode = userPrefs.dashboardLayoutMode
+
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                CockpitTopStrip(
+                    sharedAiState = sharedAiState,
+                    layoutMode = layoutMode,
+                    isSyncing = isSyncingConfig,
+                    onNavigate = { viewModel.navigateTo(it) },
+                    onTriggerStandby = {
+                        viewModel.stopSpeaking()
+                        viewModel.stopVoiceListening()
+                    },
+                    onSyncNow = { viewModel.syncRemoteConfigNow() },
+                    onToggleClassicLayout = { viewModel.updateDashboardLayoutMode(DashboardLayoutMode.COSMIC) }
+                )
+
+                if (!startupSummaryDismissed) {
+                    StartupDailySummaryCard(
+                        dailyBriefing = dailyBriefing,
+                        pendingTasksCount = pendingTasks.size,
+                        highPriorityPendingCount = pendingTasks.count { it.priority.equals("HIGH", ignoreCase = true) },
+                        securityReport = securityReport,
+                        autoSpeakOnLaunch = userPrefs.autoSpeakDailySummary,
+                        onPlay = { viewModel.speakDailySummary() },
+                        onPause = { viewModel.pauseDailySummary() },
+                        onResume = { viewModel.resumeDailySummary() },
+                        onStop = { viewModel.stopDailySummary() },
+                        onDismiss = { viewModel.dismissStartupSummaryBanner() },
+                        onToggleAutoSpeak = { viewModel.updateAutoSpeakDailySummary(it) },
+                        onOpenTasks = { viewModel.navigateTo(ScreenDestination.PRODUCTIVITY) },
+                        onOpenSecurity = { viewModel.navigateTo(ScreenDestination.SECURITY) }
+                    )
+                }
+
+                HeroCommandCoreCard(
+                    greeting = greeting,
+                    audioLevel = audioLevel,
+                    isListening = isListening,
+                    sharedAiState = sharedAiState,
+                    coreVisualMode = userPrefs.coreVisualMode,
+                    dailyBriefing = dailyBriefing,
+                    engineLabel = multiProviderStatus.activeProviderLabel,
+                    ramMb = "${viewModel.hardwareSpecs.availableRamMb}MB",
+                    vaultCount = memoriesCount,
+                    tasksCount = pendingTasks.size,
+                    localAiLabel = if (localModelInstalled) (localModelName ?: "READY") else "CLOUD",
+                    syncVersion = ecosystemVersion,
+                    onCoreTap = handleMicToggle,
+                    onReactorSectorTap = { dest -> viewModel.navigateTo(dest) },
+                    onSpeakBriefing = { viewModel.speakDailySummary() },
+                    onRefreshBriefing = { viewModel.refreshDailyBriefing(forceRefresh = true) },
+                    onOpenChat = { viewModel.navigateTo(ScreenDestination.CHAT) }
+                )
+
+                CosmicHudThemeAndLayoutBar(
+                    currentPreset = userPrefs.hudThemePreset,
+                    currentLayout = layoutMode,
+                    currentCoreMode = userPrefs.coreVisualMode,
+                    onSelectPreset = { viewModel.updateHudThemePreset(it) },
+                    onSelectLayout = { viewModel.updateDashboardLayoutMode(it) },
+                    onSelectCoreMode = { viewModel.updateCoreVisualMode(it) }
+                )
+
+                if (isTabletWide) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                        verticalAlignment = Alignment.Top
+                    ) {
+                        Column(
+                            modifier = Modifier.weight(1.3f),
+                            verticalArrangement = Arrangement.spacedBy(14.dp)
+                        ) {
+                            AiCoreOverviewPanel(
+                                isGeminiReady = viewModel.isGeminiReady,
+                                memoryCount = memoriesCount,
+                                isListening = isListening,
+                                telemetry = telemetry,
+                                securityReport = securityReport
+                            )
+                            ActiveAgentsCommandPanel { agent, screen ->
+                                agent?.let { viewModel.selectAgent(it) }
+                                viewModel.navigateTo(screen)
+                            }
+                            QuickCommandsPanel(
+                                onStartNewTask = onOpenNewTask,
+                                onOpenCalendar = { viewModel.navigateTo(ScreenDestination.PRODUCTIVITY) },
+                                onStartVoiceChat = { viewModel.navigateTo(ScreenDestination.VOICE_HUD) },
+                                onRunWorkflow = { viewModel.navigateTo(ScreenDestination.MULTI_AGENT) }
+                            )
+                            LiveIntelligenceFeedPanel(
+                                conversations = conversations,
+                                securityLogs = securityLogs,
+                                onOpenChat = { viewModel.navigateTo(ScreenDestination.CHAT) }
+                            )
+                            MissionTimelinePanel(
+                                tasks = tasks,
+                                onToggleTask = { viewModel.toggleTask(it) },
+                                onOpenPlanner = { viewModel.navigateTo(ScreenDestination.PRODUCTIVITY) }
+                            )
+                        }
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(14.dp)
+                        ) {
+                            SystemMonitorAndroidPanel(
+                                telemetry = telemetry,
+                                cpuCoreCount = viewModel.cpuCoreCount
+                            )
+                            MemoryInsightsAndroidPanel(
+                                memoryCount = memoriesCount,
+                                conversationCount = conversations.size,
+                                taskCount = tasks.size,
+                                onViewMemoryMap = { viewModel.navigateTo(ScreenDestination.MEMORY_VAULT) }
+                            )
+                            LlmStatusAndroidPanel(
+                                isGeminiReady = viewModel.isGeminiReady,
+                                geminiModelName = viewModel.aiRepository.modelName,
+                                multiProviderStatus = multiProviderStatus,
+                                usesBackendProxy = viewModel.aiRepository.usesBackendProxy,
+                                localModelInstalled = localModelInstalled,
+                                localModelName = localModelName
+                            )
+                        }
+                    }
+                } else {
+                    AiCoreOverviewPanel(
+                        isGeminiReady = viewModel.isGeminiReady,
+                        memoryCount = memoriesCount,
+                        isListening = isListening,
+                        telemetry = telemetry,
+                        securityReport = securityReport
+                    )
+                    QuickCommandsPanel(
+                        onStartNewTask = onOpenNewTask,
+                        onOpenCalendar = { viewModel.navigateTo(ScreenDestination.PRODUCTIVITY) },
+                        onStartVoiceChat = { viewModel.navigateTo(ScreenDestination.VOICE_HUD) },
+                        onRunWorkflow = { viewModel.navigateTo(ScreenDestination.MULTI_AGENT) }
+                    )
+                    SystemMonitorAndroidPanel(
+                        telemetry = telemetry,
+                        cpuCoreCount = viewModel.cpuCoreCount
+                    )
+                }
+            }
+        }
+
+        CommandCenterBottomBar(
+            telemetry = telemetry,
+            dailyBriefing = dailyBriefing,
+            isListening = isListening,
+            audioLevel = audioLevel,
+            onToggleMic = handleMicToggle,
+            onTalkToJarvis = { viewModel.navigateTo(ScreenDestination.VOICE_HUD) },
+            onPlayBriefing = { viewModel.speakDailySummary() }
         )
     }
 }
@@ -668,7 +1537,6 @@ private fun HeroCommandCoreCard(
                 }
             }
 
-            // Flanking Telemetry Pills (matching Web Cockpit)
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -789,135 +1657,5 @@ private fun FlankingMetricChip(label: String, value: String, modifier: Modifier 
     ) {
         Text(label, color = tokens.textMuted, fontSize = 8.5.sp, fontFamily = FontFamily.Monospace)
         Text(value, color = tokens.accentBright, fontSize = 10.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace, maxLines = 1, overflow = TextOverflow.Ellipsis)
-    }
-}
-
-@Composable
-private fun SignatureProtocolsRow(
-    onGoodMorning: () -> Unit,
-    onFocus: () -> Unit,
-    onMusic: () -> Unit,
-    onDiagnostics: () -> Unit,
-    onStandby: () -> Unit
-) {
-    val tokens = LocalJarvisTokens.current
-    val items = listOf(
-        Triple("Good Morning", SentinelEmerald, onGoodMorning),
-        Triple("Focus Mode", tokens.accentBright, onFocus),
-        Triple("Music Mode", AtmosphericVioletGlow, onMusic),
-        Triple("Diagnostics", QuantumGold, onDiagnostics),
-        Triple("Standby", tokens.textMuted, onStandby)
-    )
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(
-            text = "SIGNATURE PROTOCOLS",
-            color = tokens.textMuted,
-            fontSize = 10.sp,
-            fontWeight = FontWeight.Bold,
-            fontFamily = FontFamily.Monospace
-        )
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            items.forEach { (label, tint, action) ->
-                Row(
-                    modifier = Modifier
-                        .defaultMinSize(minHeight = 40.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(tint.copy(alpha = 0.14f))
-                        .border(1.dp, tint.copy(alpha = 0.45f), RoundedCornerShape(10.dp))
-                        .clickable { action() }
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = label,
-                        color = if (tokens.isLight && tint == tokens.textMuted) tokens.textPrimary else tint,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        fontFamily = FontFamily.Monospace
-                    )
-                }
-            }
-        }
-    }
-}
-
-private data class SubsystemQuickItem(
-    val title: String,
-    val icon: ImageVector,
-    val accent: Color,
-    val dest: ScreenDestination,
-    val tag: String
-)
-
-@Composable
-private fun PreservedSubsystemsGrid(onNavigate: (ScreenDestination) -> Unit) {
-    val tokens = LocalJarvisTokens.current
-    val items = remember(tokens.accentBright, tokens.accent) {
-        listOf(
-            SubsystemQuickItem("Neural Chat", Icons.Default.Chat, tokens.accentBright, ScreenDestination.CHAT, "nav_chat_btn"),
-            SubsystemQuickItem("Multi-AI Brain", Icons.Default.Hub, SentinelEmerald, ScreenDestination.MULTI_AI_CENTER, "nav_multiai_btn"),
-            SubsystemQuickItem("Research Studio", Icons.Default.ManageSearch, tokens.accentBright, ScreenDestination.RESEARCH_STUDIO, "nav_research_btn"),
-            SubsystemQuickItem("Music Studio", Icons.Default.LibraryMusic, AtmosphericVioletGlow, ScreenDestination.MUSIC_STUDIO, "nav_music_btn"),
-            SubsystemQuickItem("Ultron 3D AI", Icons.Default.ViewInAr, tokens.accentBright, ScreenDestination.ULTRON_HOLOGRAM, "nav_ultron_btn"),
-            SubsystemQuickItem("Orbital Aegis 3D", Icons.Default.SportsEsports, QuantumGold, ScreenDestination.ORBITAL_GAME, "nav_orbital_btn"),
-            SubsystemQuickItem("YouTube & Web", Icons.Default.PlayArrow, SentinelEmerald, ScreenDestination.YOUTUBE_MEDIA, "nav_youtube_btn"),
-            SubsystemQuickItem("Automation Hub", Icons.Default.Public, tokens.accentBright, ScreenDestination.AUTOMATION_HUB, "nav_automation_btn"),
-            SubsystemQuickItem("Ecosystem Sync", Icons.Default.CloudSync, SentinelEmerald, ScreenDestination.ECOSYSTEM_DIAGNOSTICS, "nav_diagnostics_btn"),
-            SubsystemQuickItem("OpenJarvis Core", Icons.Default.RocketLaunch, QuantumGold, ScreenDestination.OPEN_JARVIS, "nav_openjarvis_btn"),
-            SubsystemQuickItem("Voice Matrix", Icons.Default.Mic, AtmosphericVioletGlow, ScreenDestination.VOICE_HUD, "nav_voice_btn"),
-            SubsystemQuickItem("Multi-Agent", Icons.Default.AutoAwesome, QuantumGold, ScreenDestination.MULTI_AGENT, "nav_multiagent_btn"),
-            SubsystemQuickItem("Tasks & Notes", Icons.Default.TaskAlt, SentinelEmerald, ScreenDestination.PRODUCTIVITY, "nav_productivity_btn"),
-            SubsystemQuickItem("Memory Vault", Icons.Default.FolderShared, tokens.accentBright, ScreenDestination.MEMORY_VAULT, "nav_memory_btn"),
-            SubsystemQuickItem("Security", Icons.Default.Security, SentinelEmerald, ScreenDestination.SECURITY, "nav_security_btn"),
-            SubsystemQuickItem("Telemetry & CLI", Icons.Default.Terminal, tokens.accentBright, ScreenDestination.SYSTEM_TELEMETRY, "nav_telemetry_btn"),
-            SubsystemQuickItem("Plugins", Icons.Default.Extension, SynapticSpark, ScreenDestination.PLUGINS, "nav_plugins_btn"),
-            SubsystemQuickItem("Smart Home", Icons.Default.Home, SentinelEmerald, ScreenDestination.SMART_HOME, "nav_smarthome_btn"),
-            SubsystemQuickItem("Vision OCR", Icons.Default.CameraAlt, tokens.accentBright, ScreenDestination.VISION_SCANNER, "nav_vision_btn"),
-            SubsystemQuickItem("Insights", Icons.Default.Insights, tokens.accent, ScreenDestination.INSIGHTS, "nav_insights_btn"),
-            SubsystemQuickItem("Settings", Icons.Default.Settings, QuantumGold, ScreenDestination.SETTINGS, "nav_settings_btn")
-        )
-    }
-
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(
-            text = "UNIFIED SUBSYSTEMS & WEB PARITY MODULES",
-            color = tokens.textMuted,
-            fontSize = 11.sp,
-            fontWeight = FontWeight.Bold,
-            fontFamily = FontFamily.Monospace,
-            letterSpacing = 1.sp
-        )
-        items.chunked(2).forEach { pair ->
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                pair.forEach { item ->
-                    Row(
-                        modifier = Modifier
-                            .weight(1f)
-                            .defaultMinSize(minHeight = 48.dp)
-                            .background(tokens.glassBg, RoundedCornerShape(10.dp))
-                            .border(1.dp, tokens.glassBorder, RoundedCornerShape(10.dp))
-                            .clickable { onNavigate(item.dest) }
-                            .padding(horizontal = 10.dp, vertical = 10.dp)
-                            .testTag(item.tag),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(item.icon, contentDescription = item.title, tint = item.accent, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(item.title, color = tokens.textPrimary, fontSize = 12.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                }
-                if (pair.size == 1) {
-                    Spacer(modifier = Modifier.weight(1f))
-                }
-            }
-        }
     }
 }

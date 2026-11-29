@@ -66,7 +66,7 @@ class CloudLiveSyncTest {
         assertEquals("https://custom-ai-studio-preview.vercel.app", vm.resolveEffectiveCloudAppUrl())
 
         vm.switchToNativeWorkspace()
-        assertEquals(ScreenDestination.CHAT, vm.currentScreen.value)
+        assertEquals(ScreenDestination.DASHBOARD, vm.currentScreen.value)
 
         vm.openCloudLiveWorkspace()
         assertEquals(ScreenDestination.CLOUD_LIVE, vm.currentScreen.value)
