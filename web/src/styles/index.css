@@ -175,7 +175,7 @@ body,
   color: var(--silver-primary);
   font-family: 'Exo 2', 'Rajdhani', -apple-system, BlinkMacSystemFont, sans-serif;
   -webkit-font-smoothing: antialiased;
-  transition: background-color 0.2s ease, color 0.2s ease;
+  transition: background-color 0.3s ease, color 0.3s ease;
 }
 
 .font-display {
@@ -433,6 +433,10 @@ select:focus-visible,
 }
 
 /* Ceramic Cobalt Light Mode — crisp contrast across all preserved HUD surfaces */
+.jarvis-app-shell {
+  transition: background-color 0.3s ease, color 0.3s ease;
+}
+
 [data-theme='light'] .jarvis-app-shell {
   background-color: #f3f7fd !important;
   color: #0f172a !important;
