@@ -6,7 +6,7 @@ import {
 
 export const ELEVENLABS_VOICE_ID = 'ohvvU75FpBEB8fdaLOMh';
 export const ELEVENLABS_VOICE_NAME = 'Monika Sogam – Lively E-com Support';
-export const ELEVENLABS_DEFAULT_MODEL_ID = 'eleven_flash_v2_5';
+export const ELEVENLABS_DEFAULT_MODEL_ID = 'eleven_multilingual_v2';
 export const ELEVENLABS_API_BASE_URL = 'https://api.elevenlabs.io/v1';
 
 export const DEFAULT_TTS_VOICE_STYLE = 'laila_soft';

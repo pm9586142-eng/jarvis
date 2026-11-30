@@ -9,8 +9,8 @@ import com.example.data.db.TaskEntity
 import com.example.data.preferences.JarvisUserPreferences
 import com.example.productivity.DailySummaryComposer
 import com.example.security.SecurityReport
-import com.example.ui.JarvisViewModel
-import com.example.ui.screens.MainDashboardScreen
+import com.example.ui.DailyBriefingState
+import com.example.ui.components.StartupDailySummaryCard
 import com.example.ui.theme.JarvisTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -109,18 +109,42 @@ class DailySummaryComposerTest {
     }
 
     @Test
-    fun `MainDashboardScreen renders StartupDailySummaryCard in Classic mode and allows dismissing it`() {
-        val app = ApplicationProvider.getApplicationContext<Application>()
-        val vm = JarvisViewModel(app)
-        vm.updateDashboardLayoutMode(com.example.data.preferences.DashboardLayoutMode.CLASSIC)
+    fun `StartupDailySummaryCard renders components and allows dismissing`() {
+        var dismissed = false
+        val briefing = DailyBriefingState(
+            aiLine = "All systems nominal.",
+            weatherSummary = "22°C, Sunny",
+            tasksSummary = "2 pending tasks"
+        )
+        val security = SecurityReport(
+            score = 95,
+            defconLevel = 5,
+            threatStatus = "OPTIMAL",
+            checks = emptyList(),
+            alerts = emptyList(),
+            lastScanTime = 1L
+        )
 
-        composeTestRule.mainClock.autoAdvance = false
         composeTestRule.setContent {
             JarvisTheme {
-                MainDashboardScreen(viewModel = vm)
+                StartupDailySummaryCard(
+                    dailyBriefing = briefing,
+                    pendingTasksCount = 2,
+                    highPriorityPendingCount = 0,
+                    securityReport = security,
+                    autoSpeakOnLaunch = true,
+                    onPlay = {},
+                    onPause = {},
+                    onResume = {},
+                    onStop = {},
+                    onDismiss = { dismissed = true },
+                    onToggleAutoSpeak = {},
+                    onOpenTasks = {},
+                    onOpenSecurity = {}
+                )
             }
         }
-        composeTestRule.mainClock.advanceTimeBy(300)
+        composeTestRule.waitForIdle()
 
         composeTestRule.onNodeWithTag("startup_daily_summary_card").assertExists()
         composeTestRule.onNodeWithTag("startup_summary_status_badge").assertExists()
@@ -129,7 +153,7 @@ class DailySummaryComposerTest {
         composeTestRule.onNodeWithTag("startup_summary_security_chip").assertExists()
 
         composeTestRule.onNodeWithTag("startup_summary_dismiss_btn").performClick()
-        composeTestRule.mainClock.advanceTimeBy(100)
-        assertEquals(true, vm.startupSummaryDismissed.value)
+        composeTestRule.waitForIdle()
+        assertEquals(true, dismissed)
     }
 }

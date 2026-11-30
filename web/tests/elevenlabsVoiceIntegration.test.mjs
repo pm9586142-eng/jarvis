@@ -44,10 +44,10 @@ function makeFakeValidMp3(size = 256, marker = 0x11) {
   return buf;
 }
 
-test('Scenario 1-2: ElevenLabs Monika Sogam voice ID, model eleven_flash_v2_5, and secret isolation', async () => {
+test('Scenario 1-2: ElevenLabs Monika Sogam voice ID, model eleven_multilingual_v2, and secret isolation', async () => {
   assert.equal(ELEVENLABS_VOICE_ID, 'ohvvU75FpBEB8fdaLOMh');
   assert.equal(ELEVENLABS_VOICE_NAME, 'Monika Sogam – Lively E-com Support');
-  assert.equal(ELEVENLABS_DEFAULT_MODEL_ID, 'eleven_flash_v2_5');
+  assert.equal(ELEVENLABS_DEFAULT_MODEL_ID, 'eleven_multilingual_v2');
 
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-elevenlabs-'));
   const observedCalls = [];
@@ -78,7 +78,7 @@ test('Scenario 1-2: ElevenLabs Monika Sogam voice ID, model eleven_flash_v2_5, a
       if (route === '/api/health') {
         assert.equal(json.elevenLabsConfigured, true);
         assert.equal(json.ttsVoiceId, 'ohvvU75FpBEB8fdaLOMh');
-        assert.equal(json.ttsModelId, 'eleven_flash_v2_5');
+        assert.equal(json.ttsModelId, 'eleven_multilingual_v2');
       }
       if (route.includes('probe=true')) {
         assert.equal(json.verification?.ok, true);
@@ -100,10 +100,10 @@ test('Scenario 1-2: ElevenLabs Monika Sogam voice ID, model eleven_flash_v2_5, a
     assert.equal(synthRes.headers.get('content-type'), 'audio/mpeg');
     assert.equal(synthRes.headers.get('x-tts-engine'), 'elevenlabs');
     assert.equal(synthRes.headers.get('x-tts-voice-id'), 'ohvvU75FpBEB8fdaLOMh');
-    assert.equal(synthRes.headers.get('x-tts-model'), 'eleven_flash_v2_5');
+    assert.equal(synthRes.headers.get('x-tts-model'), 'eleven_multilingual_v2');
     const outBytes = new Uint8Array(await synthRes.arrayBuffer());
     assert.equal(isValidMpegAudioBytes(outBytes), true);
-    assert.ok(observedCalls.some((c) => c.voiceId === 'ohvvU75FpBEB8fdaLOMh' && c.modelId === 'eleven_flash_v2_5'));
+    assert.ok(observedCalls.some((c) => c.voiceId === 'ohvvU75FpBEB8fdaLOMh' && c.modelId === 'eleven_multilingual_v2'));
   } finally {
     server.close();
     fs.rmSync(tmpDir, { recursive: true, force: true });
@@ -113,7 +113,7 @@ test('Scenario 1-2: ElevenLabs Monika Sogam voice ID, model eleven_flash_v2_5, a
 test('Scenario 3-6: English, Devanagari Hindi, Hinglish auto-detection and Markdown/Emoji/HTML cleanup', () => {
   assert.equal(detectElevenLabsLanguageCode('Good morning! All systems are online.', 'en-IN', true), 'en');
   assert.equal(detectElevenLabsLanguageCode('नमस्ते सर, आज मौसम बहुत अच्छा है।', 'en-IN', true), 'hi');
-  // Mixed Hinglish omits language_code so eleven_flash_v2_5 auto-switches smoothly
+  // Mixed Hinglish omits language_code so eleven_multilingual_v2 auto-switches smoothly
   assert.equal(detectElevenLabsLanguageCode('Namaste Sir, aaj ka plan bilkul ready hai!', 'en-IN', true), undefined);
   assert.equal(
     detectElevenLabsLanguageCode('आपकी Python API का latency अभी 42ms पर चल रहा है।', 'hi-IN', true),

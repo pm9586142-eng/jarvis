@@ -40,7 +40,7 @@ export const DEFAULT_CONFIG = {
     provider: 'elevenlabs',
     voiceId: 'ohvvU75FpBEB8fdaLOMh',
     voiceName: 'Monika Sogam – Lively E-com Support',
-    modelId: 'eleven_flash_v2_5',
+    modelId: 'eleven_multilingual_v2',
     defaultPreset: 'laila_soft',
     neuralTtsEnabled: true,
     femaleVoiceEnabled: true,
