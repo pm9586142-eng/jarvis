@@ -3,6 +3,8 @@ import {
   Bot,
   Brain,
   Calendar,
+  CheckCircle2,
+  Clock,
   Code2,
   Cpu,
   Database,
@@ -20,6 +22,7 @@ import {
   Send,
   Settings,
   Shield,
+  Sparkles,
   Square,
   User,
   Volume2,
@@ -215,6 +218,41 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const [attachmentError, setAttachmentError] = useState<string | null>(null);
   const [showProfileModal, setShowProfileModal] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  const [focusActive, setFocusActive] = useState(false);
+  const [focusSecondsLeft, setFocusSecondsLeft] = useState(600);
+  const [actionToast, setActionToast] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!focusActive) return;
+    const t = window.setInterval(() => {
+      setFocusSecondsLeft((prev) => {
+        if (prev <= 1) {
+          window.clearInterval(t);
+          setFocusActive(false);
+          return 600;
+        }
+        return prev - 1;
+      });
+    }, 1000);
+    return () => window.clearInterval(t);
+  }, [focusActive]);
+
+  const triggerFocusTimer = () => {
+    setFocusActive(true);
+    setFocusSecondsLeft(600);
+    if (onRunProtocol) {
+      onRunProtocol('FOCUS');
+    }
+    setActionToast('10-Minute Focus Mode Active — Locked in');
+    window.setTimeout(() => setActionToast(null), 4000);
+  };
+
+  const triggerSaveIdea = () => {
+    onAddQuickTask('Idea: AM AI Cosmic Brainwave Idea (' + new Date().toLocaleTimeString() + ')', 'HIGH');
+    setActionToast('Idea successfully saved to Tasks & Memory Vault!');
+    window.setTimeout(() => setActionToast(null), 4000);
+  };
 
   const activeCenterVisual = onChangeCenterCoreVisualMode
     ? centerCoreVisualMode
@@ -1424,6 +1462,56 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         onStopSpeaking={onStopSpeaking}
         onExecutiveBriefing={() => onSpeakBriefing(speakableBriefing)}
       />
+
+      {/* Floating Action Toast Notification */}
+      {actionToast && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed top-20 left-1/2 -translate-x-1/2 z-50 bg-[#081329]/95 border border-cyan-400/60 shadow-[0_0_25px_rgba(6,182,212,0.4)] text-cyan-200 px-4 py-2.5 rounded-xl font-mono-hud text-xs flex items-center gap-2 backdrop-blur-md transition-all duration-300"
+        >
+          <Sparkles className="w-4 h-4 text-cyan-300 animate-spin" />
+          <span>{actionToast}</span>
+        </div>
+      )}
+
+      {/* Floating Quick-Action Buttons */}
+      <aside
+        aria-label="Quick Actions"
+        className="fixed bottom-24 right-5 z-40 flex flex-col gap-2.5 items-end pointer-events-auto"
+      >
+        <button
+          type="button"
+          id="float-focus-timer-btn"
+          data-testid="float-focus-timer-btn"
+          aria-label="10-Minute Focus Mode Timer"
+          onClick={triggerFocusTimer}
+          className={`flex items-center gap-2 px-3.5 py-2 rounded-xl backdrop-blur-md shadow-lg border transition-all duration-300 cursor-pointer font-mono-hud text-xs ${
+            focusActive
+              ? 'bg-amber-500/20 border-amber-400 text-amber-200 shadow-[0_0_20px_rgba(245,158,11,0.4)] animate-pulse'
+              : 'bg-[#081329]/90 border-cyan-500/40 text-cyan-300 hover:bg-cyan-500/20 hover:border-cyan-400 shadow-[0_0_15px_rgba(6,182,212,0.25)]'
+          }`}
+        >
+          <Clock className={`w-4 h-4 ${focusActive ? 'text-amber-300' : 'text-cyan-400'}`} />
+          <span>
+            {focusActive
+              ? `FOCUS: ${Math.floor(focusSecondsLeft / 60)}:${(focusSecondsLeft % 60).toString().padStart(2, '0')}`
+              : '10m Focus'}
+          </span>
+        </button>
+
+        <button
+          type="button"
+          id="float-save-idea-btn"
+          data-testid="float-save-idea-btn"
+          aria-label="Save Current Idea"
+          onClick={triggerSaveIdea}
+          className="flex items-center gap-2 px-3.5 py-2 rounded-xl bg-[#081329]/90 border border-violet-500/40 text-violet-300 hover:bg-violet-500/20 hover:border-violet-400 backdrop-blur-md shadow-[0_0_15px_rgba(168,85,247,0.25)] transition-all duration-300 cursor-pointer font-mono-hud text-xs"
+        >
+          <Sparkles className="w-4 h-4 text-violet-400" />
+          <span>Save Idea</span>
+        </button>
+      </aside>
     </div>
   );
 };

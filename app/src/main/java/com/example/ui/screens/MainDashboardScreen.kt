@@ -82,15 +82,19 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.Text
+import androidx.compose.material.icons.filled.Alarm
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -242,6 +246,48 @@ fun MainDashboardScreen(viewModel: JarvisViewModel) {
             in 12..16 -> "Good afternoon,"
             else -> "Good evening,"
         }
+    }
+
+    var focusActive by remember { mutableStateOf(false) }
+    var focusSecondsLeft by remember { mutableIntStateOf(600) }
+    var actionToast by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(focusActive) {
+        if (!focusActive) return@LaunchedEffect
+        while (focusActive && focusSecondsLeft > 0) {
+            delay(1000L)
+            focusSecondsLeft -= 1
+        }
+        if (focusSecondsLeft <= 0) {
+            focusActive = false
+            focusSecondsLeft = 600
+        }
+    }
+
+    LaunchedEffect(actionToast) {
+        if (actionToast != null) {
+            delay(4000L)
+            actionToast = null
+        }
+    }
+
+    val triggerFocusTimer: () -> Unit = {
+        focusActive = true
+        focusSecondsLeft = 600
+        viewModel.speakOpenJarvisText("10-Minute Focus Mode initiated, Sir.")
+        actionToast = "10-Minute Focus Mode Active — Locked in"
+    }
+
+    val triggerSaveIdea: () -> Unit = {
+        val timeStr = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault()).format(java.util.Date())
+        viewModel.addTask(
+            title = "Idea: AM AI Cosmic Brainwave Idea ($timeStr)",
+            description = "Captured via AM AI Quick Idea Trigger",
+            dueTime = "Today",
+            priority = "HIGH",
+            category = "IDEA"
+        )
+        actionToast = "Idea saved to Tasks & Memory Vault!"
     }
 
     val pendingTasks = remember(tasks) { tasks.filter { !it.isCompleted } }
@@ -538,6 +584,117 @@ fun MainDashboardScreen(viewModel: JarvisViewModel) {
                                 memoryCount = memories.size,
                                 youTubeStatus = youTubeState.status
                             )
+                        }
+
+                        // Floating Quick Action Buttons: Focus Mode & Save Idea
+                        Column(
+                            modifier = Modifier
+                                .align(Alignment.BottomEnd)
+                                .padding(end = 16.dp, bottom = 48.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            horizontalAlignment = Alignment.End
+                        ) {
+                            // 10-Minute Focus Mode Floating Button
+                            Row(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(
+                                        if (focusActive) QuantumGold.copy(alpha = 0.25f)
+                                        else tokens.surfaceBg.copy(alpha = 0.92f)
+                                    )
+                                    .border(
+                                        1.dp,
+                                        if (focusActive) QuantumGold else tokens.accent.copy(alpha = 0.45f),
+                                        RoundedCornerShape(12.dp)
+                                    )
+                                    .clickable { triggerFocusTimer() }
+                                    .padding(horizontal = 12.dp, vertical = 8.dp)
+                                    .testTag("float_focus_timer_btn"),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Alarm,
+                                    contentDescription = "Focus Mode Timer",
+                                    tint = if (focusActive) QuantumGold else tokens.accentBright,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Text(
+                                    text = if (focusActive) {
+                                        val m = focusSecondsLeft / 60
+                                        val s = focusSecondsLeft % 60
+                                        "FOCUS: $m:${if (s < 10) "0" else ""}$s"
+                                    } else "10m Focus",
+                                    color = if (focusActive) QuantumGold else tokens.accentBright,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    fontFamily = FontFamily.Monospace
+                                )
+                            }
+
+                            // Save Current Idea Floating Button
+                            Row(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(tokens.surfaceBg.copy(alpha = 0.92f))
+                                    .border(
+                                        1.dp,
+                                        SynapticSpark.copy(alpha = 0.45f),
+                                        RoundedCornerShape(12.dp)
+                                    )
+                                    .clickable { triggerSaveIdea() }
+                                    .padding(horizontal = 12.dp, vertical = 8.dp)
+                                    .testTag("float_save_idea_btn"),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.AutoAwesome,
+                                    contentDescription = "Save Idea",
+                                    tint = SynapticSpark,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Text(
+                                    text = "Save Idea",
+                                    color = SynapticSpark,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    fontFamily = FontFamily.Monospace
+                                )
+                            }
+                        }
+
+                        // Floating Action Toast Banner
+                        if (actionToast != null) {
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.TopCenter)
+                                    .padding(top = 8.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(tokens.glassBg.copy(alpha = 0.95f))
+                                    .border(1.dp, tokens.accent.copy(alpha = 0.6f), RoundedCornerShape(10.dp))
+                                    .padding(horizontal = 14.dp, vertical = 8.dp)
+                                    .testTag("action_toast_banner")
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.AutoAwesome,
+                                        contentDescription = null,
+                                        tint = tokens.accentBright,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Text(
+                                        text = actionToast.orEmpty(),
+                                        color = tokens.textPrimary,
+                                        fontSize = 11.5.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        fontFamily = FontFamily.Monospace
+                                    )
+                                }
+                            }
                         }
                     }
                 }

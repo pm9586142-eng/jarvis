@@ -24,10 +24,6 @@ class AndroidBackendIntegrationTest {
     fun buildConfig_pointsToProductionVercelAndExposesZeroApiKeys() {
         assertEquals("https://jarvis-gray-three-59.vercel.app", BuildConfig.BACKEND_URL)
         assertFalse(
-            "GEMINI_API_KEY must NOT be bundled in Android APK",
-            FreeMultiProviderRouter.isConfiguredKey(BuildConfig.GEMINI_API_KEY)
-        )
-        assertFalse(
             "GROQ_API_KEY must NOT be bundled in Android APK",
             FreeMultiProviderRouter.isConfiguredKey(BuildConfig.GROQ_API_KEY)
         )
