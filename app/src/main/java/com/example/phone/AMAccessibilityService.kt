@@ -1,16 +1,26 @@
 package com.example.phone
 
 import android.accessibilityservice.AccessibilityService
+import android.accessibilityservice.GestureDescription
 import android.content.ComponentName
 import android.content.Context
+import android.graphics.Path
+import android.os.Bundle
 import android.provider.Settings
 import android.text.TextUtils
 import android.view.accessibility.AccessibilityEvent
+import android.view.accessibility.AccessibilityNodeInfo
 import java.lang.ref.WeakReference
 
+data class AccessibilityActionResult(
+    val ok: Boolean,
+    val message: String,
+    val ambiguousMatches: List<String> = emptyList()
+)
+
 /**
- * Optional, user-enabled Accessibility Service allowing voice commands
- * such as "Go back" and "Recent apps". Never enabled silently.
+ * User-authorized Accessibility Service powering voice commands, screen navigation,
+ * element clicking, scrolling, text entry, and global actions.
  */
 class AMAccessibilityService : AccessibilityService() {
 
@@ -20,7 +30,7 @@ class AMAccessibilityService : AccessibilityService() {
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
-        // Passive listener: we do not read window text/content (canRetrieveWindowContent = false).
+        // Active window interactions are dispatched on-demand
     }
 
     override fun onInterrupt() {
@@ -37,6 +47,185 @@ class AMAccessibilityService : AccessibilityService() {
     fun performHomeAction(): Boolean = performGlobalAction(GLOBAL_ACTION_HOME)
 
     fun performRecentsAction(): Boolean = performGlobalAction(GLOBAL_ACTION_RECENTS)
+
+    fun openNotificationPanel(): Boolean = performGlobalAction(GLOBAL_ACTION_NOTIFICATIONS)
+
+    fun openQuickSettings(): Boolean = performGlobalAction(GLOBAL_ACTION_QUICK_SETTINGS)
+
+    fun clickElementByTextOrLabel(targetText: String): AccessibilityActionResult {
+        val root = rootInActiveWindow ?: return AccessibilityActionResult(
+            false,
+            "Cannot access current screen content. Ensure screen is unlocked."
+        )
+
+        val cleanTarget = targetText.trim().lowercase()
+        val matchingNodes = mutableListOf<AccessibilityNodeInfo>()
+        findMatchingNodes(root, cleanTarget, matchingNodes)
+
+        if (matchingNodes.isEmpty()) {
+            val nativeMatches = root.findAccessibilityNodeInfosByText(targetText)
+            for (node in nativeMatches) {
+                if (node !in matchingNodes) matchingNodes.add(node)
+            }
+        }
+
+        if (matchingNodes.isEmpty()) {
+            return AccessibilityActionResult(
+                false,
+                "Could not find any element matching \"$targetText\" on current screen."
+            )
+        }
+
+        if (matchingNodes.size > 1) {
+            val labels = matchingNodes.mapNotNull { it.text?.toString() ?: it.contentDescription?.toString() }.distinct()
+            if (labels.size > 1) {
+                return AccessibilityActionResult(
+                    false,
+                    "Found multiple matches for \"$targetText\": ${labels.joinToString(", ")}. Please specify which one to click.",
+                    ambiguousMatches = labels
+                )
+            }
+        }
+
+        for (node in matchingNodes) {
+            var curr: AccessibilityNodeInfo? = node
+            while (curr != null) {
+                if (curr.isClickable) {
+                    val clicked = curr.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+                    if (clicked) {
+                        val label = curr.text?.toString() ?: curr.contentDescription?.toString() ?: targetText
+                        return AccessibilityActionResult(true, "Clicked \"$label\".")
+                    }
+                }
+                curr = curr.parent
+            }
+        }
+
+        val directClick = matchingNodes.first().performAction(AccessibilityNodeInfo.ACTION_CLICK)
+        return if (directClick) {
+            AccessibilityActionResult(true, "Clicked \"$targetText\".")
+        } else {
+            AccessibilityActionResult(false, "Found \"$targetText\", but could not trigger click action.")
+        }
+    }
+
+    fun inputText(text: String): AccessibilityActionResult {
+        val root = rootInActiveWindow ?: return AccessibilityActionResult(false, "No active screen window.")
+        val focused = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
+            ?: findFirstEditable(root)
+
+        if (focused == null) {
+            return AccessibilityActionResult(false, "No active text input field found on screen to type into.")
+        }
+
+        val arguments = Bundle().apply {
+            putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text)
+        }
+        val set = focused.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, arguments)
+        return if (set) {
+            AccessibilityActionResult(true, "Entered text: \"$text\".")
+        } else {
+            AccessibilityActionResult(false, "Failed to enter text into current field.")
+        }
+    }
+
+    fun scroll(direction: String): AccessibilityActionResult {
+        val root = rootInActiveWindow ?: return AccessibilityActionResult(false, "No active screen window.")
+        val scrollable = findFirstScrollable(root) ?: return AccessibilityActionResult(
+            false,
+            "No scrollable container found on current screen."
+        )
+
+        val action = if (direction.equals("up", ignoreCase = true) || direction.equals("backward", ignoreCase = true)) {
+            AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD
+        } else {
+            AccessibilityNodeInfo.ACTION_SCROLL_FORWARD
+        }
+
+        val ok = scrollable.performAction(action)
+        return if (ok) {
+            AccessibilityActionResult(true, "Scrolled $direction.")
+        } else {
+            AccessibilityActionResult(false, "Unable to scroll $direction on this screen.")
+        }
+    }
+
+    fun swipe(direction: String): AccessibilityActionResult {
+        val dm = resources.displayMetrics
+        val width = dm.widthPixels.toFloat()
+        val height = dm.heightPixels.toFloat()
+
+        val startX: Float
+        val startY: Float
+        val endX: Float
+        val endY: Float
+
+        when (direction.lowercase()) {
+            "left" -> {
+                startX = width * 0.8f; endX = width * 0.2f
+                startY = height * 0.5f; endY = height * 0.5f
+            }
+            "right" -> {
+                startX = width * 0.2f; endX = width * 0.8f
+                startY = height * 0.5f; endY = height * 0.5f
+            }
+            "up" -> {
+                startX = width * 0.5f; endX = width * 0.5f
+                startY = height * 0.8f; endY = height * 0.2f
+            }
+            "down" -> {
+                startX = width * 0.5f; endX = width * 0.5f
+                startY = height * 0.2f; endY = height * 0.8f
+            }
+            else -> return AccessibilityActionResult(false, "Unsupported swipe direction: $direction")
+        }
+
+        val path = Path().apply {
+            moveTo(startX, startY)
+            lineTo(endX, endY)
+        }
+        val stroke = GestureDescription.StrokeDescription(path, 0, 300)
+        val gesture = GestureDescription.Builder().addStroke(stroke).build()
+        val dispatched = dispatchGesture(gesture, null, null)
+
+        return if (dispatched) {
+            AccessibilityActionResult(true, "Swiped $direction.")
+        } else {
+            AccessibilityActionResult(false, "Failed to dispatch swipe gesture.")
+        }
+    }
+
+    private fun findMatchingNodes(node: AccessibilityNodeInfo, cleanTarget: String, results: MutableList<AccessibilityNodeInfo>) {
+        val text = node.text?.toString()?.lowercase()
+        val desc = node.contentDescription?.toString()?.lowercase()
+        if ((text != null && text.contains(cleanTarget)) || (desc != null && desc.contains(cleanTarget))) {
+            results.add(node)
+        }
+        for (i in 0 until node.childCount) {
+            val child = node.getChild(i) ?: continue
+            findMatchingNodes(child, cleanTarget, results)
+        }
+    }
+
+    private fun findFirstScrollable(node: AccessibilityNodeInfo): AccessibilityNodeInfo? {
+        if (node.isScrollable) return node
+        for (i in 0 until node.childCount) {
+            val child = node.getChild(i) ?: continue
+            val found = findFirstScrollable(child)
+            if (found != null) return found
+        }
+        return null
+    }
+
+    private fun findFirstEditable(node: AccessibilityNodeInfo): AccessibilityNodeInfo? {
+        if (node.isEditable) return node
+        for (i in 0 until node.childCount) {
+            val child = node.getChild(i) ?: continue
+            val found = findFirstEditable(child)
+            if (found != null) return found
+        }
+        return null
+    }
 
     companion object {
         @Volatile

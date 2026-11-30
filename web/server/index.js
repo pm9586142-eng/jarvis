@@ -3948,7 +3948,12 @@ expressApp.post('/api/music/generate', async (req, res) => {
   // =========================================================================
   // Authenticated Android Phone Pairing, WebRTC HTTP/SSE Signaling & Commands
   // =========================================================================
-  const phoneBridge = createPhoneBridgeStore();
+  const phoneStorageFile =
+    options.phoneBridgeFile ||
+    (options.workspaceFile
+      ? path.join(path.dirname(options.workspaceFile), 'phone_bridge_sessions.json')
+      : '/tmp/am_ai_phone_sessions.json');
+  const phoneBridge = createPhoneBridgeStore({ storageFile: phoneStorageFile });
 
   function extractPhoneBridgeToken(req) {
     const authHeader = String(req.headers.authorization || '').trim();
@@ -3969,6 +3974,12 @@ expressApp.post('/api/music/generate', async (req, res) => {
       ok: true,
       ...created,
     });
+  });
+
+  expressApp.post('/api/phone/pair/reset', (req, res) => {
+    const preserveConnected = req.body?.preserveConnected !== false;
+    const result = phoneBridge.resetPairing({ preserveConnected });
+    return res.status(200).json(result);
   });
 
   expressApp.post('/api/phone/pair/connect-code', (req, res) => {

@@ -1,4 +1,6 @@
 import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
 
 const PAIRING_TTL_MS = 5 * 60 * 1000;
 const SESSION_IDLE_TTL_MS = 12 * 60 * 60 * 1000;
@@ -32,9 +34,71 @@ function writeSseEvent(res, eventName, payload) {
   }
 }
 
-export function createPhoneBridgeStore() {
+export function createPhoneBridgeStore({ storageFile = '' } = {}) {
   const sessions = new Map();
   const pairingCodeToSessionId = new Map();
+
+  function saveToDisk() {
+    if (!storageFile) return;
+    try {
+      const list = [];
+      for (const s of sessions.values()) {
+        list.push({
+          sessionId: s.sessionId,
+          pairingCode: s.pairingCode,
+          hostLabel: s.hostLabel,
+          hostToken: s.hostToken,
+          deviceToken: s.deviceToken,
+          claimed: s.claimed,
+          hostClaimed: s.hostClaimed,
+          connected: false,
+          deviceName: s.deviceName,
+          deviceModel: s.deviceModel,
+          androidVersion: s.androidVersion,
+          mirroringActive: false,
+          accessibilityEnabled: s.accessibilityEnabled,
+          batteryPercent: s.batteryPercent,
+          batteryCharging: s.batteryCharging,
+          capabilities: s.capabilities,
+          createdAt: s.createdAt,
+          expiresAt: s.expiresAt,
+          lastSeenAt: s.lastSeenAt,
+          lastError: s.lastError,
+          qrPayload: s.qrPayload,
+        });
+      }
+      const dir = path.dirname(storageFile);
+      if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+      fs.writeFileSync(storageFile, JSON.stringify(list, null, 2), 'utf8');
+    } catch {}
+  }
+
+  function loadFromDisk() {
+    if (!storageFile || !fs.existsSync(storageFile)) return;
+    try {
+      const raw = fs.readFileSync(storageFile, 'utf8');
+      const parsed = JSON.parse(raw);
+      if (!Array.isArray(parsed)) return;
+      const now = Date.now();
+      for (const item of parsed) {
+        if (!item.sessionId || !item.pairingCode) continue;
+        if (!item.claimed && now > item.expiresAt) continue;
+        if (item.claimed && now - item.lastSeenAt > SESSION_IDLE_TTL_MS) continue;
+        const s = {
+          ...item,
+          connected: false,
+          mirroringActive: false,
+          pendingCommands: new Map(),
+          hostSubscribers: new Set(),
+          deviceSubscribers: new Set(),
+        };
+        sessions.set(s.sessionId, s);
+        pairingCodeToSessionId.set(s.pairingCode, s.sessionId);
+      }
+    } catch {}
+  }
+
+  loadFromDisk();
 
   function cleanupExpired() {
     const now = Date.now();
@@ -101,6 +165,16 @@ export function createPhoneBridgeStore() {
 
   function createPairingSession({ hostLabel = 'AM AI Desktop', baseUrl = '' } = {}) {
     cleanupExpired();
+
+    // Invalidate old unclaimed pairing sessions to prevent stale codes, without touching active phones
+    for (const [id, s] of sessions.entries()) {
+      if (!s.claimed) {
+        pairingCodeToSessionId.delete(s.pairingCode);
+        closeSessionSubscribers(s, 'replaced_by_new_pairing');
+        sessions.delete(id);
+      }
+    }
+
     const sessionId = crypto.randomUUID();
     let pairingCode = generatePairingCode();
     while (pairingCodeToSessionId.has(pairingCode)) {
@@ -154,6 +228,7 @@ export function createPhoneBridgeStore() {
 
     sessions.set(sessionId, session);
     pairingCodeToSessionId.set(pairingCode, sessionId);
+    saveToDisk();
 
     return {
       sessionId,
@@ -206,6 +281,7 @@ export function createPhoneBridgeStore() {
       existing.hostClaimed = true;
       existing.hostLabel = String(hostLabel || existing.hostLabel || 'AM AI Desktop').slice(0, 80);
       existing.lastSeenAt = Date.now();
+      saveToDisk();
       return {
         ok: true,
         mode: existing.claimed ? 'connected_existing_phone' : 'resumed_session',
@@ -266,6 +342,7 @@ export function createPhoneBridgeStore() {
 
     sessions.set(newSessionId, session);
     pairingCodeToSessionId.set(cleanCode, newSessionId);
+    saveToDisk();
 
     return {
       ok: true,
@@ -333,6 +410,7 @@ export function createPhoneBridgeStore() {
 
     const summary = getPublicSessionSummary(session);
     broadcastToRole(session, 'host', 'phone-connected', summary);
+    saveToDisk();
 
     return {
       ok: true,
@@ -503,7 +581,23 @@ export function createPhoneBridgeStore() {
     pairingCodeToSessionId.delete(session.pairingCode);
     closeSessionSubscribers(session, `disconnected_by_${byRole}`);
     sessions.delete(session.sessionId);
+    saveToDisk();
     return { ok: true };
+  }
+
+  function resetPairing({ preserveConnected = true } = {}) {
+    cleanupExpired();
+    let count = 0;
+    for (const [id, s] of Array.from(sessions.entries())) {
+      if (!preserveConnected || !s.claimed || !s.connected) {
+        pairingCodeToSessionId.delete(s.pairingCode);
+        closeSessionSubscribers(s, 'reset_pairing');
+        sessions.delete(id);
+        count++;
+      }
+    }
+    saveToDisk();
+    return { ok: true, clearedSessions: count };
   }
 
   return {
@@ -518,6 +612,7 @@ export function createPhoneBridgeStore() {
     updateDeviceState,
     pushMirrorFrame,
     disconnectSession,
+    resetPairing,
     getPublicSessionSummary,
   };
 }

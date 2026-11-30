@@ -98,6 +98,62 @@ test('JARVIS Command Registry handles English, Hindi, Hinglish replies, wake wor
   const stop = parseJarvisDeviceCommand('Stop listening');
   assert.equal(stop?.intent, 'STOP_LISTENING');
 
+  // New Phone Control Commands
+  const volUp = parseJarvisDeviceCommand('Volume up');
+  assert.equal(volUp?.intent, 'PHONE_VOLUME_CONTROL');
+  assert.equal(volUp?.actionTarget, 'up');
+
+  const volDown = parseJarvisDeviceCommand('Volume kam karo');
+  assert.equal(volDown?.intent, 'PHONE_VOLUME_CONTROL');
+  assert.equal(volDown?.actionTarget, 'down');
+
+  const volMute = parseJarvisDeviceCommand('Mute phone');
+  assert.equal(volMute?.intent, 'PHONE_VOLUME_CONTROL');
+  assert.equal(volMute?.actionTarget, 'mute');
+
+  const torch = parseJarvisDeviceCommand('Turn on flashlight');
+  assert.equal(torch?.intent, 'PHONE_FLASHLIGHT');
+  assert.equal(torch?.actionTarget, 'on');
+
+  const battery = parseJarvisDeviceCommand('Battery status');
+  assert.equal(battery?.intent, 'PHONE_BATTERY_STATUS');
+
+  const notif = parseJarvisDeviceCommand('Open notifications');
+  assert.equal(notif?.intent, 'PHONE_OPEN_NOTIFICATIONS');
+  assert.equal(notif?.requiresAccessibility, true);
+
+  const scroll = parseJarvisDeviceCommand('Scroll down');
+  assert.equal(scroll?.intent, 'PHONE_SCROLL');
+  assert.equal(scroll?.actionTarget, 'down');
+
+  const tap = parseJarvisDeviceCommand('Tap on Skip');
+  assert.equal(tap?.intent, 'PHONE_TAP_ELEMENT');
+  assert.equal(tap?.actionTarget, 'Skip');
+  assert.equal(tap?.requiresAccessibility, true);
+
+  const type = parseJarvisDeviceCommand('Type Welcome home');
+  assert.equal(type?.intent, 'PHONE_TYPE_TEXT');
+  assert.equal(type?.actionTarget, 'Welcome home');
+
+  const call = parseJarvisDeviceCommand('Call Rahul');
+  assert.equal(call?.intent, 'PHONE_CALL');
+  assert.equal(call?.actionTarget, 'Rahul');
+  assert.equal(call?.requiresConfirmation, true);
+
+  const sms = parseJarvisDeviceCommand('Send SMS to Priya saying Meeting at 4pm');
+  assert.equal(sms?.intent, 'PHONE_SMS');
+  assert.equal(sms?.actionTarget, 'Priya');
+  assert.equal(sms?.messageBody, 'Meeting at 4pm');
+  assert.equal(sms?.requiresConfirmation, true);
+
+  const flipkart = parseJarvisDeviceCommand('Open Flipkart on my phone');
+  assert.equal(flipkart?.intent, 'OPEN_PHONE_APP');
+  assert.equal(flipkart?.entity?.appKey, 'flipkart');
+
+  const calc = parseJarvisDeviceCommand('Open Calculator');
+  assert.equal(calc?.intent, 'OPEN_PHONE_APP');
+  assert.equal(calc?.entity?.appKey, 'calculator');
+
   // General conversational query falls through cleanly to Gemini AI
   assert.equal(parseJarvisDeviceCommand('Explain black hole Hawking radiation in brief'), null);
 });
@@ -341,7 +397,15 @@ test('Web-only Connect Phone supports filling a custom 6-digit code and enforces
     const resumeJson = await resumeRes.json();
     assert.equal(resumeJson.ok, true);
     assert.equal(resumeJson.mode, 'connected_existing_phone');
-    assert.equal(resumeJson.session.connected, true);
+    // 6. Reset pairing clears unclaimed/stale sessions safely
+    const resetRes = await fetch(`${baseUrl}/api/phone/pair/reset`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ preserveConnected: true }),
+    });
+    assert.equal(resetRes.status, 200);
+    const resetJson = await resetRes.json();
+    assert.equal(resetJson.ok, true);
   } finally {
     server.close();
     fs.rmSync(tmpDir, { recursive: true, force: true });

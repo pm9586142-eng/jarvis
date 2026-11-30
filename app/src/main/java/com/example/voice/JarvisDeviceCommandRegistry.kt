@@ -20,7 +20,19 @@ enum class JarvisDeviceIntent {
     OPEN_RECENTS,
     OPEN_CAMERA,
     OPEN_PHONE_APP,
-    CONTROL_MEDIA
+    CONTROL_MEDIA,
+    PHONE_TAP_ELEMENT,
+    PHONE_SCROLL,
+    PHONE_TYPE_TEXT,
+    PHONE_SWIPE,
+    PHONE_VOLUME_CONTROL,
+    PHONE_FLASHLIGHT,
+    PHONE_BATTERY_STATUS,
+    PHONE_SETTINGS_CONTROL,
+    PHONE_CALL,
+    PHONE_SMS,
+    PHONE_OPEN_NOTIFICATIONS,
+    PHONE_OPEN_QUICK_SETTINGS
 }
 
 data class WakeWordDetection(
@@ -42,10 +54,14 @@ data class JarvisDeviceCommand(
     val normalizedText: String,
     val entity: AppLaunchEntity? = null,
     val mediaAction: String? = null,
+    val actionTarget: String? = null,
+    val messageBody: String? = null,
     val displayName: String,
     val explicitPhoneTarget: Boolean = false,
     val requiresAccessibility: Boolean = false,
     val requiresMediaProjection: Boolean = false,
+    val requiresConfirmation: Boolean = false,
+    val confirmationPrompt: String? = null,
     val spokenReply: String
 )
 
@@ -155,6 +171,14 @@ object JarvisDeviceCommandRegistry {
         CatalogEntry(
             AppLaunchEntity("gallery", "Photos & Gallery", listOf("com.google.android.apps.photos", "com.sec.android.gallery3d")),
             listOf("gallery", "photos", "google photos")
+        ),
+        CatalogEntry(
+            AppLaunchEntity("flipkart", "Flipkart", listOf("com.flipkart.android")),
+            listOf("flipkart", "flip kart", "फ्लिपकार्ट")
+        ),
+        CatalogEntry(
+            AppLaunchEntity("calculator", "Calculator", listOf("com.google.android.calculator", "com.android.calculator2")),
+            listOf("calculator", "calc", "कैलकुलेटर")
         )
     )
 
@@ -428,7 +452,244 @@ object JarvisDeviceCommandRegistry {
             )
         }
 
-        // 8. Generic app launcher (English, Hindi, Hinglish)
+        // 8. Volume Control
+        val volPercentMatch = Regex("\\b(?:set\\s+volume\\s+to|volume)\\s+(\\d{1,3})(?:\\s*%|\\s+percent)?\\b", RegexOption.IGNORE_CASE).find(norm)
+        if (volPercentMatch != null) {
+            val level = volPercentMatch.groupValues[1].toIntOrNull() ?: 50
+            return JarvisDeviceCommand(
+                intent = JarvisDeviceIntent.PHONE_VOLUME_CONTROL,
+                rawText = raw,
+                normalizedText = norm,
+                actionTarget = "$level%",
+                displayName = "Volume $level%",
+                explicitPhoneTarget = explicitPhone,
+                spokenReply = bilingualConfirmation(raw, "Setting volume to $level percent, Sir.", "वॉल्यूम $level प्रतिशत कर रही हूँ, सर।", uiLanguage)
+            )
+        }
+        if (Regex("\\b(volume\\s+up|increase\\s+volume|louder|awaz\\s+badhao|aawaz\\s+badhao|volume\\s+badhao|sound\\s+badhao)\\b", RegexOption.IGNORE_CASE).containsMatchIn(norm)) {
+            return JarvisDeviceCommand(
+                intent = JarvisDeviceIntent.PHONE_VOLUME_CONTROL,
+                rawText = raw,
+                normalizedText = norm,
+                actionTarget = "up",
+                displayName = "Volume Up",
+                explicitPhoneTarget = explicitPhone,
+                spokenReply = bilingualConfirmation(raw, "Increasing volume, Sir.", "वॉल्यूम बढ़ा रही हूँ, सर।", uiLanguage)
+            )
+        }
+        if (Regex("\\b(volume\\s+down|decrease\\s+volume|quieter|awaz\\s+kam\\s+karo|aawaz\\s+kam\\s+karo|volume\\s+kam\\s+karo|sound\\s+kam\\s+karo)\\b", RegexOption.IGNORE_CASE).containsMatchIn(norm)) {
+            return JarvisDeviceCommand(
+                intent = JarvisDeviceIntent.PHONE_VOLUME_CONTROL,
+                rawText = raw,
+                normalizedText = norm,
+                actionTarget = "down",
+                displayName = "Volume Down",
+                explicitPhoneTarget = explicitPhone,
+                spokenReply = bilingualConfirmation(raw, "Lowering volume, Sir.", "वॉल्यूम कम कर रही हूँ, सर।", uiLanguage)
+            )
+        }
+        if (Regex("\\b(mute\\s+phone|silent\\s+mode|silent\\s+karo|mute\\s+karo|mute)\\b", RegexOption.IGNORE_CASE).containsMatchIn(norm)) {
+            return JarvisDeviceCommand(
+                intent = JarvisDeviceIntent.PHONE_VOLUME_CONTROL,
+                rawText = raw,
+                normalizedText = norm,
+                actionTarget = "mute",
+                displayName = "Mute / Silent",
+                explicitPhoneTarget = explicitPhone,
+                spokenReply = bilingualConfirmation(raw, "Switching to silent mode, Sir.", "साइलेंट मोड चालू कर रही हूँ, सर।", uiLanguage)
+            )
+        }
+        if (Regex("\\b(unmute\\s+phone|unmute|normal\\s+mode|normal\\s+sound)\\b", RegexOption.IGNORE_CASE).containsMatchIn(norm)) {
+            return JarvisDeviceCommand(
+                intent = JarvisDeviceIntent.PHONE_VOLUME_CONTROL,
+                rawText = raw,
+                normalizedText = norm,
+                actionTarget = "unmute",
+                displayName = "Unmute",
+                explicitPhoneTarget = explicitPhone,
+                spokenReply = bilingualConfirmation(raw, "Unmuting phone audio, Sir.", "वॉल्यूम सामान्य कर रही हूँ, सर।", uiLanguage)
+            )
+        }
+
+        // 9. Flashlight / Torch
+        if (Regex("\\b(turn\\s+on\\s+flashlight|flashlight\\s+on|turn\\s+on\\s+torch|torch\\s+on|torch\\s+chalao|torch\\s+jalao|flashlight\\s+jalao)\\b", RegexOption.IGNORE_CASE).containsMatchIn(norm)) {
+            return JarvisDeviceCommand(
+                intent = JarvisDeviceIntent.PHONE_FLASHLIGHT,
+                rawText = raw,
+                normalizedText = norm,
+                actionTarget = "on",
+                displayName = "Flashlight On",
+                explicitPhoneTarget = explicitPhone,
+                spokenReply = bilingualConfirmation(raw, "Turning on the flashlight, Sir.", "टॉर्च चालू कर रही हूँ, सर।", uiLanguage)
+            )
+        }
+        if (Regex("\\b(turn\\s+off\\s+flashlight|flashlight\\s+off|turn\\s+off\\s+torch|torch\\s+off|torch\\s+band\\s+karo|flashlight\\s+band\\s+karo)\\b", RegexOption.IGNORE_CASE).containsMatchIn(norm)) {
+            return JarvisDeviceCommand(
+                intent = JarvisDeviceIntent.PHONE_FLASHLIGHT,
+                rawText = raw,
+                normalizedText = norm,
+                actionTarget = "off",
+                displayName = "Flashlight Off",
+                explicitPhoneTarget = explicitPhone,
+                spokenReply = bilingualConfirmation(raw, "Turning off the flashlight, Sir.", "टॉर्च बंद कर रही हूँ, सर।", uiLanguage)
+            )
+        }
+        if (Regex("\\b(toggle\\s+flashlight|toggle\\s+torch)\\b", RegexOption.IGNORE_CASE).containsMatchIn(norm)) {
+            return JarvisDeviceCommand(
+                intent = JarvisDeviceIntent.PHONE_FLASHLIGHT,
+                rawText = raw,
+                normalizedText = norm,
+                actionTarget = "toggle",
+                displayName = "Toggle Flashlight",
+                explicitPhoneTarget = explicitPhone,
+                spokenReply = bilingualConfirmation(raw, "Toggling flashlight, Sir.", "टॉर्च टॉगल कर रही हूँ, सर।", uiLanguage)
+            )
+        }
+
+        // 10. Battery Status
+        if (Regex("\\b(battery\\s+status|check\\s+battery|battery\\s+kitni\\s+hai|battery\\s+level|battery\\s+percent|phone\\s+battery)\\b", RegexOption.IGNORE_CASE).containsMatchIn(norm)) {
+            return JarvisDeviceCommand(
+                intent = JarvisDeviceIntent.PHONE_BATTERY_STATUS,
+                rawText = raw,
+                normalizedText = norm,
+                displayName = "Battery Status",
+                explicitPhoneTarget = explicitPhone,
+                spokenReply = bilingualConfirmation(raw, "Checking battery telemetry, Sir.", "बैटरी स्थिति देख रही हूँ, सर।", uiLanguage)
+            )
+        }
+
+        // 11. Notifications and Quick Settings
+        if (Regex("\\b(open\\s+notifications|show\\s+notifications|notification\\s+panel|notifications\\s+dikhao|notifications\\s+kholo|notifications)\\b", RegexOption.IGNORE_CASE).containsMatchIn(norm)) {
+            return JarvisDeviceCommand(
+                intent = JarvisDeviceIntent.PHONE_OPEN_NOTIFICATIONS,
+                rawText = raw,
+                normalizedText = norm,
+                displayName = "Notifications",
+                requiresAccessibility = true,
+                explicitPhoneTarget = explicitPhone,
+                spokenReply = bilingualConfirmation(raw, "Opening notification panel, Sir.", "नोटिफिकेशन पैनल खोल रही हूँ, सर।", uiLanguage)
+            )
+        }
+        if (Regex("\\b(open\\s+quick\\s+settings|quick\\s+settings\\s+kholo|quick\\s+settings)\\b", RegexOption.IGNORE_CASE).containsMatchIn(norm)) {
+            return JarvisDeviceCommand(
+                intent = JarvisDeviceIntent.PHONE_OPEN_QUICK_SETTINGS,
+                rawText = raw,
+                normalizedText = norm,
+                displayName = "Quick Settings",
+                requiresAccessibility = true,
+                explicitPhoneTarget = explicitPhone,
+                spokenReply = bilingualConfirmation(raw, "Opening quick settings, Sir.", "क्विक सेटिंग्स खोल रही हूँ, सर।", uiLanguage)
+            )
+        }
+
+        // 12. Accessibility Gestures: Scroll, Swipe, Tap, Type
+        val scrollMatch = Regex("\\b(scroll\\s+down|scroll\\s+up|neeche\\s+scroll\\s+karo|upar\\s+scroll\\s+karo|scroll\\s+karo)\\b", RegexOption.IGNORE_CASE).find(norm)
+        if (scrollMatch != null) {
+            val isUp = norm.contains("up") || norm.contains("upar")
+            val direction = if (isUp) "up" else "down"
+            return JarvisDeviceCommand(
+                intent = JarvisDeviceIntent.PHONE_SCROLL,
+                rawText = raw,
+                normalizedText = norm,
+                actionTarget = direction,
+                displayName = "Scroll $direction",
+                requiresAccessibility = true,
+                spokenReply = bilingualConfirmation(raw, "Scrolling $direction, Sir.", "$direction स्क्रॉल कर रही हूँ, सर।", uiLanguage)
+            )
+        }
+
+        val swipeMatch = Regex("\\bswipe\\s+(left|right|up|down)\\b", RegexOption.IGNORE_CASE).find(norm)
+        if (swipeMatch != null) {
+            val direction = swipeMatch.groupValues[1].lowercase()
+            return JarvisDeviceCommand(
+                intent = JarvisDeviceIntent.PHONE_SWIPE,
+                rawText = raw,
+                normalizedText = norm,
+                actionTarget = direction,
+                displayName = "Swipe $direction",
+                requiresAccessibility = true,
+                spokenReply = bilingualConfirmation(raw, "Swiping $direction, Sir.", "$direction स्वाइप कर रही हूँ, सर।", uiLanguage)
+            )
+        }
+
+        val tapLeading = Regex("^(?:please\\s+)?(?:click|tap\\s+on|tap|press)\\s+(.+)$", RegexOption.IGNORE_CASE).find(norm)
+        val tapTrailing = Regex("^(.+?)\\s+(?:pe\\s+click\\s+karo|par\\s+tap\\s+karo|daba\\s+do|click\\s+karo|tap\\s+karo)$", RegexOption.IGNORE_CASE).find(norm)
+        val tapCandidate = (tapLeading?.groupValues?.getOrNull(1) ?: tapTrailing?.groupValues?.getOrNull(1))?.trim()
+        if (!tapCandidate.isNullOrBlank() && !Regex("\\b(photo|picture|selfie)\\b", RegexOption.IGNORE_CASE).containsMatchIn(tapCandidate)) {
+            val cleanTarget = tapCandidate.replace(Regex("\\b(the|button|element|icon|link|on screen)\\b", RegexOption.IGNORE_CASE), " ").trim()
+            if (cleanTarget.isNotBlank()) {
+                return JarvisDeviceCommand(
+                    intent = JarvisDeviceIntent.PHONE_TAP_ELEMENT,
+                    rawText = raw,
+                    normalizedText = norm,
+                    actionTarget = cleanTarget,
+                    displayName = "Tap '$cleanTarget'",
+                    requiresAccessibility = true,
+                    spokenReply = bilingualConfirmation(raw, "Tapping '$cleanTarget', Sir.", "'$cleanTarget' पर टैप कर रही हूँ, सर।", uiLanguage)
+                )
+            }
+        }
+
+        val typeLeading = Regex("^(?:please\\s+)?(?:type|write|enter)\\s+(.+)$", RegexOption.IGNORE_CASE).find(norm)
+        val typeTrailing = Regex("^(.+?)\\s+(?:type\\s+karo|likho)$", RegexOption.IGNORE_CASE).find(norm)
+        val typeCandidate = (typeLeading?.groupValues?.getOrNull(1) ?: typeTrailing?.groupValues?.getOrNull(1))?.trim()
+        if (!typeCandidate.isNullOrBlank()) {
+            return JarvisDeviceCommand(
+                intent = JarvisDeviceIntent.PHONE_TYPE_TEXT,
+                rawText = raw,
+                normalizedText = norm,
+                actionTarget = typeCandidate,
+                displayName = "Type text",
+                requiresAccessibility = true,
+                spokenReply = bilingualConfirmation(raw, "Typing text, Sir.", "टेक्स्ट लिख रही हूँ, सर।", uiLanguage)
+            )
+        }
+
+        // 13. Calls and SMS with mandatory explicit voice confirmation
+        val callLeading = Regex("^(?:please\\s+)?(?:call|phone\\s+karo|make\\s+a\\s+call\\s+to)\\s+(.+)$", RegexOption.IGNORE_CASE).find(norm)
+        val callTrailing = Regex("^(.+?)\\s+ko\\s+call\\s+karo$", RegexOption.IGNORE_CASE).find(norm)
+        val callCandidate = (callLeading?.groupValues?.getOrNull(1) ?: callTrailing?.groupValues?.getOrNull(1))?.trim()
+        if (!callCandidate.isNullOrBlank()) {
+            val target = callCandidate.replace(Regex("\\b(on phone|my phone|please)\\b", RegexOption.IGNORE_CASE), "").trim()
+            val promptMsg = "Do you want me to call $target? Please reply YES or NO."
+            return JarvisDeviceCommand(
+                intent = JarvisDeviceIntent.PHONE_CALL,
+                rawText = raw,
+                normalizedText = norm,
+                actionTarget = target,
+                displayName = "Call $target",
+                explicitPhoneTarget = true,
+                requiresConfirmation = true,
+                confirmationPrompt = promptMsg,
+                spokenReply = promptMsg
+            )
+        }
+
+        val smsLeading = Regex("^(?:please\\s+)?(?:send\\s+message\\s+to|send\\s+sms\\s+to|sms\\s+to)\\s+(.+?)(?:\\s+(?:saying|message)\\s+(.+))?$", RegexOption.IGNORE_CASE).find(norm)
+        val smsTrailing = Regex("^(.+?)\\s+ko\\s+message\\s+bhejo(?:\\s+(.+))?$", RegexOption.IGNORE_CASE).find(norm)
+        val smsTarget = (smsLeading?.groupValues?.getOrNull(1) ?: smsTrailing?.groupValues?.getOrNull(1))?.trim()
+        if (!smsTarget.isNullOrBlank()) {
+            val body = (smsLeading?.groupValues?.getOrNull(2) ?: smsTrailing?.groupValues?.getOrNull(2))?.trim()
+            val promptMsg = if (!body.isNullOrBlank()) {
+                "Do you want me to send SMS to $smsTarget with message '$body'? Please reply YES or NO."
+            } else {
+                "Do you want me to send SMS to $smsTarget? Please reply YES or NO."
+            }
+            return JarvisDeviceCommand(
+                intent = JarvisDeviceIntent.PHONE_SMS,
+                rawText = raw,
+                normalizedText = norm,
+                actionTarget = smsTarget,
+                messageBody = body,
+                displayName = "SMS to $smsTarget",
+                explicitPhoneTarget = true,
+                requiresConfirmation = true,
+                confirmationPrompt = promptMsg,
+                spokenReply = promptMsg
+            )
+        }
+
+        // 14. Generic app launcher (English, Hindi, Hinglish)
         val openLeading = Regex("^(?:please\\s+)?(?:open|launch|start|run)\\s+(.+)$", RegexOption.IGNORE_CASE).find(norm)
         val openTrailing = Regex("^(.+?)\\s+(?:open|kholo|chalao)$", RegexOption.IGNORE_CASE).find(norm)
         val candidateApp = (openLeading?.groupValues?.getOrNull(1) ?: openTrailing?.groupValues?.getOrNull(1))?.trim()

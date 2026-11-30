@@ -2,6 +2,8 @@ package com.example.phone
 
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
+import android.os.BatteryManager
 import android.os.Build
 import com.example.voice.AppLaunchEntity
 import kotlinx.coroutines.CoroutineScope
@@ -153,6 +155,14 @@ class PhoneBridgeManager(
         scope.launch(Dispatchers.IO) {
             try {
                 val accessibilityEnabled = AMAccessibilityService.isEnabled(context)
+                val bFilter = IntentFilter(Intent.ACTION_BATTERY_CHANGED)
+                val bStatus = context.registerReceiver(null, bFilter)
+                val bLvl = bStatus?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
+                val bScl = bStatus?.getIntExtra(BatteryManager.EXTRA_SCALE, -1) ?: -1
+                val bPct = if (bLvl >= 0 && bScl > 0) (bLvl * 100 / bScl) else null
+                val bSt = bStatus?.getIntExtra(BatteryManager.EXTRA_STATUS, -1) ?: -1
+                val bChg = bSt == BatteryManager.BATTERY_STATUS_CHARGING || bSt == BatteryManager.BATTERY_STATUS_FULL
+
                 val bodyJson = JSONObject().apply {
                     put("pairingCode", pairingCode)
                     if (!sessionId.isNullOrBlank()) put("sessionId", sessionId)
@@ -160,6 +170,8 @@ class PhoneBridgeManager(
                     put("deviceModel", Build.MODEL ?: "Android")
                     put("androidVersion", Build.VERSION.RELEASE ?: "")
                     put("accessibilityEnabled", accessibilityEnabled)
+                    if (bPct != null) put("batteryPercent", bPct)
+                    put("batteryCharging", bChg)
                     put("capabilities", JSONObject().apply {
                         put("mediaProjection", true)
                         put("accessibility", accessibilityEnabled)
@@ -394,7 +406,20 @@ class PhoneBridgeManager(
                         scope.launch(Dispatchers.Main) { onOpenDashboardRequested() }
                         PhoneExecutionResult(true, "Opened AM AI Dashboard on phone.")
                     }
-                    else -> actionExecutor.executeByRawIntent(intentName, entity, rawText)
+                    "CONFIRM_ACTION", "CONFIRM_PHONE_ACTION" -> {
+                        val confirmed = payload.optBoolean("confirmed", true)
+                        actionExecutor.confirmPendingAction(confirmed)
+                    }
+                    else -> {
+                        val pending = actionExecutor.getPendingConfirmation()
+                        if (pending != null && (intentName.equals("YES", ignoreCase = true) || rawText.equals("yes", ignoreCase = true) || rawText.equals("haan", ignoreCase = true))) {
+                            actionExecutor.confirmPendingAction(true)
+                        } else if (pending != null && (intentName.equals("NO", ignoreCase = true) || rawText.equals("no", ignoreCase = true) || rawText.equals("nahi", ignoreCase = true))) {
+                            actionExecutor.confirmPendingAction(false)
+                        } else {
+                            actionExecutor.executeByRawIntent(intentName, entity, rawText)
+                        }
+                    }
                 }
 
                 _state.value = _state.value.copy(lastCommandFeedback = result.message)
@@ -416,6 +441,12 @@ class PhoneBridgeManager(
                     put("requestId", requestId)
                     put("ok", result.ok)
                     put("message", result.message)
+                    if (result.requiresConfirmation) {
+                        put("requiresConfirmation", true)
+                        if (!result.confirmationPrompt.isNullOrBlank()) {
+                            put("confirmationPrompt", result.confirmationPrompt)
+                        }
+                    }
                     if (!result.missingPermission.isNullOrBlank()) {
                         put("missingPermission", result.missingPermission)
                     }
@@ -444,9 +475,19 @@ class PhoneBridgeManager(
 
         scope.launch(Dispatchers.IO) {
             runCatching {
+                val bFilter = IntentFilter(Intent.ACTION_BATTERY_CHANGED)
+                val bStatus = context.registerReceiver(null, bFilter)
+                val bLvl = bStatus?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
+                val bScl = bStatus?.getIntExtra(BatteryManager.EXTRA_SCALE, -1) ?: -1
+                val bPct = if (bLvl >= 0 && bScl > 0) (bLvl * 100 / bScl) else null
+                val bSt = bStatus?.getIntExtra(BatteryManager.EXTRA_STATUS, -1) ?: -1
+                val bChg = bSt == BatteryManager.BATTERY_STATUS_CHARGING || bSt == BatteryManager.BATTERY_STATUS_FULL
+
                 val json = JSONObject().apply {
                     if (mirroringActive != null) put("mirroringActive", mirroringActive)
                     put("accessibilityEnabled", AMAccessibilityService.isEnabled(context))
+                    if (bPct != null) put("batteryPercent", bPct)
+                    put("batteryCharging", bChg)
                     put("lastError", lastError ?: JSONObject.NULL)
                 }
                 val req = Request.Builder()

@@ -5340,6 +5340,10 @@ export const App: React.FC = () => {
               connectingWithCode={connectingPhoneWithCode}
               codeError={phoneCodeError}
               onCreatePairing={() => void handleCreatePhonePairing()}
+              onResetPairing={async (preserveConnected = false) => {
+                await phoneBridgeRef.current?.resetPairing(preserveConnected);
+                await handleCreatePhonePairing();
+              }}
               onConnectWithCode={handleConnectPhoneWithCode}
               onDisconnect={() => {
                 void phoneBridgeRef.current?.disconnect();

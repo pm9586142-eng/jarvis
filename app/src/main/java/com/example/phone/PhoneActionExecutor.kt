@@ -2,10 +2,15 @@ package com.example.phone
 
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
+import android.hardware.camera2.CameraCharacteristics
+import android.hardware.camera2.CameraManager
 import android.media.AudioManager
 import android.net.Uri
+import android.os.BatteryManager
 import android.os.Build
+import android.provider.ContactsContract
 import android.provider.MediaStore
 import android.provider.Settings
 import android.view.KeyEvent
@@ -17,15 +22,48 @@ data class PhoneExecutionResult(
     val ok: Boolean,
     val message: String,
     val missingPermission: String? = null,
-    val code: String? = null
+    val code: String? = null,
+    val requiresConfirmation: Boolean = false,
+    val confirmationPrompt: String? = null
+)
+
+data class PendingPhoneConfirmation(
+    val type: String, // "CALL" or "SMS"
+    val targetName: String,
+    val targetNumber: String,
+    val messageBody: String? = null,
+    val createdAt: Long = System.currentTimeMillis()
 )
 
 /**
  * Executes real Android OS actions via official Android Intents, PackageManager,
- * AudioManager media keys, and optional AMAccessibilityService.
- * Never fakes success when an app is missing or Accessibility is disabled.
+ * AudioManager, CameraManager (Torch), BatteryManager, ContactsContract,
+ * and AMAccessibilityService.
+ * Never fakes success when an app is missing, permission is denied, or Accessibility is disabled.
  */
 class PhoneActionExecutor(private val context: Context) {
+
+    private var isTorchOn: Boolean = false
+    private var pendingConfirmation: PendingPhoneConfirmation? = null
+
+    fun getPendingConfirmation(): PendingPhoneConfirmation? = pendingConfirmation
+
+    fun confirmPendingAction(decision: Boolean): PhoneExecutionResult {
+        val pending = pendingConfirmation
+        if (pending == null) {
+            return PhoneExecutionResult(false, "No pending action awaiting confirmation.", code = "NO_PENDING_ACTION")
+        }
+        pendingConfirmation = null
+        if (!decision) {
+            return PhoneExecutionResult(true, "Action cancelled, Sir.", code = "ACTION_CANCELLED")
+        }
+
+        return when (pending.type) {
+            "CALL" -> handleCall(pending.targetNumber, confirmed = true)
+            "SMS" -> handleSms(pending.targetNumber, pending.messageBody, confirmed = true)
+            else -> PhoneExecutionResult(false, "Unknown confirmation type: ${pending.type}", code = "UNKNOWN_TYPE")
+        }
+    }
 
     fun execute(command: JarvisDeviceCommand): PhoneExecutionResult {
         return when (command.intent) {
@@ -34,6 +72,18 @@ class PhoneActionExecutor(private val context: Context) {
             JarvisDeviceIntent.GO_BACK -> goBack()
             JarvisDeviceIntent.OPEN_RECENTS -> openRecents()
             JarvisDeviceIntent.CONTROL_MEDIA -> controlMedia(command.mediaAction ?: "play")
+            JarvisDeviceIntent.PHONE_VOLUME_CONTROL -> controlVolume(command.actionTarget ?: "up")
+            JarvisDeviceIntent.PHONE_FLASHLIGHT -> toggleFlashlight(command.actionTarget ?: "toggle")
+            JarvisDeviceIntent.PHONE_BATTERY_STATUS -> queryBatteryStatus()
+            JarvisDeviceIntent.PHONE_OPEN_NOTIFICATIONS -> openNotificationPanel()
+            JarvisDeviceIntent.PHONE_OPEN_QUICK_SETTINGS -> openQuickSettings()
+            JarvisDeviceIntent.PHONE_TAP_ELEMENT -> tapElement(command.actionTarget ?: command.rawText)
+            JarvisDeviceIntent.PHONE_SCROLL -> scroll(command.actionTarget ?: "down")
+            JarvisDeviceIntent.PHONE_SWIPE -> swipe(command.actionTarget ?: "up")
+            JarvisDeviceIntent.PHONE_TYPE_TEXT -> inputText(command.actionTarget ?: command.rawText)
+            JarvisDeviceIntent.PHONE_SETTINGS_CONTROL -> openSettingsScreen(command.actionTarget ?: "")
+            JarvisDeviceIntent.PHONE_CALL -> handleCall(command.actionTarget ?: command.rawText, confirmed = false)
+            JarvisDeviceIntent.PHONE_SMS -> handleSms(command.actionTarget ?: command.rawText, command.messageBody, confirmed = false)
             JarvisDeviceIntent.OPEN_PHONE_APP -> {
                 val entity = command.entity
                 if (entity == null) {
@@ -55,12 +105,25 @@ class PhoneActionExecutor(private val context: Context) {
         entity: AppLaunchEntity?,
         rawText: String
     ): PhoneExecutionResult {
-        val parsed = when (intentName.uppercase()) {
+        val upper = intentName.uppercase().trim()
+        val parsed = when (upper) {
             "OPEN_CAMERA" -> return openCamera()
             "GO_HOME" -> return goHome()
             "GO_BACK" -> return goBack()
             "OPEN_RECENTS" -> return openRecents()
             "CONTROL_MEDIA" -> return controlMedia(rawText)
+            "PHONE_VOLUME_CONTROL", "VOLUME" -> return controlVolume(rawText)
+            "PHONE_FLASHLIGHT", "FLASHLIGHT", "TORCH" -> return toggleFlashlight(rawText)
+            "PHONE_BATTERY_STATUS", "BATTERY" -> return queryBatteryStatus()
+            "PHONE_OPEN_NOTIFICATIONS", "NOTIFICATIONS" -> return openNotificationPanel()
+            "PHONE_OPEN_QUICK_SETTINGS", "QUICK_SETTINGS" -> return openQuickSettings()
+            "PHONE_TAP_ELEMENT", "TAP", "CLICK" -> return tapElement(rawText)
+            "PHONE_SCROLL", "SCROLL" -> return scroll(rawText)
+            "PHONE_SWIPE", "SWIPE" -> return swipe(rawText)
+            "PHONE_TYPE_TEXT", "TYPE" -> return inputText(rawText)
+            "PHONE_SETTINGS_CONTROL", "SETTINGS" -> return openSettingsScreen(rawText)
+            "PHONE_CALL", "CALL" -> return handleCall(rawText, confirmed = rawText.contains("confirm", ignoreCase = true))
+            "PHONE_SMS", "SMS" -> return handleSms(rawText, null, confirmed = rawText.contains("confirm", ignoreCase = true))
             "OPEN_PHONE_APP" -> {
                 if (entity != null) return launchEntity(entity)
                 com.example.voice.JarvisDeviceCommandRegistry.parseJarvisDeviceCommand(rawText)
@@ -158,7 +221,7 @@ class PhoneActionExecutor(private val context: Context) {
         val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
             ?: return PhoneExecutionResult(false, "Audio service unavailable.", code = "AUDIO_UNAVAILABLE")
 
-        val keyCode = when (actionHint.lowercase()) {
+        val keyCode = when (actionHint.lowercase().trim()) {
             "pause" -> KeyEvent.KEYCODE_MEDIA_PAUSE
             "next" -> KeyEvent.KEYCODE_MEDIA_NEXT
             "previous", "prev" -> KeyEvent.KEYCODE_MEDIA_PREVIOUS
@@ -174,6 +237,344 @@ class PhoneActionExecutor(private val context: Context) {
         } catch (e: Exception) {
             PhoneExecutionResult(false, "Failed to control media playback: ${e.message}", code = "MEDIA_KEY_FAILED")
         }
+    }
+
+    fun controlVolume(action: String): PhoneExecutionResult {
+        val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+            ?: return PhoneExecutionResult(false, "Audio service unavailable.", code = "AUDIO_UNAVAILABLE")
+
+        val clean = action.lowercase().trim()
+        return try {
+            when {
+                clean.endsWith("%") -> {
+                    val pct = clean.removeSuffix("%").trim().toIntOrNull() ?: 50
+                    val maxVol = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+                    val target = (pct * maxVol / 100).coerceIn(0, maxVol)
+                    audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, target, AudioManager.FLAG_SHOW_UI)
+                    PhoneExecutionResult(true, "Set volume to $pct%.")
+                }
+                clean == "up" || clean.contains("increase") || clean.contains("badhao") -> {
+                    audioManager.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_RAISE, AudioManager.FLAG_SHOW_UI)
+                    PhoneExecutionResult(true, "Increased volume.")
+                }
+                clean == "down" || clean.contains("decrease") || clean.contains("kam") -> {
+                    audioManager.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_LOWER, AudioManager.FLAG_SHOW_UI)
+                    PhoneExecutionResult(true, "Decreased volume.")
+                }
+                clean == "mute" || clean.contains("silent") -> {
+                    audioManager.ringerMode = AudioManager.RINGER_MODE_SILENT
+                    audioManager.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_MUTE, AudioManager.FLAG_SHOW_UI)
+                    PhoneExecutionResult(true, "Switched to silent mode.")
+                }
+                clean == "unmute" || clean.contains("normal") -> {
+                    audioManager.ringerMode = AudioManager.RINGER_MODE_NORMAL
+                    audioManager.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_UNMUTE, AudioManager.FLAG_SHOW_UI)
+                    PhoneExecutionResult(true, "Unmuted volume.")
+                }
+                else -> {
+                    audioManager.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_RAISE, AudioManager.FLAG_SHOW_UI)
+                    PhoneExecutionResult(true, "Adjusted volume.")
+                }
+            }
+        } catch (e: Exception) {
+            PhoneExecutionResult(false, "Volume adjustment failed: ${e.message}", code = "VOLUME_FAILED")
+        }
+    }
+
+    fun toggleFlashlight(action: String): PhoneExecutionResult {
+        val cameraManager = context.getSystemService(Context.CAMERA_SERVICE) as? CameraManager
+            ?: return PhoneExecutionResult(false, "Camera hardware unavailable.", code = "CAMERA_UNAVAILABLE")
+
+        return try {
+            val cameraId = cameraManager.cameraIdList.firstOrNull { id ->
+                val chars = cameraManager.getCameraCharacteristics(id)
+                chars.get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true
+            } ?: return PhoneExecutionResult(false, "No flashlight hardware available on this device.", code = "NO_FLASH")
+
+            val clean = action.lowercase().trim()
+            val enable = when {
+                clean == "on" || clean.contains("enable") || clean.contains("chalao") || clean.contains("jalao") -> true
+                clean == "off" || clean.contains("disable") || clean.contains("band") -> false
+                else -> !isTorchOn
+            }
+
+            cameraManager.setTorchMode(cameraId, enable)
+            isTorchOn = enable
+            val label = if (enable) "turned on" else "turned off"
+            PhoneExecutionResult(true, "Flashlight $label.")
+        } catch (e: Exception) {
+            PhoneExecutionResult(false, "Flashlight error: ${e.message}", code = "TORCH_FAILED")
+        }
+    }
+
+    fun queryBatteryStatus(): PhoneExecutionResult {
+        return try {
+            val ifilter = IntentFilter(Intent.ACTION_BATTERY_CHANGED)
+            val batteryStatus = context.registerReceiver(null, ifilter)
+            val level = batteryStatus?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
+            val scale = batteryStatus?.getIntExtra(BatteryManager.EXTRA_SCALE, -1) ?: -1
+            val pct = if (level >= 0 && scale > 0) (level * 100 / scale) else -1
+            val status = batteryStatus?.getIntExtra(BatteryManager.EXTRA_STATUS, -1) ?: -1
+            val isCharging = status == BatteryManager.BATTERY_STATUS_CHARGING || status == BatteryManager.BATTERY_STATUS_FULL
+            val chargingText = if (isCharging) "charging" else "not charging"
+
+            if (pct >= 0) {
+                PhoneExecutionResult(true, "Battery is at $pct% and $chargingText.")
+            } else {
+                PhoneExecutionResult(true, "Battery status unavailable.")
+            }
+        } catch (e: Exception) {
+            PhoneExecutionResult(false, "Battery status query failed: ${e.message}", code = "BATTERY_FAILED")
+        }
+    }
+
+    fun openNotificationPanel(): PhoneExecutionResult {
+        val service = AMAccessibilityService.current()
+            ?: return PhoneExecutionResult(
+                ok = false,
+                message = "Opening notifications requires enabling the AM AI Accessibility Service.",
+                missingPermission = "ACCESSIBILITY_SERVICE",
+                code = "ACCESSIBILITY_REQUIRED"
+            )
+        return if (service.openNotificationPanel()) {
+            PhoneExecutionResult(true, "Opened notification panel.")
+        } else {
+            PhoneExecutionResult(false, "Could not open notification panel.", code = "NOTIFICATIONS_FAILED")
+        }
+    }
+
+    fun openQuickSettings(): PhoneExecutionResult {
+        val service = AMAccessibilityService.current()
+            ?: return PhoneExecutionResult(
+                ok = false,
+                message = "Opening quick settings requires enabling the AM AI Accessibility Service.",
+                missingPermission = "ACCESSIBILITY_SERVICE",
+                code = "ACCESSIBILITY_REQUIRED"
+            )
+        return if (service.openQuickSettings()) {
+            PhoneExecutionResult(true, "Opened quick settings.")
+        } else {
+            PhoneExecutionResult(false, "Could not open quick settings.", code = "QUICK_SETTINGS_FAILED")
+        }
+    }
+
+    fun tapElement(targetText: String): PhoneExecutionResult {
+        val clean = targetText.trim()
+        if (clean.isBlank()) {
+            return PhoneExecutionResult(false, "Element target text cannot be empty.", code = "EMPTY_TARGET")
+        }
+        val service = AMAccessibilityService.current()
+            ?: return PhoneExecutionResult(
+                ok = false,
+                message = "Tapping screen elements requires enabling the AM AI Accessibility Service.",
+                missingPermission = "ACCESSIBILITY_SERVICE",
+                code = "ACCESSIBILITY_REQUIRED"
+            )
+        val success = service.clickElementByTextOrLabel(clean)
+        return if (success) {
+            PhoneExecutionResult(true, "Tapped element matching '$clean'.")
+        } else {
+            PhoneExecutionResult(false, "Could not locate element matching '$clean' on current screen.", code = "ELEMENT_NOT_FOUND")
+        }
+    }
+
+    fun scroll(direction: String): PhoneExecutionResult {
+        val service = AMAccessibilityService.current()
+            ?: return PhoneExecutionResult(
+                ok = false,
+                message = "Scrolling requires enabling the AM AI Accessibility Service.",
+                missingPermission = "ACCESSIBILITY_SERVICE",
+                code = "ACCESSIBILITY_REQUIRED"
+            )
+        val clean = if (direction.contains("up", ignoreCase = true)) "up" else "down"
+        val success = service.scroll(clean)
+        return if (success) {
+            PhoneExecutionResult(true, "Scrolled $clean.")
+        } else {
+            PhoneExecutionResult(false, "Unable to scroll on the current screen.", code = "SCROLL_FAILED")
+        }
+    }
+
+    fun swipe(direction: String): PhoneExecutionResult {
+        val service = AMAccessibilityService.current()
+            ?: return PhoneExecutionResult(
+                ok = false,
+                message = "Swiping requires enabling the AM AI Accessibility Service.",
+                missingPermission = "ACCESSIBILITY_SERVICE",
+                code = "ACCESSIBILITY_REQUIRED"
+            )
+        val clean = direction.lowercase().trim()
+        val success = service.swipe(clean)
+        return if (success) {
+            PhoneExecutionResult(true, "Swiped $clean.")
+        } else {
+            PhoneExecutionResult(false, "Unable to perform swipe gesture.", code = "SWIPE_FAILED")
+        }
+    }
+
+    fun inputText(text: String): PhoneExecutionResult {
+        val service = AMAccessibilityService.current()
+            ?: return PhoneExecutionResult(
+                ok = false,
+                message = "Typing requires enabling the AM AI Accessibility Service.",
+                missingPermission = "ACCESSIBILITY_SERVICE",
+                code = "ACCESSIBILITY_REQUIRED"
+            )
+        val success = service.inputText(text)
+        return if (success) {
+            PhoneExecutionResult(true, "Entered text into focused field.")
+        } else {
+            PhoneExecutionResult(false, "No editable input field currently focused.", code = "TYPE_FAILED")
+        }
+    }
+
+    fun openSettingsScreen(settingType: String): PhoneExecutionResult {
+        val action = when (settingType.lowercase().trim()) {
+            "wifi" -> Settings.ACTION_WIFI_SETTINGS
+            "bluetooth" -> Settings.ACTION_BLUETOOTH_SETTINGS
+            "display" -> Settings.ACTION_DISPLAY_SETTINGS
+            "sound" -> Settings.ACTION_SOUND_SETTINGS
+            "airplane" -> Settings.ACTION_AIRPLANE_MODE_SETTINGS
+            "battery" -> Settings.ACTION_BATTERY_SAVER_SETTINGS
+            else -> Settings.ACTION_SETTINGS
+        }
+        return try {
+            val intent = Intent(action).apply { flags = Intent.FLAG_ACTIVITY_NEW_TASK }
+            context.startActivity(intent)
+            PhoneExecutionResult(true, "Opened Android ${settingType.ifBlank { "system" }} settings.")
+        } catch (e: Exception) {
+            PhoneExecutionResult(false, "Unable to open settings: ${e.message}", code = "SETTINGS_FAILED")
+        }
+    }
+
+    fun handleCall(target: String, confirmed: Boolean = false): PhoneExecutionResult {
+        val cleanTarget = target.trim()
+        if (cleanTarget.isBlank()) {
+            return PhoneExecutionResult(false, "Please specify a contact or phone number to call.", code = "EMPTY_TARGET")
+        }
+
+        val resolved = resolveContact(cleanTarget)
+        val displayName = resolved.first
+        val phoneNumber = resolved.second
+
+        if (!confirmed) {
+            pendingConfirmation = PendingPhoneConfirmation(
+                type = "CALL",
+                targetName = displayName,
+                targetNumber = phoneNumber
+            )
+            val prompt = "Do you want me to call $displayName at $phoneNumber? Please reply YES or NO."
+            return PhoneExecutionResult(
+                ok = true,
+                message = prompt,
+                requiresConfirmation = true,
+                confirmationPrompt = prompt,
+                code = "CONFIRMATION_REQUIRED"
+            )
+        }
+
+        pendingConfirmation = null
+        return try {
+            val hasCallPermission = PhonePermissionManager.hasPermission(context, android.Manifest.permission.CALL_PHONE)
+            if (hasCallPermission) {
+                val callIntent = Intent(Intent.ACTION_CALL, Uri.parse("tel:$phoneNumber")).apply {
+                    flags = Intent.FLAG_ACTIVITY_NEW_TASK
+                }
+                context.startActivity(callIntent)
+                PhoneExecutionResult(true, "Placing direct call to $displayName ($phoneNumber).")
+            } else {
+                val dialIntent = Intent(Intent.ACTION_DIAL, Uri.parse("tel:$phoneNumber")).apply {
+                    flags = Intent.FLAG_ACTIVITY_NEW_TASK
+                }
+                context.startActivity(dialIntent)
+                PhoneExecutionResult(true, "Opened dialer for $displayName ($phoneNumber).")
+            }
+        } catch (e: Exception) {
+            PhoneExecutionResult(false, "Call initiation failed: ${e.message}", code = "CALL_FAILED")
+        }
+    }
+
+    fun handleSms(target: String, messageBody: String?, confirmed: Boolean = false): PhoneExecutionResult {
+        val cleanTarget = target.trim()
+        if (cleanTarget.isBlank()) {
+            return PhoneExecutionResult(false, "Please specify a recipient for the SMS.", code = "EMPTY_TARGET")
+        }
+
+        val resolved = resolveContact(cleanTarget)
+        val displayName = resolved.first
+        val phoneNumber = resolved.second
+        val bodyText = messageBody?.trim()
+
+        if (!confirmed) {
+            pendingConfirmation = PendingPhoneConfirmation(
+                type = "SMS",
+                targetName = displayName,
+                targetNumber = phoneNumber,
+                messageBody = bodyText
+            )
+            val prompt = if (!bodyText.isNullOrBlank()) {
+                "Do you want me to send SMS to $displayName ($phoneNumber) saying '$bodyText'? Please reply YES or NO."
+            } else {
+                "Do you want me to send SMS to $displayName ($phoneNumber)? Please reply YES or NO."
+            }
+            return PhoneExecutionResult(
+                ok = true,
+                message = prompt,
+                requiresConfirmation = true,
+                confirmationPrompt = prompt,
+                code = "CONFIRMATION_REQUIRED"
+            )
+        }
+
+        pendingConfirmation = null
+        return try {
+            val smsIntent = Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:$phoneNumber")).apply {
+                if (!bodyText.isNullOrBlank()) {
+                    putExtra("sms_body", bodyText)
+                }
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK
+            }
+            context.startActivity(smsIntent)
+            PhoneExecutionResult(true, "Prepared SMS to $displayName ($phoneNumber).")
+        } catch (e: Exception) {
+            PhoneExecutionResult(false, "SMS creation failed: ${e.message}", code = "SMS_FAILED")
+        }
+    }
+
+    private fun resolveContact(query: String): Pair<String, String> {
+        val clean = query.trim()
+        if (clean.matches(Regex("^[+0-9\\s()-]{3,}$"))) {
+            return Pair(clean, clean.replace(Regex("[^0-9+]"), ""))
+        }
+
+        if (PhonePermissionManager.hasPermission(context, android.Manifest.permission.READ_CONTACTS)) {
+            try {
+                val uri = ContactsContract.CommonDataKinds.Phone.CONTENT_URI
+                val projection = arrayOf(
+                    ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
+                    ContactsContract.CommonDataKinds.Phone.NUMBER
+                )
+                val selection = "${ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME} LIKE ?"
+                val selectionArgs = arrayOf("%$clean%")
+                context.contentResolver.query(uri, projection, selection, selectionArgs, null)?.use { cursor ->
+                    if (cursor.moveToFirst()) {
+                        val nameIdx = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME)
+                        val numIdx = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.NUMBER)
+                        if (nameIdx >= 0 && numIdx >= 0) {
+                            val name = cursor.getString(nameIdx)
+                            val num = cursor.getString(numIdx)
+                            if (!name.isNullOrBlank() && !num.isNullOrBlank()) {
+                                return Pair(name, num)
+                            }
+                        }
+                    }
+                }
+            } catch (_: Exception) {
+                // fall through to query as fallback
+            }
+        }
+
+        return Pair(clean, clean)
     }
 
     fun launchEntity(entity: AppLaunchEntity): PhoneExecutionResult {

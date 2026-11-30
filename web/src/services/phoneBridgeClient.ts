@@ -496,6 +496,19 @@ export class PhoneBridgeClient {
     }
   }
 
+  public async resetPairing(preserveConnected = true): Promise<void> {
+    if (!preserveConnected) {
+      this.clearLocalSession();
+      this.callbacks.onSessionUpdate?.(null);
+      this.callbacks.onConnectionStatusChange?.('disconnected');
+    }
+    await fetch(`${this.getApiBase()}/api/phone/pair/reset`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ preserveConnected }),
+    }).catch(() => undefined);
+  }
+
   private clearLocalSession(): void {
     this.closeStreams();
     this.sessionId = null;

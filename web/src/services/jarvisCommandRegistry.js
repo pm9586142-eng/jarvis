@@ -162,6 +162,20 @@ const APP_CATALOG = [
     androidPackages: ['com.google.android.apps.photos', 'com.sec.android.gallery3d'],
     webFallbackUrl: null,
   },
+  {
+    appKey: 'flipkart',
+    displayName: 'Flipkart',
+    aliases: ['flipkart', 'flip kart', 'फ्लिपकार्ट'],
+    androidPackages: ['com.flipkart.android'],
+    webFallbackUrl: 'https://www.flipkart.com',
+  },
+  {
+    appKey: 'calculator',
+    displayName: 'Calculator',
+    aliases: ['calculator', 'calc', 'कैलकुलेटर'],
+    androidPackages: ['com.google.android.calculator', 'com.android.calculator2'],
+    webFallbackUrl: null,
+  },
 ];
 
 export function normalizeHinglishCommand(rawText) {
@@ -542,7 +556,340 @@ export function parseJarvisDeviceCommand(rawText, uiLanguage = 'EN') {
     };
   }
 
-  // 7. Open / Launch Phone App (English + Hindi/Hinglish)
+  // 7. Volume Control
+  const volPercentMatch = norm.match(/\b(?:set\s+volume\s+to|volume)\s+(\d{1,3})(?:\s*%|\s+percent)?\b/i);
+  if (volPercentMatch) {
+    const level = parseInt(volPercentMatch[1], 10) || 50;
+    return {
+      intent: 'PHONE_VOLUME_CONTROL',
+      rawText: raw,
+      normalizedText: norm,
+      actionTarget: `${level}%`,
+      displayName: `Volume ${level}%`,
+      confidence: 0.96,
+      requiresPhoneBridge: true,
+      spokenReply: buildBilingualConfirmation(
+        raw,
+        `Setting volume to ${level} percent, Sir.`,
+        `वॉल्यूम ${level} प्रतिशत कर रही हूँ, सर।`,
+        uiLanguage
+      ),
+    };
+  }
+  if (/\b(volume\s+up|increase\s+volume|louder|awaz\s+badhao|aawaz\s+badhao|volume\s+badhao|sound\s+badhao)\b/i.test(norm)) {
+    return {
+      intent: 'PHONE_VOLUME_CONTROL',
+      rawText: raw,
+      normalizedText: norm,
+      actionTarget: 'up',
+      displayName: 'Volume Up',
+      confidence: 0.96,
+      requiresPhoneBridge: true,
+      spokenReply: buildBilingualConfirmation(
+        raw,
+        'Increasing volume, Sir.',
+        'वॉल्यूम बढ़ा रही हूँ, सर।',
+        uiLanguage
+      ),
+    };
+  }
+  if (/\b(volume\s+down|decrease\s+volume|quieter|awaz\s+kam\s+karo|aawaz\s+kam\s+karo|volume\s+kam\s+karo|sound\s+kam\s+karo)\b/i.test(norm)) {
+    return {
+      intent: 'PHONE_VOLUME_CONTROL',
+      rawText: raw,
+      normalizedText: norm,
+      actionTarget: 'down',
+      displayName: 'Volume Down',
+      confidence: 0.96,
+      requiresPhoneBridge: true,
+      spokenReply: buildBilingualConfirmation(
+        raw,
+        'Lowering volume, Sir.',
+        'वॉल्यूम कम कर रही हूँ, सर।',
+        uiLanguage
+      ),
+    };
+  }
+  if (/\b(mute\s+phone|silent\s+mode|silent\s+karo|mute\s+karo|mute)\b/i.test(norm)) {
+    return {
+      intent: 'PHONE_VOLUME_CONTROL',
+      rawText: raw,
+      normalizedText: norm,
+      actionTarget: 'mute',
+      displayName: 'Mute / Silent',
+      confidence: 0.96,
+      requiresPhoneBridge: true,
+      spokenReply: buildBilingualConfirmation(
+        raw,
+        'Switching to silent mode, Sir.',
+        'साइलेंट मोड चालू कर रही हूँ, सर।',
+        uiLanguage
+      ),
+    };
+  }
+  if (/\b(unmute\s+phone|unmute|normal\s+mode|normal\s+sound)\b/i.test(norm)) {
+    return {
+      intent: 'PHONE_VOLUME_CONTROL',
+      rawText: raw,
+      normalizedText: norm,
+      actionTarget: 'unmute',
+      displayName: 'Unmute',
+      confidence: 0.96,
+      requiresPhoneBridge: true,
+      spokenReply: buildBilingualConfirmation(
+        raw,
+        'Unmuting phone audio, Sir.',
+        'वॉल्यूम सामान्य कर रही हूँ, सर।',
+        uiLanguage
+      ),
+    };
+  }
+
+  // 8. Flashlight / Torch
+  if (/\b(turn\s+on\s+flashlight|flashlight\s+on|turn\s+on\s+torch|torch\s+on|torch\s+chalao|torch\s+jalao|flashlight\s+jalao)\b/i.test(norm)) {
+    return {
+      intent: 'PHONE_FLASHLIGHT',
+      rawText: raw,
+      normalizedText: norm,
+      actionTarget: 'on',
+      displayName: 'Flashlight On',
+      confidence: 0.96,
+      requiresPhoneBridge: true,
+      spokenReply: buildBilingualConfirmation(
+        raw,
+        'Turning on the flashlight, Sir.',
+        'टॉर्च चालू कर रही हूँ, सर।',
+        uiLanguage
+      ),
+    };
+  }
+  if (/\b(turn\s+off\s+flashlight|flashlight\s+off|turn\s+off\s+torch|torch\s+off|torch\s+band\s+karo|flashlight\s+band\s+karo)\b/i.test(norm)) {
+    return {
+      intent: 'PHONE_FLASHLIGHT',
+      rawText: raw,
+      normalizedText: norm,
+      actionTarget: 'off',
+      displayName: 'Flashlight Off',
+      confidence: 0.96,
+      requiresPhoneBridge: true,
+      spokenReply: buildBilingualConfirmation(
+        raw,
+        'Turning off the flashlight, Sir.',
+        'टॉर्च बंद कर रही हूँ, सर।',
+        uiLanguage
+      ),
+    };
+  }
+  if (/\b(toggle\s+flashlight|toggle\s+torch)\b/i.test(norm)) {
+    return {
+      intent: 'PHONE_FLASHLIGHT',
+      rawText: raw,
+      normalizedText: norm,
+      actionTarget: 'toggle',
+      displayName: 'Toggle Flashlight',
+      confidence: 0.96,
+      requiresPhoneBridge: true,
+      spokenReply: buildBilingualConfirmation(
+        raw,
+        'Toggling flashlight, Sir.',
+        'टॉर्च टॉगल कर रही हूँ, सर।',
+        uiLanguage
+      ),
+    };
+  }
+
+  // 9. Battery Status
+  if (/\b(battery\s+status|check\s+battery|battery\s+kitni\s+hai|battery\s+level|battery\s+percent|phone\s+battery)\b/i.test(norm)) {
+    return {
+      intent: 'PHONE_BATTERY_STATUS',
+      rawText: raw,
+      normalizedText: norm,
+      displayName: 'Battery Status',
+      confidence: 0.97,
+      requiresPhoneBridge: true,
+      spokenReply: buildBilingualConfirmation(
+        raw,
+        'Checking battery telemetry, Sir.',
+        'बैटरी स्थिति देख रही हूँ, सर।',
+        uiLanguage
+      ),
+    };
+  }
+
+  // 10. Notifications and Quick Settings
+  if (/\b(open\s+notifications|show\s+notifications|notification\s+panel|notifications\s+dikhao|notifications\s+kholo|notifications)\b/i.test(norm)) {
+    return {
+      intent: 'PHONE_OPEN_NOTIFICATIONS',
+      rawText: raw,
+      normalizedText: norm,
+      displayName: 'Notifications',
+      confidence: 0.96,
+      requiresPhoneBridge: true,
+      requiresAccessibility: true,
+      spokenReply: buildBilingualConfirmation(
+        raw,
+        'Opening notification panel, Sir.',
+        'नोटिफिकेशन पैनल खोल रही हूँ, सर।',
+        uiLanguage
+      ),
+    };
+  }
+  if (/\b(open\s+quick\s+settings|quick\s+settings\s+kholo|quick\s+settings)\b/i.test(norm)) {
+    return {
+      intent: 'PHONE_OPEN_QUICK_SETTINGS',
+      rawText: raw,
+      normalizedText: norm,
+      displayName: 'Quick Settings',
+      confidence: 0.96,
+      requiresPhoneBridge: true,
+      requiresAccessibility: true,
+      spokenReply: buildBilingualConfirmation(
+        raw,
+        'Opening quick settings, Sir.',
+        'क्विक सेटिंग्स खोल रही हूँ, सर।',
+        uiLanguage
+      ),
+    };
+  }
+
+  // 11. Accessibility Gestures: Scroll, Swipe, Tap, Type
+  const scrollMatch = norm.match(/\b(scroll\s+down|scroll\s+up|neeche\s+scroll\s+karo|upar\s+scroll\s+karo|scroll\s+karo)\b/i);
+  if (scrollMatch) {
+    const isUp = /up|upar/i.test(norm);
+    const direction = isUp ? 'up' : 'down';
+    return {
+      intent: 'PHONE_SCROLL',
+      rawText: raw,
+      normalizedText: norm,
+      actionTarget: direction,
+      displayName: `Scroll ${direction}`,
+      confidence: 0.96,
+      requiresPhoneBridge: true,
+      requiresAccessibility: true,
+      spokenReply: buildBilingualConfirmation(
+        raw,
+        `Scrolling ${direction}, Sir.`,
+        `${direction} स्क्रॉल कर रही हूँ, सर।`,
+        uiLanguage
+      ),
+    };
+  }
+
+  const swipeMatch = norm.match(/\bswipe\s+(left|right|up|down)\b/i);
+  if (swipeMatch) {
+    const direction = swipeMatch[1].toLowerCase();
+    return {
+      intent: 'PHONE_SWIPE',
+      rawText: raw,
+      normalizedText: norm,
+      actionTarget: direction,
+      displayName: `Swipe ${direction}`,
+      confidence: 0.96,
+      requiresPhoneBridge: true,
+      requiresAccessibility: true,
+      spokenReply: buildBilingualConfirmation(
+        raw,
+        `Swiping ${direction}, Sir.`,
+        `${direction} स्वाइप कर रही हूँ, सर।`,
+        uiLanguage
+      ),
+    };
+  }
+
+  const tapLeading = norm.match(/^(?:please\s+)?(?:click|tap\s+on|tap|press)\s+(.+)$/i);
+  const tapTrailing = norm.match(/^(.+?)\s+(?:pe\s+click\s+karo|par\s+tap\s+karo|daba\s+do|click\s+karo|tap\s+karo)$/i);
+  const tapCandidate = (tapLeading?.[1] || tapTrailing?.[1])?.trim();
+  if (tapCandidate && !/\b(photo|picture|selfie)\b/i.test(tapCandidate)) {
+    const cleanTarget = tapCandidate.replace(/\b(the|button|element|icon|link|on screen)\b/gi, ' ').trim();
+    if (cleanTarget) {
+      return {
+        intent: 'PHONE_TAP_ELEMENT',
+        rawText: raw,
+        normalizedText: norm,
+        actionTarget: cleanTarget,
+        displayName: `Tap '${cleanTarget}'`,
+        confidence: 0.95,
+        requiresPhoneBridge: true,
+        requiresAccessibility: true,
+        spokenReply: buildBilingualConfirmation(
+          raw,
+          `Tapping '${cleanTarget}', Sir.`,
+          `'${cleanTarget}' पर टैप कर रही हूँ, सर।`,
+          uiLanguage
+        ),
+      };
+    }
+  }
+
+  const typeLeading = norm.match(/^(?:please\s+)?(?:type|write|enter)\s+(.+)$/i);
+  const typeTrailing = norm.match(/^(.+?)\s+(?:type\s+karo|likho)$/i);
+  const typeCandidate = (typeLeading?.[1] || typeTrailing?.[1])?.trim();
+  if (typeCandidate) {
+    return {
+      intent: 'PHONE_TYPE_TEXT',
+      rawText: raw,
+      normalizedText: norm,
+      actionTarget: typeCandidate,
+      displayName: 'Type text',
+      confidence: 0.95,
+      requiresPhoneBridge: true,
+      requiresAccessibility: true,
+      spokenReply: buildBilingualConfirmation(
+        raw,
+        'Typing text, Sir.',
+        'टेक्स्ट लिख रही हूँ, सर।',
+        uiLanguage
+      ),
+    };
+  }
+
+  // 12. Calls and SMS with mandatory explicit voice confirmation
+  const callLeading = norm.match(/^(?:please\s+)?(?:call|phone\s+karo|make\s+a\s+call\s+to)\s+(.+)$/i);
+  const callTrailing = norm.match(/^(.+?)\s+ko\s+call\s+karo$/i);
+  const callCandidate = (callLeading?.[1] || callTrailing?.[1])?.trim();
+  if (callCandidate) {
+    const target = callCandidate.replace(/\b(on phone|my phone|please)\b/gi, '').trim();
+    const promptMsg = `Do you want me to call ${target}? Please reply YES or NO.`;
+    return {
+      intent: 'PHONE_CALL',
+      rawText: raw,
+      normalizedText: norm,
+      actionTarget: target,
+      displayName: `Call ${target}`,
+      confidence: 0.97,
+      explicitPhoneTarget: true,
+      requiresPhoneBridge: true,
+      requiresConfirmation: true,
+      confirmationPrompt: promptMsg,
+      spokenReply: promptMsg,
+    };
+  }
+
+  const smsLeading = norm.match(/^(?:please\s+)?(?:send\s+message\s+to|send\s+sms\s+to|sms\s+to)\s+(.+?)(?:\s+(?:saying|message)\s+(.+))?$/i);
+  const smsTrailing = norm.match(/^(.+?)\s+ko\s+message\s+bhejo(?:\s+(.+))?$/i);
+  const smsTarget = (smsLeading?.[1] || smsTrailing?.[1])?.trim();
+  if (smsTarget) {
+    const body = (smsLeading?.[2] || smsTrailing?.[2])?.trim() || null;
+    const promptMsg = body
+      ? `Do you want me to send SMS to ${smsTarget} with message '${body}'? Please reply YES or NO.`
+      : `Do you want me to send SMS to ${smsTarget}? Please reply YES or NO.`;
+    return {
+      intent: 'PHONE_SMS',
+      rawText: raw,
+      normalizedText: norm,
+      actionTarget: smsTarget,
+      messageBody: body,
+      displayName: `SMS to ${smsTarget}`,
+      confidence: 0.97,
+      explicitPhoneTarget: true,
+      requiresPhoneBridge: true,
+      requiresConfirmation: true,
+      confirmationPrompt: promptMsg,
+      spokenReply: promptMsg,
+    };
+  }
+
+  // 13. Open / Launch Phone App (English + Hindi/Hinglish)
   // Patterns:
   // - "open whatsapp on my phone"
   // - "instagram kholo" -> normalized to "instagram open"

@@ -1,22 +1,34 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
+  Battery,
+  BatteryCharging,
+  Bell,
+  Calculator as CalcIcon,
   Camera,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Copy,
+  Flashlight,
   Home,
   Instagram,
   KeyRound,
   Link2,
   MessageCircle,
   MonitorSmartphone,
+  MousePointerClick,
   RefreshCw,
+  RotateCcw,
   Settings,
   ShieldCheck,
+  ShoppingBag,
   Smartphone,
   Unplug,
   Video,
   VideoOff,
+  Volume2,
+  VolumeX,
   Youtube,
 } from 'lucide-react';
 import {
@@ -37,6 +49,7 @@ interface PhoneConnectViewProps {
   connectingWithCode: boolean;
   codeError: string | null;
   onCreatePairing: () => void;
+  onResetPairing?: (preserveConnected?: boolean) => Promise<void> | void;
   onConnectWithCode: (codeOrQr: string, deviceNickname?: string) => Promise<void> | void;
   onDisconnect: () => void;
   onSendPhoneCommand: (intent: string, rawText: string, entity?: unknown) => void;
@@ -93,6 +106,7 @@ export const PhoneConnectView: React.FC<PhoneConnectViewProps> = ({
   connectingWithCode,
   codeError,
   onCreatePairing,
+  onResetPairing,
   onConnectWithCode,
   onDisconnect,
   onSendPhoneCommand,
@@ -103,6 +117,8 @@ export const PhoneConnectView: React.FC<PhoneConnectViewProps> = ({
   const [phoneNickname, setPhoneNickname] = useState('');
   const [localError, setLocalError] = useState<string | null>(null);
   const [copiedCode, setCopiedCode] = useState(false);
+  const [tapTextInput, setTapTextInput] = useState('');
+  const [typeTextInput, setTypeTextInput] = useState('');
 
   useEffect(() => {
     const el = videoRef.current;
@@ -283,16 +299,30 @@ export const PhoneConnectView: React.FC<PhoneConnectViewProps> = ({
                   <span className="font-mono-hud text-xs font-bold text-amber-300 tracking-wider">
                     OR GENERATE CODE &amp; QR
                   </span>
-                  <button
-                    type="button"
-                    onClick={onCreatePairing}
-                    disabled={creatingPairing}
-                    data-testid="generate-pair-code-btn"
-                    className="inline-flex items-center gap-1.5 text-[11px] font-mono-hud px-3 py-1.5 rounded-lg bg-amber-500/15 border border-amber-400/40 text-amber-200 hover:bg-amber-500/25 cursor-pointer disabled:opacity-50"
-                  >
-                    <RefreshCw className={`w-3.5 h-3.5 ${creatingPairing ? 'animate-spin' : ''}`} />
-                    <span>{activeCode ? 'NEW CODE' : 'GENERATE CODE'}</span>
-                  </button>
+                  <div className="flex items-center gap-2">
+                    {onResetPairing && (
+                      <button
+                        type="button"
+                        onClick={() => void onResetPairing()}
+                        data-testid="reset-pairing-btn"
+                        className="inline-flex items-center gap-1 text-[11px] font-mono-hud px-2.5 py-1.5 rounded-lg bg-rose-500/15 border border-rose-400/40 text-rose-300 hover:bg-rose-500/25 cursor-pointer"
+                        title="Reset all stale or unused pairing sessions"
+                      >
+                        <RotateCcw className="w-3 h-3" />
+                        <span>RESET</span>
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={onCreatePairing}
+                      disabled={creatingPairing}
+                      data-testid="generate-pair-code-btn"
+                      className="inline-flex items-center gap-1.5 text-[11px] font-mono-hud px-3 py-1.5 rounded-lg bg-amber-500/15 border border-amber-400/40 text-amber-200 hover:bg-amber-500/25 cursor-pointer disabled:opacity-50"
+                    >
+                      <RefreshCw className={`w-3.5 h-3.5 ${creatingPairing ? 'animate-spin' : ''}`} />
+                      <span>{activeCode ? 'NEW CODE' : 'GENERATE CODE'}</span>
+                    </button>
+                  </div>
                 </div>
 
                 {activeCode ? (
@@ -366,7 +396,7 @@ export const PhoneConnectView: React.FC<PhoneConnectViewProps> = ({
                 </button>
               </div>
 
-              <div className="grid grid-cols-2 gap-2.5 text-[11px] font-mono-hud">
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 text-[11px] font-mono-hud">
                 <div className="rounded-xl bg-[#0B1322] border border-slate-700/80 p-3">
                   <p className="text-slate-400">SCREEN MIRROR</p>
                   <p className={session?.mirroringActive ? 'text-emerald-300 font-bold' : 'text-amber-200'}>
@@ -379,11 +409,70 @@ export const PhoneConnectView: React.FC<PhoneConnectViewProps> = ({
                     {session?.accessibilityEnabled ? 'ENABLED' : 'OPTIONAL (OFF)'}
                   </p>
                 </div>
+                <div className="rounded-xl bg-[#0B1322] border border-slate-700/80 p-3">
+                  <p className="text-slate-400">BATTERY</p>
+                  <p className="text-emerald-300 font-bold">
+                    {session?.batteryPercent != null ? `${session.batteryPercent}%` : 'ONLINE'}
+                    {session?.batteryCharging ? ' ⚡' : ''}
+                  </p>
+                </div>
               </div>
 
+              {/* Hardware & System Quick Actions */}
               <div className="space-y-2">
                 <p className="font-mono-hud text-[10px] text-slate-400 uppercase tracking-wider">
-                  PHONE SCREEN &amp; DEVICE CONTROLS
+                  SYSTEM &amp; HARDWARE CONTROLS
+                </p>
+                <div className="grid grid-cols-3 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => onSendPhoneCommand('PHONE_VOLUME_CONTROL', 'volume up')}
+                    className="flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-xl bg-slate-800/80 border border-slate-600/80 text-slate-200 hover:border-amber-400/50 font-mono-hud text-xs cursor-pointer"
+                  >
+                    <Volume2 className="w-3.5 h-3.5 text-amber-300" />
+                    <span>VOL +</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onSendPhoneCommand('PHONE_VOLUME_CONTROL', 'volume down')}
+                    className="flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-xl bg-slate-800/80 border border-slate-600/80 text-slate-200 hover:border-amber-400/50 font-mono-hud text-xs cursor-pointer"
+                  >
+                    <Volume2 className="w-3.5 h-3.5 text-amber-300" />
+                    <span>VOL -</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onSendPhoneCommand('PHONE_VOLUME_CONTROL', 'mute')}
+                    className="flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-xl bg-slate-800/80 border border-slate-600/80 text-slate-200 hover:border-amber-400/50 font-mono-hud text-xs cursor-pointer"
+                  >
+                    <VolumeX className="w-3.5 h-3.5 text-amber-300" />
+                    <span>MUTE</span>
+                  </button>
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => onSendPhoneCommand('PHONE_FLASHLIGHT', 'toggle flashlight')}
+                    className="flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-slate-800/80 border border-slate-600/80 text-slate-200 hover:border-amber-400/50 font-mono-hud text-xs cursor-pointer"
+                  >
+                    <Flashlight className="w-3.5 h-3.5 text-amber-300" />
+                    <span>FLASHLIGHT</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onSendPhoneCommand('PHONE_OPEN_NOTIFICATIONS', 'open notifications')}
+                    className="flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-slate-800/80 border border-slate-600/80 text-slate-200 hover:border-cyan-400/50 font-mono-hud text-xs cursor-pointer"
+                  >
+                    <Bell className="w-3.5 h-3.5 text-cyan-300" />
+                    <span>NOTIFICATIONS</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* Navigation & Screen Mirroring */}
+              <div className="space-y-2">
+                <p className="font-mono-hud text-[10px] text-slate-400 uppercase tracking-wider">
+                  NAVIGATION &amp; SCREEN
                 </p>
                 <div className="grid grid-cols-2 gap-2">
                   <button
@@ -394,7 +483,7 @@ export const PhoneConnectView: React.FC<PhoneConnectViewProps> = ({
                         session?.mirroringActive ? 'stop screen mirroring' : 'show my phone screen'
                       )
                     }
-                    className="flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl bg-amber-500/15 border border-amber-400/45 text-amber-200 hover:bg-amber-500/25 font-mono-hud text-xs cursor-pointer"
+                    className="flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-amber-500/15 border border-amber-400/45 text-amber-200 hover:bg-amber-500/25 font-mono-hud text-xs cursor-pointer"
                   >
                     {session?.mirroringActive ? (
                       <>
@@ -412,7 +501,7 @@ export const PhoneConnectView: React.FC<PhoneConnectViewProps> = ({
                   <button
                     type="button"
                     onClick={() => onSendPhoneCommand('OPEN_CAMERA', 'open camera')}
-                    className="flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl bg-slate-800/80 border border-slate-600/80 text-slate-200 hover:border-amber-400/50 font-mono-hud text-xs cursor-pointer"
+                    className="flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-slate-800/80 border border-slate-600/80 text-slate-200 hover:border-amber-400/50 font-mono-hud text-xs cursor-pointer"
                   >
                     <Camera className="w-4 h-4 text-amber-300" />
                     <span>CAMERA</span>
@@ -421,7 +510,7 @@ export const PhoneConnectView: React.FC<PhoneConnectViewProps> = ({
                   <button
                     type="button"
                     onClick={() => onSendPhoneCommand('GO_BACK', 'go back')}
-                    className="flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl bg-slate-800/80 border border-slate-600/80 text-slate-200 hover:border-amber-400/50 font-mono-hud text-xs cursor-pointer"
+                    className="flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-slate-800/80 border border-slate-600/80 text-slate-200 hover:border-amber-400/50 font-mono-hud text-xs cursor-pointer"
                   >
                     <ArrowLeft className="w-4 h-4 text-amber-300" />
                     <span>GO BACK</span>
@@ -430,12 +519,29 @@ export const PhoneConnectView: React.FC<PhoneConnectViewProps> = ({
                   <button
                     type="button"
                     onClick={() => onSendPhoneCommand('GO_HOME', 'go to home screen')}
-                    className="flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl bg-slate-800/80 border border-slate-600/80 text-slate-200 hover:border-amber-400/50 font-mono-hud text-xs cursor-pointer"
+                    className="flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-slate-800/80 border border-slate-600/80 text-slate-200 hover:border-amber-400/50 font-mono-hud text-xs cursor-pointer"
                   >
                     <Home className="w-4 h-4 text-amber-300" />
                     <span>HOME</span>
                   </button>
 
+                  <button
+                    type="button"
+                    onClick={() => onSendPhoneCommand('OPEN_RECENTS', 'open recents')}
+                    className="col-span-2 flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-slate-800/80 border border-slate-600/80 text-slate-200 hover:border-amber-400/50 font-mono-hud text-xs cursor-pointer"
+                  >
+                    <MonitorSmartphone className="w-4 h-4 text-amber-300" />
+                    <span>RECENTS APPS SWITCHER</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* App Launcher */}
+              <div className="space-y-2">
+                <p className="font-mono-hud text-[10px] text-slate-400 uppercase tracking-wider">
+                  QUICK LAUNCH APPS
+                </p>
+                <div className="grid grid-cols-2 gap-2">
                   <button
                     type="button"
                     onClick={() =>
@@ -445,7 +551,7 @@ export const PhoneConnectView: React.FC<PhoneConnectViewProps> = ({
                         androidPackages: ['com.google.android.youtube'],
                       })
                     }
-                    className="flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl bg-slate-800/80 border border-slate-600/80 text-slate-200 hover:border-rose-400/50 font-mono-hud text-xs cursor-pointer"
+                    className="flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-slate-800/80 border border-slate-600/80 text-slate-200 hover:border-rose-400/50 font-mono-hud text-xs cursor-pointer"
                   >
                     <Youtube className="w-4 h-4 text-rose-400" />
                     <span>YOUTUBE</span>
@@ -460,7 +566,7 @@ export const PhoneConnectView: React.FC<PhoneConnectViewProps> = ({
                         androidPackages: ['com.whatsapp'],
                       })
                     }
-                    className="flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl bg-slate-800/80 border border-slate-600/80 text-slate-200 hover:border-emerald-400/50 font-mono-hud text-xs cursor-pointer"
+                    className="flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-slate-800/80 border border-slate-600/80 text-slate-200 hover:border-emerald-400/50 font-mono-hud text-xs cursor-pointer"
                   >
                     <MessageCircle className="w-4 h-4 text-emerald-400" />
                     <span>WHATSAPP</span>
@@ -475,10 +581,40 @@ export const PhoneConnectView: React.FC<PhoneConnectViewProps> = ({
                         androidPackages: ['com.instagram.android'],
                       })
                     }
-                    className="flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl bg-slate-800/80 border border-slate-600/80 text-slate-200 hover:border-fuchsia-400/50 font-mono-hud text-xs cursor-pointer"
+                    className="flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-slate-800/80 border border-slate-600/80 text-slate-200 hover:border-fuchsia-400/50 font-mono-hud text-xs cursor-pointer"
                   >
                     <Instagram className="w-4 h-4 text-fuchsia-400" />
                     <span>INSTAGRAM</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onSendPhoneCommand('OPEN_PHONE_APP', 'open Flipkart on my phone', {
+                        appKey: 'flipkart',
+                        displayName: 'Flipkart',
+                        androidPackages: ['com.flipkart.android'],
+                      })
+                    }
+                    className="flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-slate-800/80 border border-slate-600/80 text-slate-200 hover:border-yellow-400/50 font-mono-hud text-xs cursor-pointer"
+                  >
+                    <ShoppingBag className="w-4 h-4 text-yellow-400" />
+                    <span>FLIPKART</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onSendPhoneCommand('OPEN_PHONE_APP', 'open Calculator on my phone', {
+                        appKey: 'calculator',
+                        displayName: 'Calculator',
+                        androidPackages: ['com.google.android.calculator', 'com.android.calculator2'],
+                      })
+                    }
+                    className="flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-slate-800/80 border border-slate-600/80 text-slate-200 hover:border-blue-400/50 font-mono-hud text-xs cursor-pointer"
+                  >
+                    <CalcIcon className="w-4 h-4 text-blue-400" />
+                    <span>CALCULATOR</span>
                   </button>
 
                   <button
@@ -491,12 +627,92 @@ export const PhoneConnectView: React.FC<PhoneConnectViewProps> = ({
                         intentAction: 'android.settings.NETWORK_OPERATOR_SETTINGS',
                       })
                     }
-                    className="flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl bg-slate-800/80 border border-slate-600/80 text-slate-200 hover:border-cyan-400/50 font-mono-hud text-xs cursor-pointer"
+                    className="flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-slate-800/80 border border-slate-600/80 text-slate-200 hover:border-cyan-400/50 font-mono-hud text-xs cursor-pointer"
                   >
                     <Settings className="w-4 h-4 text-cyan-300" />
                     <span>JIO SETTINGS</span>
                   </button>
                 </div>
+              </div>
+
+              {/* Accessibility Screen Automation Form */}
+              <div className="space-y-2.5 pt-2 border-t border-slate-800">
+                <p className="font-mono-hud text-[10px] text-cyan-400 uppercase tracking-wider flex items-center gap-1.5">
+                  <MousePointerClick className="w-3.5 h-3.5" />
+                  <span>ACCESSIBILITY SCREEN AUTOMATION</span>
+                </p>
+
+                {/* Tap Element by text */}
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    if (!tapTextInput.trim()) return;
+                    onSendPhoneCommand('PHONE_TAP_ELEMENT', `click ${tapTextInput.trim()}`);
+                    setTapTextInput('');
+                  }}
+                  className="flex gap-2"
+                >
+                  <input
+                    type="text"
+                    value={tapTextInput}
+                    onChange={(e) => setTapTextInput(e.target.value)}
+                    placeholder="Tap screen element (e.g. Skip, Allow, Next)"
+                    aria-label="Tap button or text on screen"
+                    className="flex-1 min-h-[38px] rounded-xl bg-[#0B1322] border border-slate-700 px-3 font-mono-hud text-xs text-slate-200 placeholder:text-slate-500 focus:outline-none focus:border-cyan-400"
+                  />
+                  <button
+                    type="submit"
+                    className="min-h-[38px] px-3.5 rounded-xl bg-cyan-500/20 border border-cyan-400/40 text-cyan-200 font-mono-hud text-xs hover:bg-cyan-500/30 cursor-pointer"
+                  >
+                    TAP
+                  </button>
+                </form>
+
+                {/* Scroll controls */}
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => onSendPhoneCommand('PHONE_SCROLL', 'scroll up')}
+                    className="flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-[#0B1322] border border-slate-700 text-slate-300 hover:border-cyan-400/50 font-mono-hud text-xs cursor-pointer"
+                  >
+                    <ChevronUp className="w-3.5 h-3.5 text-cyan-300" />
+                    <span>SCROLL UP</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onSendPhoneCommand('PHONE_SCROLL', 'scroll down')}
+                    className="flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-[#0B1322] border border-slate-700 text-slate-300 hover:border-cyan-400/50 font-mono-hud text-xs cursor-pointer"
+                  >
+                    <ChevronDown className="w-3.5 h-3.5 text-cyan-300" />
+                    <span>SCROLL DOWN</span>
+                  </button>
+                </div>
+
+                {/* Type text into focused field */}
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    if (!typeTextInput.trim()) return;
+                    onSendPhoneCommand('PHONE_TYPE_TEXT', `type ${typeTextInput.trim()}`);
+                    setTypeTextInput('');
+                  }}
+                  className="flex gap-2"
+                >
+                  <input
+                    type="text"
+                    value={typeTextInput}
+                    onChange={(e) => setTypeTextInput(e.target.value)}
+                    placeholder="Type text into focused field"
+                    aria-label="Type text into active input field"
+                    className="flex-1 min-h-[38px] rounded-xl bg-[#0B1322] border border-slate-700 px-3 font-mono-hud text-xs text-slate-200 placeholder:text-slate-500 focus:outline-none focus:border-cyan-400"
+                  />
+                  <button
+                    type="submit"
+                    className="min-h-[38px] px-3.5 rounded-xl bg-amber-500/20 border border-amber-400/40 text-amber-200 font-mono-hud text-xs hover:bg-amber-500/30 cursor-pointer"
+                  >
+                    TYPE
+                  </button>
+                </form>
               </div>
             </div>
           )}
