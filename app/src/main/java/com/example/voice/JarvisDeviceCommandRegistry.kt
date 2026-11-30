@@ -1,0 +1,460 @@
+package com.example.voice
+
+import com.example.agents.JarvisLanguage
+
+enum class DashboardReplyDecision {
+    YES,
+    NO
+}
+
+enum class JarvisDeviceIntent {
+    WAKE_ACTIVATED,
+    STOP_LISTENING,
+    OPEN_DASHBOARD,
+    CONNECT_PHONE,
+    DISCONNECT_PHONE,
+    SHOW_PHONE_SCREEN,
+    STOP_PHONE_SCREEN,
+    GO_BACK,
+    GO_HOME,
+    OPEN_RECENTS,
+    OPEN_CAMERA,
+    OPEN_PHONE_APP,
+    CONTROL_MEDIA
+}
+
+data class WakeWordDetection(
+    val detected: Boolean,
+    val wakeWord: String?,
+    val strippedCommand: String
+)
+
+data class AppLaunchEntity(
+    val appKey: String,
+    val displayName: String,
+    val androidPackages: List<String> = emptyList(),
+    val intentAction: String? = null
+)
+
+data class JarvisDeviceCommand(
+    val intent: JarvisDeviceIntent,
+    val rawText: String,
+    val normalizedText: String,
+    val entity: AppLaunchEntity? = null,
+    val mediaAction: String? = null,
+    val displayName: String,
+    val explicitPhoneTarget: Boolean = false,
+    val requiresAccessibility: Boolean = false,
+    val requiresMediaProjection: Boolean = false,
+    val spokenReply: String
+)
+
+object JarvisDeviceCommandRegistry {
+
+    val WAKE_WORDS = listOf(
+        "hey am ai",
+        "hey am",
+        "ok am ai",
+        "hello am ai",
+        "sunno am ai",
+        "suno am ai",
+        "am ai",
+        "hey jarvis",
+        "jarvis"
+    )
+
+    private val DEVANAGARI_REGEX = Regex("[\\u0900-\\u097F]")
+
+    private val HINGLISH_REPLACEMENTS = listOf(
+        Regex("को\\s+खोलो") to " open",
+        Regex("खोलो") to " open",
+        Regex("खोल\\s+दो") to " open",
+        Regex("चलाओ") to " play",
+        Regex("दिखाओ") to " show",
+        Regex("बंद\\s+करो") to " stop",
+        Regex("वापस\\s+जाओ") to " go back",
+        Regex("पीछे\\s+जाओ") to " go back",
+        Regex("होम\\s+स्क्रीन") to " home screen",
+        Regex("डैशबोर्ड") to " dashboard",
+        Regex("कैमरा") to " camera",
+        Regex("फ़ोन") to " phone",
+        Regex("फोन") to " phone",
+        Regex("स्क्रीन") to " screen",
+        Regex("सेटिंग्स") to " settings",
+        Regex("हाँजी|हांजी|हाँ|हां") to " yes",
+        Regex("नहीं|नही|अभी\\s+नहीं|मत\\s+खोलो") to " no"
+    )
+
+    private data class CatalogEntry(
+        val entity: AppLaunchEntity,
+        val aliases: List<String>
+    )
+
+    private val APP_CATALOG = listOf(
+        CatalogEntry(
+            AppLaunchEntity("youtube", "YouTube", listOf("com.google.android.youtube", "app.revanced.android.youtube")),
+            listOf("youtube", "you tube", "yt", "यूट्यूब")
+        ),
+        CatalogEntry(
+            AppLaunchEntity("whatsapp", "WhatsApp", listOf("com.whatsapp", "com.whatsapp.w4b")),
+            listOf("whatsapp", "whats app", "watsapp", "व्हाट्सएप", "व्हाट्सऐप")
+        ),
+        CatalogEntry(
+            AppLaunchEntity("instagram", "Instagram", listOf("com.instagram.android")),
+            listOf("instagram", "insta", "ig", "इंस्टाग्राम")
+        ),
+        CatalogEntry(
+            AppLaunchEntity(
+                "jio_settings",
+                "Jio Settings",
+                listOf("com.jio.myjio", "com.android.settings"),
+                intentAction = "android.settings.NETWORK_OPERATOR_SETTINGS"
+            ),
+            listOf("jio settings", "jio setting", "myjio settings", "my jio settings", "jio network", "jio sim settings", "myjio", "my jio", "jio", "जियो सेटिंग्स", "जियो")
+        ),
+        CatalogEntry(
+            AppLaunchEntity("camera", "Camera", emptyList(), intentAction = "android.media.action.STILL_IMAGE_CAMERA"),
+            listOf("camera", "the camera", "cam", "selfie camera", "कैमरा")
+        ),
+        CatalogEntry(
+            AppLaunchEntity("settings", "Android Settings", listOf("com.android.settings"), intentAction = "android.settings.SETTINGS"),
+            listOf("phone settings", "device settings", "android settings", "system settings", "settings", "setting")
+        ),
+        CatalogEntry(
+            AppLaunchEntity("wifi_settings", "Wi-Fi Settings", listOf("com.android.settings"), intentAction = "android.settings.WIFI_SETTINGS"),
+            listOf("wifi settings", "wi-fi settings", "wifi", "wi-fi")
+        ),
+        CatalogEntry(
+            AppLaunchEntity("bluetooth_settings", "Bluetooth Settings", listOf("com.android.settings"), intentAction = "android.settings.BLUETOOTH_SETTINGS"),
+            listOf("bluetooth settings", "bluetooth")
+        ),
+        CatalogEntry(
+            AppLaunchEntity("chrome", "Chrome", listOf("com.android.chrome")),
+            listOf("chrome", "google chrome", "browser")
+        ),
+        CatalogEntry(
+            AppLaunchEntity("spotify", "Spotify", listOf("com.spotify.music")),
+            listOf("spotify", "स्पॉटिफाई")
+        ),
+        CatalogEntry(
+            AppLaunchEntity("maps", "Google Maps", listOf("com.google.android.apps.maps")),
+            listOf("google maps", "maps", "navigation")
+        ),
+        CatalogEntry(
+            AppLaunchEntity("gmail", "Gmail", listOf("com.google.android.gm")),
+            listOf("gmail", "email", "mail")
+        ),
+        CatalogEntry(
+            AppLaunchEntity("phone", "Phone Dialer", listOf("com.google.android.dialer", "com.android.dialer"), intentAction = "android.intent.action.DIAL"),
+            listOf("phone", "dialer", "phone dialer", "call app")
+        ),
+        CatalogEntry(
+            AppLaunchEntity("messages", "Messages", listOf("com.google.android.apps.messaging", "com.android.messaging")),
+            listOf("messages", "sms", "text messages")
+        ),
+        CatalogEntry(
+            AppLaunchEntity("gallery", "Photos & Gallery", listOf("com.google.android.apps.photos", "com.sec.android.gallery3d")),
+            listOf("gallery", "photos", "google photos")
+        )
+    )
+
+    fun normalizeHinglishCommand(rawText: String): String {
+        var text = rawText.trim()
+        if (text.isBlank()) return ""
+        for ((pattern, replacement) in HINGLISH_REPLACEMENTS) {
+            text = text.replace(pattern, replacement)
+        }
+        return text
+            .lowercase()
+            .replace(Regex("[^\\p{L}\\p{M}\\p{N}\\s'.-]"), " ")
+            .replace(Regex("(?:^|\\s)[.-]+|[.-]+(?=\\s|$)"), " ")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+    }
+
+    fun detectWakeWord(rawText: String): WakeWordDetection {
+        val norm = normalizeHinglishCommand(rawText)
+        if (norm.isBlank()) return WakeWordDetection(false, null, "")
+        for (wake in WAKE_WORDS) {
+            if (norm == wake) {
+                return WakeWordDetection(true, wake, "")
+            }
+            if (norm.startsWith("$wake ")) {
+                return WakeWordDetection(true, wake, norm.removePrefix(wake).trim())
+            }
+        }
+        return WakeWordDetection(false, null, norm)
+    }
+
+    fun parseDashboardPermissionReply(rawText: String): DashboardReplyDecision? {
+        val wake = detectWakeWord(rawText)
+        val norm = wake.strippedCommand.ifBlank { normalizeHinglishCommand(rawText) }
+        if (norm.isBlank()) return null
+
+        val noExact = Regex("^(no|nah|nope|nahi|nahin|na|mat|rehne do|stay|stay here|not now|abhi nahi|don't open|do not open|mat kholo)$", RegexOption.IGNORE_CASE)
+        val noBoundary = Regex("\\b(no|nahi|nahin|abhi nahi|mat kholo|stay here|don't open|do not open|rehne do)\\b", RegexOption.IGNORE_CASE)
+        if (noExact.matches(norm) || noBoundary.containsMatchIn(norm)) {
+            return DashboardReplyDecision.NO
+        }
+
+        val yesExact = Regex("^(yes|yeah|yep|yup|haan|haanji|han|hanji|ok|okay|sure|chalo|kholo|open|open it|open dashboard|open my dashboard|dashboard kholo|yes open dashboard|open am ai dashboard)$", RegexOption.IGNORE_CASE)
+        val yesBoundary = Regex("\\b(yes|haan|haanji|hanji|dashboard kholo|open.*dashboard|open it|khol do)\\b", RegexOption.IGNORE_CASE)
+        if (yesExact.matches(norm) || yesBoundary.containsMatchIn(norm)) {
+            return DashboardReplyDecision.YES
+        }
+
+        return null
+    }
+
+    fun resolveAppEntity(rawTarget: String): AppLaunchEntity? {
+        val clean = normalizeHinglishCommand(rawTarget)
+            .replace(Regex("\\b(on my phone|on phone|in my phone|phone pe|phone par|mobile pe|app|application|the|my|please)\\b", RegexOption.IGNORE_CASE), " ")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+        if (clean.isBlank()) return null
+
+        for (entry in APP_CATALOG) {
+            if (entry.aliases.any { clean == it || clean.contains(it) }) {
+                return entry.entity
+            }
+        }
+
+        val titleCased = clean.split(" ")
+            .filter { it.isNotBlank() }
+            .joinToString(" ") { w -> w.replaceFirstChar { it.uppercase() } }
+        if (titleCased.length >= 2) {
+            return AppLaunchEntity(
+                appKey = clean.replace(" ", "_"),
+                displayName = titleCased
+            )
+        }
+        return null
+    }
+
+    private fun bilingualConfirmation(
+        rawText: String,
+        english: String,
+        hindi: String,
+        uiLanguage: JarvisLanguage
+    ): String {
+        val isHindi = DEVANAGARI_REGEX.containsMatchIn(rawText) || uiLanguage == JarvisLanguage.HINDI
+        return if (isHindi) hindi else english
+    }
+
+    fun parseJarvisDeviceCommand(
+        rawText: String,
+        uiLanguage: JarvisLanguage = JarvisLanguage.ENGLISH
+    ): JarvisDeviceCommand? {
+        val raw = rawText.trim()
+        if (raw.isBlank()) return null
+
+        val wake = detectWakeWord(raw)
+        val norm = wake.strippedCommand.ifBlank { normalizeHinglishCommand(raw) }
+        if (norm.isBlank()) {
+            return if (wake.detected) {
+                JarvisDeviceCommand(
+                    intent = JarvisDeviceIntent.WAKE_ACTIVATED,
+                    rawText = raw,
+                    normalizedText = norm,
+                    displayName = "AM AI",
+                    spokenReply = bilingualConfirmation(raw, "Yes Sir, I am listening.", "जी सर, मैं सुन रही हूँ।", uiLanguage)
+                )
+            } else {
+                null
+            }
+        }
+
+        val explicitPhone = Regex("\\b(on my phone|on phone|in my phone|my phone|phone pe|phone par|mobile|android)\\b", RegexOption.IGNORE_CASE)
+            .containsMatchIn(raw) || norm.contains("phone pe") || norm.contains("on my phone")
+
+        // 1. Stop listening
+        if (Regex("^(stop listening|stop voice|band karo|sunna band karo|chup|cancel listening|exit listening)$", RegexOption.IGNORE_CASE).matches(norm) ||
+            Regex("\\b(stop listening|sunna band karo|listening band karo)\\b", RegexOption.IGNORE_CASE).containsMatchIn(norm)
+        ) {
+            return JarvisDeviceCommand(
+                intent = JarvisDeviceIntent.STOP_LISTENING,
+                rawText = raw,
+                normalizedText = norm,
+                displayName = "Voice Matrix",
+                spokenReply = bilingualConfirmation(raw, "Standing by on calm mode, Sir.", "जी सर, मैं शांत मोड पर हूँ।", uiLanguage)
+            )
+        }
+
+        // 2. Open AM AI Dashboard
+        if (Regex("\\b(open|show|launch|go to)\\s+(?:my\\s+)?(?:am\\s*ai\\s+)?dashboard\\b", RegexOption.IGNORE_CASE).containsMatchIn(norm) ||
+            Regex("\\bdashboard\\s+(?:open|kholo|chalao|dikhao)\\b", RegexOption.IGNORE_CASE).containsMatchIn(norm) ||
+            norm == "dashboard"
+        ) {
+            return JarvisDeviceCommand(
+                intent = JarvisDeviceIntent.OPEN_DASHBOARD,
+                rawText = raw,
+                normalizedText = norm,
+                displayName = "AM AI Dashboard",
+                spokenReply = bilingualConfirmation(raw, "Opening your AM AI Dashboard, Sir.", "आपका एएम एआई डैशबोर्ड खोल रही हूँ, सर।", uiLanguage)
+            )
+        }
+
+        // 3. Connect / Disconnect Phone
+        if (Regex("\\b(connect|pair|link)\\s+(?:my\\s+)?(?:android\\s+)?phone\\b", RegexOption.IGNORE_CASE).containsMatchIn(norm) ||
+            Regex("\\bphone\\s+(?:connect|pair|link)\\b", RegexOption.IGNORE_CASE).containsMatchIn(norm)
+        ) {
+            return JarvisDeviceCommand(
+                intent = JarvisDeviceIntent.CONNECT_PHONE,
+                rawText = raw,
+                normalizedText = norm,
+                displayName = "Phone Pairing",
+                spokenReply = bilingualConfirmation(raw, "Opening phone pairing settings, Sir.", "फोन पेयरिंग पैनल खोल रही हूँ, सर।", uiLanguage)
+            )
+        }
+
+        if (Regex("\\b(disconnect|unpair|unlink)\\s+(?:my\\s+)?(?:android\\s+)?phone\\b", RegexOption.IGNORE_CASE).containsMatchIn(norm)) {
+            return JarvisDeviceCommand(
+                intent = JarvisDeviceIntent.DISCONNECT_PHONE,
+                rawText = raw,
+                normalizedText = norm,
+                displayName = "Phone Pairing",
+                spokenReply = bilingualConfirmation(raw, "Disconnecting desktop phone bridge, Sir.", "डेस्कटॉप फोन ब्रिज डिस्कनेक्ट कर रही हूँ, सर।", uiLanguage)
+            )
+        }
+
+        // 4. Phone Screen Mirroring
+        if (Regex("\\b(show|mirror|share|cast|display|open|start)\\s+(?:my\\s+)?(?:android\\s+)?(?:phone\\s+screen|mobile\\s+screen|screen\\s+mirror(?:ing)?|screen\\s+share)\\b", RegexOption.IGNORE_CASE)
+                .containsMatchIn(norm) ||
+            Regex("\\b(?:mera\\s+)?phone\\s+screen\\s+(?:dikhao|share|mirror|chalao|show)\\b", RegexOption.IGNORE_CASE).containsMatchIn(norm)
+        ) {
+            return JarvisDeviceCommand(
+                intent = JarvisDeviceIntent.SHOW_PHONE_SCREEN,
+                rawText = raw,
+                normalizedText = norm,
+                displayName = "Phone Screen Mirror",
+                requiresMediaProjection = true,
+                spokenReply = bilingualConfirmation(raw, "Preparing screen mirroring permission, Sir.", "स्क्रीन मिररिंग की अनुमति ले रही हूँ, सर।", uiLanguage)
+            )
+        }
+
+        if (Regex("\\b(hide|stop|close|end)\\s+(?:my\\s+)?(?:phone\\s+screen|screen\\s+mirror(?:ing)?|screen\\s+share)\\b", RegexOption.IGNORE_CASE)
+                .containsMatchIn(norm)
+        ) {
+            return JarvisDeviceCommand(
+                intent = JarvisDeviceIntent.STOP_PHONE_SCREEN,
+                rawText = raw,
+                normalizedText = norm,
+                displayName = "Phone Screen Mirror",
+                spokenReply = bilingualConfirmation(raw, "Stopping screen mirroring, Sir.", "स्क्रीन मिररिंग बंद कर रही हूँ, सर।", uiLanguage)
+            )
+        }
+
+        // 5. System Back / Home / Recents
+        if (Regex("^(go back|back|press back|navigate back|peeche jao|piche jao|wapas jao|back karo)$", RegexOption.IGNORE_CASE).matches(norm) ||
+            Regex("\\b(go back|peeche jao|wapas jao|back on my phone|back karo)\\b", RegexOption.IGNORE_CASE).containsMatchIn(norm)
+        ) {
+            return JarvisDeviceCommand(
+                intent = JarvisDeviceIntent.GO_BACK,
+                rawText = raw,
+                normalizedText = norm,
+                displayName = "Back",
+                requiresAccessibility = true,
+                spokenReply = bilingualConfirmation(raw, "Going back, Sir.", "पीछे जा रही हूँ, सर।", uiLanguage)
+            )
+        }
+
+        if (Regex("^(go home|go to home screen|home screen|open home screen|home pe jao|home screen pe jao)$", RegexOption.IGNORE_CASE).matches(norm) ||
+            Regex("\\b(go to home screen|home screen pe jao|go home on phone)\\b", RegexOption.IGNORE_CASE).containsMatchIn(norm)
+        ) {
+            return JarvisDeviceCommand(
+                intent = JarvisDeviceIntent.GO_HOME,
+                rawText = raw,
+                normalizedText = norm,
+                displayName = "Home Screen",
+                spokenReply = bilingualConfirmation(raw, "Returning to the home screen, Sir.", "होम स्क्रीन पर जा रही हूँ, सर।", uiLanguage)
+            )
+        }
+
+        if (Regex("\\b(recent apps|show recents|open recents|app switcher)\\b", RegexOption.IGNORE_CASE).containsMatchIn(norm)) {
+            return JarvisDeviceCommand(
+                intent = JarvisDeviceIntent.OPEN_RECENTS,
+                rawText = raw,
+                normalizedText = norm,
+                displayName = "Recent Apps",
+                requiresAccessibility = true,
+                spokenReply = bilingualConfirmation(raw, "Opening recent apps, Sir.", "रीसेंट ऐप्स खोल रही हूँ, सर।", uiLanguage)
+            )
+        }
+
+        // 6. Camera
+        if (Regex("\\b(open|launch|start)\\s+(?:the\\s+|my\\s+)?camera\\b", RegexOption.IGNORE_CASE).containsMatchIn(norm) ||
+            Regex("\\bcamera\\s+(?:open|kholo|chalao)\\b", RegexOption.IGNORE_CASE).containsMatchIn(norm)
+        ) {
+            return JarvisDeviceCommand(
+                intent = JarvisDeviceIntent.OPEN_CAMERA,
+                rawText = raw,
+                normalizedText = norm,
+                entity = resolveAppEntity("camera"),
+                displayName = "Camera",
+                explicitPhoneTarget = explicitPhone,
+                spokenReply = bilingualConfirmation(raw, "Opening the camera, Sir.", "कैमरा खोल रही हूँ, सर।", uiLanguage)
+            )
+        }
+
+        // 7. System media playback control
+        if (Regex("\\b(pause music|pause media|pause playback|gaana roko)\\b", RegexOption.IGNORE_CASE).containsMatchIn(norm)) {
+            return JarvisDeviceCommand(
+                intent = JarvisDeviceIntent.CONTROL_MEDIA,
+                rawText = raw,
+                normalizedText = norm,
+                mediaAction = "pause",
+                displayName = "Media Playback",
+                spokenReply = bilingualConfirmation(raw, "Pausing media playback, Sir.", "मीडिया रोक रही हूँ, सर।", uiLanguage)
+            )
+        }
+        if (Regex("\\b(resume music|resume media|play music|gaana chalao)\\b", RegexOption.IGNORE_CASE).containsMatchIn(norm)) {
+            return JarvisDeviceCommand(
+                intent = JarvisDeviceIntent.CONTROL_MEDIA,
+                rawText = raw,
+                normalizedText = norm,
+                mediaAction = "play",
+                displayName = "Media Playback",
+                spokenReply = bilingualConfirmation(raw, "Resuming media playback, Sir.", "मीडिया चला रही हूँ, सर।", uiLanguage)
+            )
+        }
+        if (Regex("\\b(next song|next track|skip track|agla gaana)\\b", RegexOption.IGNORE_CASE).containsMatchIn(norm)) {
+            return JarvisDeviceCommand(
+                intent = JarvisDeviceIntent.CONTROL_MEDIA,
+                rawText = raw,
+                normalizedText = norm,
+                mediaAction = "next",
+                displayName = "Next Track",
+                spokenReply = bilingualConfirmation(raw, "Skipping to the next track, Sir.", "अगला गाना चला रही हूँ, सर।", uiLanguage)
+            )
+        }
+
+        // 8. Generic app launcher (English, Hindi, Hinglish)
+        val openLeading = Regex("^(?:please\\s+)?(?:open|launch|start|run)\\s+(.+)$", RegexOption.IGNORE_CASE).find(norm)
+        val openTrailing = Regex("^(.+?)\\s+(?:open|kholo|chalao)$", RegexOption.IGNORE_CASE).find(norm)
+        val candidateApp = (openLeading?.groupValues?.getOrNull(1) ?: openTrailing?.groupValues?.getOrNull(1))?.trim()
+
+        if (!candidateApp.isNullOrBlank()) {
+            val internalGuard = Regex("^(?:security|brain center|multi ai|control center|media control|media player|media hud|openjarvis|open jarvis|new chat|memory vault|tasks|notes|planner|insights|research|telemetry|plugins|ultron)$", RegexOption.IGNORE_CASE)
+            if (!explicitPhone && internalGuard.matches(candidateApp)) {
+                return null
+            }
+            if (Regex("\\b(?:and\\s+play|play|search|for)\\b", RegexOption.IGNORE_CASE).containsMatchIn(candidateApp)) {
+                return null
+            }
+            val entity = resolveAppEntity(candidateApp)
+            if (entity != null) {
+                return JarvisDeviceCommand(
+                    intent = JarvisDeviceIntent.OPEN_PHONE_APP,
+                    rawText = raw,
+                    normalizedText = norm,
+                    entity = entity,
+                    displayName = entity.displayName,
+                    explicitPhoneTarget = explicitPhone,
+                    spokenReply = bilingualConfirmation(raw, "Opening ${entity.displayName}, Sir.", "${entity.displayName} खोल रही हूँ, सर।", uiLanguage)
+                )
+            }
+        }
+
+        return null
+    }
+}

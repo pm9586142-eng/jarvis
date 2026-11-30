@@ -87,4 +87,9 @@
     <string name="cloud_live_error_body">Unable to reach your AI Studio or Web deployment right now. Retry when online or continue in the built-in native Android workspace.</string>
     <string name="cloud_live_retry">RETRY LIVE SYNC</string>
     <string name="cloud_live_open_native">OPEN NATIVE WORKSPACE</string>
+    <string name="am_accessibility_service_description">Optional AM AI companion control allowing voice commands such as Go Back and Recent Apps after explicit user activation.</string>
+    <string name="phone_mirror_notif_channel">AM AI Screen Mirroring</string>
+    <string name="phone_mirror_notif_title">AM AI Live Screen Mirror Active</string>
+    <string name="phone_mirror_notif_body">Sharing your screen securely with your paired AM AI desktop session.</string>
+    <string name="phone_mirror_stop_action">Stop Sharing</string>
 </resources>

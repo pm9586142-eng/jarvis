@@ -22,6 +22,7 @@ import {
   Send,
   Settings,
   Shield,
+  Smartphone,
   Sparkles,
   Square,
   User,
@@ -124,6 +125,8 @@ interface DashboardViewProps {
   isMediaPlaying?: boolean;
   weatherCity?: string;
   language?: string;
+  phoneConnected?: boolean;
+  onOpenPhonePanel?: () => void;
   onOpenMobileMenu?: () => void;
   onUpdateWeatherCity?: (city: string) => void;
   onTogglePowerSaving: () => void;
@@ -194,8 +197,11 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   mediaPlayingTitle = null,
   isMediaPlaying = false,
   language = 'EN',
+  phoneConnected = false,
+  onOpenPhonePanel,
   onOpenMobileMenu,
   onToggleClassicMode,
+  onRunProtocol,
   onSubmitCommand,
   onMediaPlayPause,
   onMediaNext,
@@ -577,6 +583,23 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           </div>
 
           <div className="flex items-center gap-2">
+            {onOpenPhonePanel && (
+              <button
+                type="button"
+                data-testid="home-phone-bridge-btn"
+                onClick={onOpenPhonePanel}
+                aria-label={phoneConnected ? 'Phone Connected — Open Screen Mirror' : 'Connect Android Phone'}
+                title={phoneConnected ? 'Phone Connected' : 'Connect Phone'}
+                className={`min-h-[44px] px-3 rounded-full border flex items-center gap-1.5 text-xs font-medium transition-colors cursor-pointer ${
+                  phoneConnected
+                    ? 'bg-emerald-500/15 border-emerald-400/60 text-emerald-200 hover:bg-emerald-500/25'
+                    : 'bg-[#071326]/85 border-amber-400/40 hover:border-amber-300 text-amber-200'
+                }`}
+              >
+                <Smartphone className="w-4 h-4" />
+                <span className="hidden sm:inline">{phoneConnected ? 'Phone Live' : 'Phone'}</span>
+              </button>
+            )}
             <button
               type="button"
               data-testid="home-settings-shortcut"
@@ -1016,6 +1039,55 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             </div>
           </div>
         )}
+        {/* Floating Action Toast Notification */}
+        {actionToast && (
+          <div
+            role="status"
+            aria-live="polite"
+            className="fixed top-20 left-1/2 -translate-x-1/2 z-50 bg-[#081329]/95 border border-cyan-400/60 shadow-[0_0_25px_rgba(6,182,212,0.4)] text-cyan-200 px-4 py-2.5 rounded-xl font-mono-hud text-xs flex items-center gap-2 backdrop-blur-md transition-all duration-300"
+          >
+            <Sparkles className="w-4 h-4 text-cyan-300 animate-spin" />
+            <span>{actionToast}</span>
+          </div>
+        )}
+
+        {/* Floating Quick-Action Buttons */}
+        <aside
+          aria-label="Quick Actions"
+          className="fixed bottom-20 lg:bottom-6 right-4 sm:right-6 z-40 flex flex-col gap-2.5 items-end pointer-events-auto"
+        >
+          <button
+            type="button"
+            id="float-focus-timer-btn"
+            data-testid="float-focus-timer-btn"
+            aria-label="10-Minute Focus Mode Timer"
+            onClick={triggerFocusTimer}
+            className={`flex items-center gap-2 px-3.5 py-2 rounded-xl backdrop-blur-md shadow-lg border transition-all duration-300 cursor-pointer font-mono-hud text-xs ${
+              focusActive
+                ? 'bg-amber-500/20 border-amber-400 text-amber-200 shadow-[0_0_20px_rgba(245,158,11,0.4)] animate-pulse'
+                : 'bg-[#081329]/90 border-cyan-500/40 text-cyan-300 hover:bg-cyan-500/20 hover:border-cyan-400 shadow-[0_0_15px_rgba(6,182,212,0.25)]'
+            }`}
+          >
+            <Clock className={`w-4 h-4 ${focusActive ? 'text-amber-300' : 'text-cyan-400'}`} />
+            <span>
+              {focusActive
+                ? `FOCUS: ${Math.floor(focusSecondsLeft / 60)}:${(focusSecondsLeft % 60).toString().padStart(2, '0')}`
+                : '10m Focus'}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            id="float-save-idea-btn"
+            data-testid="float-save-idea-btn"
+            aria-label="Save Current Idea"
+            onClick={triggerSaveIdea}
+            className="flex items-center gap-2 px-3.5 py-2 rounded-xl bg-[#081329]/90 border border-violet-500/40 text-violet-300 hover:bg-violet-500/20 hover:border-violet-400 backdrop-blur-md shadow-[0_0_15px_rgba(168,85,247,0.25)] transition-all duration-300 cursor-pointer font-mono-hud text-xs"
+          >
+            <Sparkles className="w-4 h-4 text-violet-400" />
+            <span>Save Idea</span>
+          </button>
+        </aside>
       </div>
     );
   }

@@ -28,16 +28,11 @@ class CommandCenterDashboardTest {
     val composeTestRule = createComposeRule()
 
     @Test
-    fun `viewModel launches into Cloud Live Workspace when online and switches cleanly to Center Dashboard`() {
+    fun `viewModel launches into Opening Holographic Reactor and switches cleanly to Center Dashboard`() {
         val app = ApplicationProvider.getApplicationContext<Application>()
         val vm = JarvisViewModel(app)
-        val expectedInitial = if (vm.isNetworkOnline.value) {
-            ScreenDestination.CLOUD_LIVE
-        } else {
-            ScreenDestination.DASHBOARD
-        }
-        assertEquals(expectedInitial, vm.currentScreen.value)
-        vm.switchToNativeWorkspace()
+        assertEquals(ScreenDestination.OPENING, vm.currentScreen.value)
+        vm.openDashboardFromStartup()
         assertEquals(ScreenDestination.DASHBOARD, vm.currentScreen.value)
         assertTrue(vm.cpuCoreCount >= 1)
     }

@@ -1,15 +1,6 @@
 package com.example.ui.components
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -25,433 +16,368 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Fingerprint
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.Mic
-import androidx.compose.material.icons.filled.Security
-import androidx.compose.material.icons.filled.SkipNext
+import androidx.compose.material.icons.filled.MicOff
+import androidx.compose.material.icons.filled.Smartphone
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.system.SystemTelemetry
-import com.example.ui.theme.IceBlue
-import com.example.ui.theme.IceBlueBright
-import com.example.ui.theme.IceBlueGlow
-import com.example.ui.theme.MetallicSilver
-import com.example.ui.theme.MetallicSilverLight
-import com.example.ui.theme.MetallicSilverMuted
-import com.example.ui.theme.ObsidianBlack
-import com.example.ui.theme.ObsidianGlass
-import com.example.ui.theme.ObsidianGlassBorder
-import com.example.ui.theme.SentinelEmerald
+import com.example.phone.PhoneBridgeConnectionStatus
+import com.example.phone.PhoneBridgeUiState
 import kotlinx.coroutines.delay
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
-import kotlin.math.sin
-import kotlin.random.Random
+
+const val STARTUP_DASHBOARD_GREETING =
+    "Hello Sir, welcome back. Shall I open your AM AI Dashboard?"
+
+private enum class StartupPhase {
+    BOOT,
+    SPEAKING_GREETING,
+    AWAITING_SINGLE_REPLY,
+    IDLE
+}
+
+private val EmberGold = Color(0xFFFFB020)
+private val EmeraldOk = Color(0xFF34D399)
 
 @Composable
 fun CinematicOpeningScreen(
-    telemetry: SystemTelemetry?,
+    isListening: Boolean,
+    isSpeaking: Boolean,
+    isThinking: Boolean,
+    audioLevel: Float,
+    transcript: String?,
+    lastCommandFeedback: String?,
+    bridgeState: PhoneBridgeUiState,
+    onSpeakStartupGreeting: (text: String, onDone: () -> Unit) -> Unit,
+    onStartSingleReplyListen: (onSilenceTimeout: () -> Unit) -> Unit,
+    onActivateVoiceCommand: () -> Unit,
+    onStopVoiceCommand: () -> Unit,
+    onOpenPhoneBridgeDialog: () -> Unit,
     onInitializeJarvis: () -> Unit,
-    onEnterVoiceMode: () -> Unit
+    onStayIdle: () -> Unit
 ) {
-    val currentFormattedDate = remember {
-        val sdf = SimpleDateFormat("EEE, MMM d, yyyy • HH:mm", Locale.getDefault())
-        sdf.format(Date())
-    }
+    var phase by remember { mutableStateOf(StartupPhase.BOOT) }
+    var showPromptCard by remember { mutableStateOf(true) }
+    var hasRunStartup by remember { mutableStateOf(false) }
 
-    val stars = remember {
-        val rng = Random(42)
-        List(80) {
-            Triple(rng.nextFloat(), rng.nextFloat(), 0.8f + rng.nextFloat() * 1.6f)
+    // Speak greeting ONCE on boot, then listen for a single YES/NO reply; on silence remain calmly on reactor
+    LaunchedEffect(Unit) {
+        if (hasRunStartup) return@LaunchedEffect
+        hasRunStartup = true
+        delay(650L)
+        phase = StartupPhase.SPEAKING_GREETING
+        onSpeakStartupGreeting(STARTUP_DASHBOARD_GREETING) {
+            phase = StartupPhase.AWAITING_SINGLE_REPLY
+            onStartSingleReplyListen {
+                // Silence / timeout: DO NOT open dashboard, DO NOT repeat, remain in calm idle
+                phase = StartupPhase.IDLE
+                onStayIdle()
+            }
         }
     }
 
-    val infiniteTransition = rememberInfiniteTransition(label = "hud_scan")
-    val scanProgress by infiniteTransition.animateFloat(
-        initialValue = -0.2f,
-        targetValue = 1.2f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(3500, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "scan_laser"
-    )
+    val reactorState = when {
+        phase == StartupPhase.BOOT -> OrangeReactorState.BOOT
+        isSpeaking -> OrangeReactorState.SPEAKING
+        isListening -> OrangeReactorState.LISTENING
+        isThinking -> OrangeReactorState.THINKING
+        else -> OrangeReactorState.IDLE
+    }
+
+    val statusLabel = when {
+        phase == StartupPhase.BOOT -> "IGNITING AM AI CORE"
+        isSpeaking -> "AM AI SPEAKING"
+        isListening && phase == StartupPhase.AWAITING_SINGLE_REPLY -> "LISTENING FOR YES / NO"
+        isListening -> "LISTENING — SPEAK COMMAND"
+        isThinking -> "PROCESSING COMMAND"
+        else -> "CALM IDLE • READY"
+    }
 
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(ObsidianBlack)
+            .background(Color.Black)
+            .testTag("jarvis_startup_screen")
     ) {
-        // Holographic HUD Coordinate Canvas & Background Nebula
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            val w = size.width
-            val h = size.height
-
-            // Cosmic ambient glow
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(
-                        IceBlueGlow.copy(alpha = 0.22f),
-                        Color.Transparent
-                    ),
-                    center = Offset(w * 0.5f, h * 0.35f),
-                    radius = w * 0.65f
-                ),
-                center = Offset(w * 0.5f, h * 0.35f),
-                radius = w * 0.65f
-            )
-
-            // Fine holographic grid lines
-            val step = 64f
-            var x = 0f
-            while (x < w) {
-                drawLine(
-                    color = IceBlue.copy(alpha = 0.05f),
-                    start = Offset(x, 0f),
-                    end = Offset(x, h),
-                    strokeWidth = 1f
-                )
-                x += step
-            }
-
-            var y = 0f
-            while (y < h) {
-                drawLine(
-                    color = IceBlue.copy(alpha = 0.05f),
-                    start = Offset(0f, y),
-                    end = Offset(w, y),
-                    strokeWidth = 1f
-                )
-                y += step
-            }
-
-            // Distant starlight points
-            for ((idx, s) in stars.withIndex()) {
-                val alpha = (0.25f + 0.4f * sin(scanProgress * 6f + idx)).coerceIn(0.15f, 0.85f)
-                drawCircle(
-                    color = IceBlueBright.copy(alpha = alpha),
-                    radius = s.third,
-                    center = Offset(s.first * w, s.second * h)
-                )
-            }
-
-            // High-tech laser sweep line
-            val sweepY = h * scanProgress
-            drawLine(
-                brush = Brush.horizontalGradient(
-                    colors = listOf(
-                        Color.Transparent,
-                        IceBlue.copy(alpha = 0.4f),
-                        IceBlueBright.copy(alpha = 0.8f),
-                        IceBlue.copy(alpha = 0.4f),
-                        Color.Transparent
-                    )
-                ),
-                start = Offset(0f, sweepY),
-                end = Offset(w, sweepY),
-                strokeWidth = 1.8f
-            )
-        }
-
-        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-            val isWide = maxWidth > 650.dp
-
-            if (isWide) {
-                // Landscape / Tablet layout: Quantum Core Left, Biometric Scanner Right
-                Row(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(horizontal = 40.dp, vertical = 24.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    // Left Column: Quantum Core
-                    Box(
-                        modifier = Modifier
-                            .weight(1.2f)
-                            .fillMaxSize(),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        NeuralIntelligenceCanvas(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .padding(16.dp),
-                            nodeCount = 56,
-                            isInteractive = true
-                        )
-                    }
-
-                    // Right Column: Telemetry & Biometric Fingerprint Pad
-                    Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .padding(start = 24.dp),
-                        verticalArrangement = Arrangement.Center,
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        RealisticHeaderContent()
-
-                        Spacer(modifier = Modifier.height(28.dp))
-
-                        // Biometric Scanner Pad
-                        BiometricFingerprintPad(
-                            modifier = Modifier.fillMaxWidth(),
-                            onVerified = onInitializeJarvis
-                        )
-
-                        Spacer(modifier = Modifier.height(24.dp))
-
-                        RealisticActionButtons(
-                            onBypass = onInitializeJarvis,
-                            onVoiceMode = onEnterVoiceMode
-                        )
-                    }
-                }
-            } else {
-                // Portrait Compact layout: Upper Quantum Core, Lower Biometric Scanner
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .verticalScroll(rememberScrollState())
-                        .padding(horizontal = 24.dp, vertical = 16.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.SpaceBetween
-                ) {
-                    // Quantum Core Display
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(270.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        NeuralIntelligenceCanvas(
-                            modifier = Modifier.fillMaxSize(),
-                            nodeCount = 44,
-                            isInteractive = true
-                        )
-                    }
-
-                    RealisticHeaderContent()
-
-                    Spacer(modifier = Modifier.height(20.dp))
-
-                    // Biometric Touch Scanner
-                    BiometricFingerprintPad(
-                        modifier = Modifier.fillMaxWidth(),
-                        onVerified = onInitializeJarvis
-                    )
-
-                    Spacer(modifier = Modifier.height(20.dp))
-
-                    RealisticActionButtons(
-                        onBypass = onInitializeJarvis,
-                        onVoiceMode = onEnterVoiceMode
-                    )
-
-                    Spacer(modifier = Modifier.height(30.dp))
-                }
-            }
-        }
-
-        // Bottom Telemetry Bar
-        Box(
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .fillMaxWidth()
-                .background(ObsidianBlack.copy(alpha = 0.92f))
-                .border(1.dp, ObsidianGlassBorder.copy(alpha = 0.4f))
-                .padding(horizontal = 18.dp, vertical = 8.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(14.dp)
-                ) {
-                    StarkPill("QUANTUM CORE", "ONLINE", SentinelEmerald)
-                    StarkPill("SECURITY", "LEVEL 5", IceBlue)
-                    StarkPill("TELEMETRY", "${telemetry?.batteryLevel ?: 88}%", SentinelEmerald)
-                }
-
-                Text(
-                    text = currentFormattedDate,
-                    color = MetallicSilverMuted,
-                    fontSize = 11.sp,
-                    fontFamily = FontFamily.Monospace
-                )
-            }
-        }
-
-        // Quick Bypass Scan Affordance (Top Right)
+        // Minimal Top Bar — Zero Clutter
         Row(
             modifier = Modifier
-                .align(Alignment.TopEnd)
-                .padding(18.dp)
-                .clickable(onClick = onInitializeJarvis)
-                .testTag("bypass_scan_button"),
+                .align(Alignment.TopCenter)
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(
-                text = "BYPASS SCAN",
-                color = IceBlueBright,
-                fontSize = 11.sp,
-                fontFamily = FontFamily.Monospace,
-                fontWeight = FontWeight.Bold
-            )
-            Spacer(modifier = Modifier.width(4.dp))
-            Icon(
-                imageVector = Icons.Default.SkipNext,
-                contentDescription = "Bypass Scan",
-                tint = IceBlueBright,
-                modifier = Modifier.size(16.dp)
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(8.dp)
+                        .background(
+                            if (bridgeState.status == PhoneBridgeConnectionStatus.CONNECTED) EmeraldOk else EmberGold,
+                            CircleShape
+                        )
+                )
+                Text(
+                    text = "AM AI • JARVIS",
+                    color = EmberGold.copy(alpha = 0.85f),
+                    fontSize = 11.sp,
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 2.sp
+                )
+            }
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .background(
+                            if (bridgeState.status == PhoneBridgeConnectionStatus.CONNECTED) {
+                                EmeraldOk.copy(alpha = 0.14f)
+                            } else {
+                                EmberGold.copy(alpha = 0.10f)
+                            },
+                            RoundedCornerShape(50)
+                        )
+                        .border(
+                            1.dp,
+                            if (bridgeState.status == PhoneBridgeConnectionStatus.CONNECTED) {
+                                EmeraldOk.copy(alpha = 0.55f)
+                            } else {
+                                EmberGold.copy(alpha = 0.40f)
+                            },
+                            RoundedCornerShape(50)
+                        )
+                        .clickable(onClick = onOpenPhoneBridgeDialog)
+                        .padding(horizontal = 12.dp, vertical = 8.dp)
+                        .testTag("startup_connect_phone_btn"),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Smartphone,
+                        contentDescription = "Phone Pairing & Mirror",
+                        tint = if (bridgeState.status == PhoneBridgeConnectionStatus.CONNECTED) EmeraldOk else EmberGold,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Text(
+                        text = when {
+                            bridgeState.mirroringActive -> "Mirror Live"
+                            bridgeState.status == PhoneBridgeConnectionStatus.CONNECTED -> "Phone Linked"
+                            else -> "Connect Phone"
+                        },
+                        color = if (bridgeState.status == PhoneBridgeConnectionStatus.CONNECTED) EmeraldOk else EmberGold,
+                        fontSize = 11.sp,
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+
+                IconButton(
+                    onClick = onInitializeJarvis,
+                    modifier = Modifier
+                        .size(40.dp)
+                        .border(1.dp, EmberGold.copy(alpha = 0.35f), CircleShape)
+                        .testTag("bypass_scan_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Dashboard,
+                        contentDescription = "Open Dashboard",
+                        tint = EmberGold,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
         }
-    }
-}
 
-@Composable
-private fun RealisticHeaderContent() {
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(
-            text = "STARK INDUSTRIES OS 2050",
-            color = IceBlueBright,
-            fontSize = 11.sp,
-            fontWeight = FontWeight.Bold,
-            fontFamily = FontFamily.Monospace,
-            letterSpacing = 2.sp
-        )
-        Text(
-            text = "J · A · R · V · I · S",
-            color = MetallicSilverLight,
-            fontSize = 34.sp,
-            fontWeight = FontWeight.Light,
-            letterSpacing = 6.sp,
-            fontFamily = FontFamily.SansSerif,
-            modifier = Modifier.padding(vertical = 4.dp)
-        )
-        Text(
-            text = "JUST A RATHER VERY INTELLIGENT SYSTEM",
-            color = IceBlue,
-            fontSize = 11.sp,
-            fontFamily = FontFamily.Monospace,
-            letterSpacing = 1.sp
-        )
-        Text(
-            text = "Quantum Neural Bus • Mark 85 Protocol",
-            color = MetallicSilverMuted,
-            fontSize = 12.sp,
-            modifier = Modifier.padding(top = 4.dp)
-        )
-    }
-}
-
-@Composable
-private fun RealisticActionButtons(
-    onBypass: () -> Unit,
-    onVoiceMode: () -> Unit
-) {
-    Column(
-        modifier = Modifier.widthIn(max = 420.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-        // Fast Initializer Button
-        Button(
-            onClick = onBypass,
+        // Center Orange-Golden Holographic Reactor + Spoken Permission Buttons + Voice Trigger
+        BoxWithConstraints(
             modifier = Modifier
-                .fillMaxWidth()
-                .height(48.dp)
-                .testTag("authenticate_system_btn"),
-            colors = ButtonDefaults.buttonColors(
-                containerColor = IceBlue,
-                contentColor = ObsidianBlack
-            ),
-            shape = RoundedCornerShape(12.dp)
+                .fillMaxSize()
+                .padding(horizontal = 20.dp, vertical = 68.dp),
+            contentAlignment = Alignment.Center
         ) {
-            Icon(
-                imageVector = Icons.Default.Fingerprint,
-                contentDescription = "Verify",
-                modifier = Modifier.size(18.dp)
-            )
-            Spacer(modifier = Modifier.width(8.dp))
-            Text(
-                text = "AUTHENTICATE SYSTEM ACCESS",
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Bold,
-                letterSpacing = 1.sp
-            )
+            val reactorDp = if (maxWidth > 600.dp) 340.dp else 270.dp
+
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(18.dp)
+            ) {
+                OrangeGoldenReactorCanvas(
+                    state = reactorState,
+                    audioLevel = audioLevel,
+                    statusLabel = statusLabel,
+                    reactorSize = reactorDp,
+                    onClick = {
+                        if (isListening || isSpeaking) onStopVoiceCommand() else onActivateVoiceCommand()
+                    }
+                )
+
+                if (showPromptCard) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("dashboard_permission_prompt")
+                    ) {
+                        Text(
+                            text = "\"$STARTUP_DASHBOARD_GREETING\"",
+                            color = Color(0xFFFEF3C7),
+                            fontSize = 14.sp,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.padding(horizontal = 12.dp)
+                        )
+
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Button(
+                                onClick = {
+                                    phase = StartupPhase.IDLE
+                                    onInitializeJarvis()
+                                },
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = EmberGold,
+                                    contentColor = Color.Black
+                                ),
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier
+                                    .height(48.dp)
+                                    .testTag("authenticate_system_btn")
+                            ) {
+                                Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = "YES — OPEN",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Black,
+                                    letterSpacing = 0.8.sp
+                                )
+                            }
+
+                            OutlinedButton(
+                                onClick = {
+                                    showPromptCard = false
+                                    phase = StartupPhase.IDLE
+                                    onStayIdle()
+                                },
+                                border = BorderStroke(1.dp, EmberGold.copy(alpha = 0.45f)),
+                                colors = ButtonDefaults.outlinedButtonColors(contentColor = EmberGold),
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier
+                                    .height(48.dp)
+                                    .testTag("stay_here_btn")
+                            ) {
+                                Icon(Icons.Default.Close, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = "NO — STAY",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    letterSpacing = 0.8.sp
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Persistent Voice Activation Control
+                OutlinedButton(
+                    onClick = {
+                        if (isListening || isSpeaking) onStopVoiceCommand() else onActivateVoiceCommand()
+                    },
+                    border = BorderStroke(
+                        1.dp,
+                        if (isListening) Color(0xFFFDE68A) else EmberGold.copy(alpha = 0.5f)
+                    ),
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        containerColor = if (isListening) EmberGold.copy(alpha = 0.16f) else Color.Black,
+                        contentColor = Color(0xFFFEF3C7)
+                    ),
+                    shape = RoundedCornerShape(50),
+                    modifier = Modifier
+                        .height(50.dp)
+                        .testTag("enter_voice_mode_btn")
+                ) {
+                    Icon(
+                        imageVector = if (isListening) Icons.Default.MicOff else Icons.Default.Mic,
+                        contentDescription = if (isListening) "Stop listening" else "Speak or say Hey AM AI",
+                        tint = EmberGold,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = if (isListening) "LISTENING — TAP TO STOP" else "SPEAK OR SAY \"HEY AM AI\"",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = FontFamily.Monospace,
+                        letterSpacing = 1.sp
+                    )
+                }
+
+                val bannerText = transcript?.takeIf { it.isNotBlank() }?.let { "“$it”" } ?: lastCommandFeedback
+                if (!bannerText.isNullOrBlank()) {
+                    Text(
+                        text = bannerText,
+                        color = EmberGold.copy(alpha = 0.9f),
+                        fontSize = 11.sp,
+                        fontFamily = FontFamily.Monospace,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier
+                            .background(EmberGold.copy(alpha = 0.10f), RoundedCornerShape(12.dp))
+                            .border(1.dp, EmberGold.copy(alpha = 0.28f), RoundedCornerShape(12.dp))
+                            .padding(horizontal = 14.dp, vertical = 6.dp)
+                            .testTag("startup_voice_feedback")
+                    )
+                }
+            }
         }
 
-        // Voice Assistant Access
-        OutlinedButton(
-            onClick = onVoiceMode,
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(46.dp)
-                .testTag("enter_voice_mode_btn"),
-            border = androidx.compose.foundation.BorderStroke(1.dp, IceBlue.copy(alpha = 0.65f)),
-            shape = RoundedCornerShape(12.dp),
-            colors = ButtonDefaults.outlinedButtonColors(
-                contentColor = IceBlueBright
-            )
-        ) {
-            Icon(
-                imageVector = Icons.Default.Mic,
-                contentDescription = "Voice Matrix",
-                modifier = Modifier.size(18.dp)
-            )
-            Spacer(modifier = Modifier.width(8.dp))
-            Text(
-                text = "ACTIVATE VOICE MATRIX",
-                fontSize = 12.sp,
-                fontWeight = FontWeight.SemiBold,
-                letterSpacing = 1.sp
-            )
-        }
-    }
-}
-
-@Composable
-private fun StarkPill(label: String, value: String, color: Color) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Box(
-            modifier = Modifier
-                .size(6.dp)
-                .background(color, CircleShape)
-        )
-        Spacer(modifier = Modifier.width(6.dp))
+        // Bottom subtle language/wake hint
         Text(
-            text = "$label: $value",
-            color = MetallicSilverMuted,
-            fontSize = 10.sp,
-            fontFamily = FontFamily.Monospace
+            text = "ENGLISH • HINDI • HINGLISH • SAY \"HEY AM AI\" OR TAP MIC",
+            color = EmberGold.copy(alpha = 0.50f),
+            fontSize = 9.sp,
+            fontFamily = FontFamily.Monospace,
+            letterSpacing = 1.4.sp,
+            textAlign = TextAlign.Center,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(horizontal = 16.dp, vertical = 14.dp)
         )
     }
 }

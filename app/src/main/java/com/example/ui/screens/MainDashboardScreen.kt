@@ -66,6 +66,7 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.RocketLaunch
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Smartphone
 import androidx.compose.material.icons.filled.SportsEsports
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.TaskAlt
@@ -413,6 +414,7 @@ fun MainDashboardScreen(viewModel: JarvisViewModel) {
                         isConnected = telemetry.isConnected,
                         isAiReady = viewModel.isGeminiReady,
                         onOpenDrawer = { scope.launch { drawerState.open() } },
+                        onOpenPhoneBridge = { viewModel.openPhoneBridgeDialog() },
                         onOpenSettings = { viewModel.navigateTo(ScreenDestination.SETTINGS) },
                         onOpenProfile = { showProfileDialog = true }
                     )
@@ -806,6 +808,7 @@ private fun HomeMinimalHeader(
     isConnected: Boolean,
     isAiReady: Boolean,
     onOpenDrawer: () -> Unit,
+    onOpenPhoneBridge: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenProfile: () -> Unit
 ) {
@@ -899,6 +902,22 @@ private fun HomeMinimalHeader(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
+            IconButton(
+                onClick = onOpenPhoneBridge,
+                modifier = Modifier
+                    .size(48.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(tokens.glassBg.copy(alpha = 0.7f))
+                    .border(1.dp, tokens.glassBorder, RoundedCornerShape(12.dp))
+                    .testTag("home_phone_bridge_shortcut")
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Smartphone,
+                    contentDescription = "Connect Phone",
+                    tint = tokens.accentBright,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
             IconButton(
                 onClick = onOpenSettings,
                 modifier = Modifier

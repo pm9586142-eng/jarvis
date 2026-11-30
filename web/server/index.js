@@ -70,6 +70,7 @@ import {
   validateWhitelistedAiAction,
 } from './mediaActionGuard.js';
 import { createTtsService } from './ttsService.js';
+import { createPhoneBridgeStore } from './phoneBridge.js';
 import {
   getSanitizedConfig,
   listConfigHistory,
@@ -3942,6 +3943,148 @@ expressApp.post('/api/music/generate', async (req, res) => {
       openrouterModels: FREE_TIER_OPENROUTER_MODELS,
       openrouterVisionModels: FREE_TIER_OPENROUTER_VISION_MODELS,
     });
+  });
+
+  // =========================================================================
+  // Authenticated Android Phone Pairing, WebRTC HTTP/SSE Signaling & Commands
+  // =========================================================================
+  const phoneBridge = createPhoneBridgeStore();
+
+  function extractPhoneBridgeToken(req) {
+    const authHeader = String(req.headers.authorization || '').trim();
+    if (authHeader.toLowerCase().startsWith('bearer ')) {
+      return authHeader.slice(7).trim();
+    }
+    const headerToken = String(req.headers['x-phone-token'] || req.headers['x-phone-bridge-token'] || '').trim();
+    if (headerToken) return headerToken;
+    const queryToken = String(req.query.token || '').trim();
+    return queryToken;
+  }
+
+  expressApp.post('/api/phone/pair/create', (req, res) => {
+    const hostLabel = String(req.body?.hostLabel || 'AM AI Desktop').trim();
+    const baseUrl = String(req.body?.baseUrl || '').trim();
+    const created = phoneBridge.createPairingSession({ hostLabel, baseUrl });
+    return res.status(200).json({
+      ok: true,
+      ...created,
+    });
+  });
+
+  expressApp.post('/api/phone/pair/claim', (req, res) => {
+    const result = phoneBridge.claimPairingSession({
+      pairingCode: req.body?.pairingCode,
+      sessionId: req.body?.sessionId,
+      deviceName: req.body?.deviceName,
+      deviceModel: req.body?.deviceModel,
+      androidVersion: req.body?.androidVersion,
+      accessibilityEnabled: req.body?.accessibilityEnabled,
+      capabilities: req.body?.capabilities,
+      reconnectDeviceToken: req.body?.reconnectDeviceToken,
+    });
+    if (!result.ok) {
+      return res.status(result.status || 400).json(result);
+    }
+    return res.status(200).json(result);
+  });
+
+  expressApp.get('/api/phone/session/:sessionId', (req, res) => {
+    const auth = phoneBridge.authenticateRequest(req.params.sessionId, extractPhoneBridgeToken(req));
+    if (!auth.ok) return res.status(auth.status).json({ ok: false, error: auth.error });
+    return res.status(200).json({
+      ok: true,
+      role: auth.role,
+      session: phoneBridge.getPublicSessionSummary(auth.session),
+    });
+  });
+
+  expressApp.get('/api/phone/events/:sessionId', (req, res) => {
+    const auth = phoneBridge.authenticateRequest(req.params.sessionId, extractPhoneBridgeToken(req));
+    if (!auth.ok) return res.status(auth.status).json({ ok: false, error: auth.error });
+    const unsubscribe = phoneBridge.subscribeSse(auth.session, auth.role, res);
+    req.on('close', () => {
+      unsubscribe();
+    });
+  });
+
+  expressApp.post('/api/phone/signal/:sessionId', (req, res) => {
+    const auth = phoneBridge.authenticateRequest(req.params.sessionId, extractPhoneBridgeToken(req));
+    if (!auth.ok) return res.status(auth.status).json({ ok: false, error: auth.error });
+    const { type, sdp, candidate } = req.body || {};
+    if (!type || !['offer', 'answer', 'ice-candidate'].includes(String(type))) {
+      return res.status(400).json({ ok: false, error: 'Unsupported WebRTC signal type.' });
+    }
+    const relay = phoneBridge.relaySignal(auth.session, auth.role, { type, sdp, candidate });
+    return res.status(200).json(relay);
+  });
+
+  expressApp.post('/api/phone/command/:sessionId', (req, res) => {
+    const auth = phoneBridge.authenticateRequest(req.params.sessionId, extractPhoneBridgeToken(req));
+    if (!auth.ok) return res.status(auth.status).json({ ok: false, error: auth.error });
+    if (auth.role !== 'host') {
+      return res.status(403).json({ ok: false, error: 'Only paired host may dispatch phone commands.' });
+    }
+    const result = phoneBridge.dispatchCommand(auth.session, {
+      intent: req.body?.intent,
+      entity: req.body?.entity,
+      displayName: req.body?.displayName,
+      rawText: req.body?.rawText,
+      requestId: req.body?.requestId,
+    });
+    if (!result.ok) return res.status(result.status || 400).json(result);
+    return res.status(200).json(result);
+  });
+
+  expressApp.post('/api/phone/command-result/:sessionId', (req, res) => {
+    const auth = phoneBridge.authenticateRequest(req.params.sessionId, extractPhoneBridgeToken(req));
+    if (!auth.ok) return res.status(auth.status).json({ ok: false, error: auth.error });
+    if (auth.role !== 'device') {
+      return res.status(403).json({ ok: false, error: 'Only paired phone may report command results.' });
+    }
+    const result = phoneBridge.reportCommandResult(auth.session, {
+      requestId: req.body?.requestId,
+      ok: req.body?.ok,
+      message: req.body?.message,
+      missingPermission: req.body?.missingPermission,
+      code: req.body?.code,
+    });
+    return res.status(200).json(result);
+  });
+
+  expressApp.post('/api/phone/state/:sessionId', (req, res) => {
+    const auth = phoneBridge.authenticateRequest(req.params.sessionId, extractPhoneBridgeToken(req));
+    if (!auth.ok) return res.status(auth.status).json({ ok: false, error: auth.error });
+    if (auth.role !== 'device') {
+      return res.status(403).json({ ok: false, error: 'Only paired phone may update device state.' });
+    }
+    const summary = phoneBridge.updateDeviceState(auth.session, req.body || {});
+    return res.status(200).json({ ok: true, session: summary });
+  });
+
+  expressApp.post('/api/phone/frame/:sessionId', (req, res) => {
+    const auth = phoneBridge.authenticateRequest(req.params.sessionId, extractPhoneBridgeToken(req));
+    if (!auth.ok) return res.status(auth.status).json({ ok: false, error: auth.error });
+    if (auth.role !== 'device') {
+      return res.status(403).json({ ok: false, error: 'Only paired phone may stream screen frames.' });
+    }
+    const frameBase64 = String(req.body?.frameBase64 || '');
+    if (!frameBase64 || frameBase64.length > 2_500_000) {
+      return res.status(400).json({ ok: false, error: 'Invalid or oversized mirror frame payload.' });
+    }
+    const out = phoneBridge.pushMirrorFrame(auth.session, {
+      frameBase64,
+      width: req.body?.width,
+      height: req.body?.height,
+      mimeType: req.body?.mimeType || 'image/jpeg',
+    });
+    return res.status(200).json(out);
+  });
+
+  expressApp.post('/api/phone/disconnect/:sessionId', (req, res) => {
+    const auth = phoneBridge.authenticateRequest(req.params.sessionId, extractPhoneBridgeToken(req));
+    if (!auth.ok) return res.status(auth.status).json({ ok: false, error: auth.error });
+    const out = phoneBridge.disconnectSession(auth.session, auth.role);
+    return res.status(200).json(out);
   });
 
   // Avoid 404 console noise for browser default /favicon.ico requests

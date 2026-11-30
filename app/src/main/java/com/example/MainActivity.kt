@@ -1,10 +1,17 @@
 package com.example
 
+import android.Manifest
+import android.content.Context
+import android.content.pm.PackageManager
+import android.media.projection.MediaProjectionManager
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
@@ -28,20 +35,28 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import com.example.ui.JarvisViewModel
 import com.example.ui.ScreenDestination
 import com.example.ui.components.CinematicOpeningScreen
+import com.example.ui.components.PhoneBridgeDialog
 import com.example.ui.screens.AiChatScreen
 import com.example.ui.screens.AutomationScreen
 import com.example.ui.screens.CloudWebWorkspaceScreen
@@ -83,10 +98,71 @@ class MainActivity : ComponentActivity() {
                 accentTheme = userPrefs.accentTheme,
                 hudPreset = userPrefs.hudThemePreset
             ) {
+                val context = LocalContext.current
+                val lifecycleOwner = LocalLifecycleOwner.current
                 val tokens = LocalJarvisTokens.current
                 val currentScreen by viewModel.currentScreen.collectAsState()
-                val telemetry by viewModel.telemetry.collectAsState()
                 val memoryBanner by viewModel.memorySavedBanner.collectAsState()
+                val isListening by viewModel.voiceManager.isListening.collectAsState()
+                val isSpeaking by viewModel.voiceManager.isSpeaking.collectAsState()
+                val isAiThinking by viewModel.isAiThinking.collectAsState()
+                val audioLevel by viewModel.voiceManager.audioRmsLevel.collectAsState()
+                val livePartialTranscript by viewModel.voiceManager.currentTranscript.collectAsState()
+                val lastVoiceFeedback by viewModel.lastVoiceCommandFeedback.collectAsState()
+                val bridgeState by viewModel.phoneBridgeState.collectAsState()
+                val isPhoneBridgeDialogOpen by viewModel.isPhoneBridgeDialogOpen.collectAsState()
+                val mediaProjectionRequestNonce by viewModel.mediaProjectionRequestNonce.collectAsState()
+
+                val micPermissionLauncher = rememberLauncherForActivityResult(
+                    contract = ActivityResultContracts.RequestPermission()
+                ) { granted ->
+                    if (granted) {
+                        viewModel.markMicPermissionDenied(false)
+                        viewModel.startVoiceListening()
+                    } else {
+                        viewModel.markMicPermissionDenied(true)
+                    }
+                }
+
+                val notificationPermissionLauncher = rememberLauncherForActivityResult(
+                    contract = ActivityResultContracts.RequestPermission()
+                ) { _ ->
+                    // Notification prompt handled cleanly for Android 13+ foreground mirror service
+                }
+
+                val mediaProjectionLauncher = rememberLauncherForActivityResult(
+                    contract = ActivityResultContracts.StartActivityForResult()
+                ) { result ->
+                    viewModel.onMediaProjectionPermissionResult(result.resultCode, result.data)
+                }
+
+                LaunchedEffect(mediaProjectionRequestNonce) {
+                    if (mediaProjectionRequestNonce > 0L) {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                            val hasNotif = ContextCompat.checkSelfPermission(
+                                context,
+                                Manifest.permission.POST_NOTIFICATIONS
+                            ) == PackageManager.PERMISSION_GRANTED
+                            if (!hasNotif) {
+                                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                            }
+                        }
+                        val manager = context.getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+                        mediaProjectionLauncher.launch(manager.createScreenCaptureIntent())
+                    }
+                }
+
+                DisposableEffect(lifecycleOwner) {
+                    val observer = LifecycleEventObserver { _, event ->
+                        if (event == Lifecycle.Event.ON_RESUME) {
+                            viewModel.refreshPhoneAccessibilityStatus()
+                        }
+                    }
+                    lifecycleOwner.lifecycle.addObserver(observer)
+                    onDispose {
+                        lifecycleOwner.lifecycle.removeObserver(observer)
+                    }
+                }
 
                 BackHandler(
                     enabled = currentScreen != ScreenDestination.DASHBOARD &&
@@ -115,14 +191,51 @@ class MainActivity : ComponentActivity() {
                             when (screen) {
                                 ScreenDestination.OPENING -> {
                                     CinematicOpeningScreen(
-                                        telemetry = telemetry,
-                                        onInitializeJarvis = {
-                                            viewModel.navigateTo(ScreenDestination.DASHBOARD)
-                                            viewModel.speakDailySummary(prefix = "Biometric match verified.")
+                                        isListening = isListening,
+                                        isSpeaking = isSpeaking,
+                                        isThinking = isAiThinking,
+                                        audioLevel = audioLevel,
+                                        transcript = livePartialTranscript,
+                                        lastCommandFeedback = lastVoiceFeedback,
+                                        bridgeState = bridgeState,
+                                        onSpeakStartupGreeting = { text, onDone ->
+                                            viewModel.speakStartupGreeting(text, onDone)
                                         },
-                                        onEnterVoiceMode = {
-                                            viewModel.navigateTo(ScreenDestination.VOICE_HUD)
-                                            viewModel.startVoiceListening()
+                                        onStartSingleReplyListen = { onSilenceTimeout ->
+                                            val hasMic = ContextCompat.checkSelfPermission(
+                                                context,
+                                                Manifest.permission.RECORD_AUDIO
+                                            ) == PackageManager.PERMISSION_GRANTED
+                                            if (hasMic) {
+                                                viewModel.startSingleReplyListen(onSilenceTimeout)
+                                            } else {
+                                                onSilenceTimeout()
+                                            }
+                                        },
+                                        onActivateVoiceCommand = {
+                                            val hasMic = ContextCompat.checkSelfPermission(
+                                                context,
+                                                Manifest.permission.RECORD_AUDIO
+                                            ) == PackageManager.PERMISSION_GRANTED
+                                            if (hasMic) {
+                                                viewModel.startVoiceListening()
+                                            } else {
+                                                micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                                            }
+                                        },
+                                        onStopVoiceCommand = {
+                                            viewModel.stopVoiceListening()
+                                            viewModel.stopSpeaking()
+                                        },
+                                        onOpenPhoneBridgeDialog = {
+                                            viewModel.openPhoneBridgeDialog()
+                                        },
+                                        onInitializeJarvis = {
+                                            viewModel.openDashboardFromStartup()
+                                            viewModel.speakDailySummary(prefix = "Welcome back, Sir.")
+                                        },
+                                        onStayIdle = {
+                                            // Calm idle state: keep holographic reactor active with zero interruption
                                         }
                                     )
                                 }
@@ -150,6 +263,22 @@ class MainActivity : ComponentActivity() {
                                 ScreenDestination.ULTRON_HOLOGRAM -> UltronAssistantScreen(viewModel)
                                 ScreenDestination.ECOSYSTEM_DIAGNOSTICS -> EcosystemDiagnosticsScreen(viewModel)
                             }
+                        }
+
+                        if (isPhoneBridgeDialogOpen) {
+                            PhoneBridgeDialog(
+                                bridgeState = bridgeState,
+                                defaultServerUrl = viewModel.resolveEffectiveBackendUrl()
+                                    .ifBlank { viewModel.resolveEffectiveCloudAppUrl() },
+                                onDismiss = { viewModel.closePhoneBridgeDialog() },
+                                onPair = { codeOrQr, serverUrl ->
+                                    viewModel.pairPhoneBridge(codeOrQr, serverUrl)
+                                },
+                                onDisconnect = { viewModel.disconnectPhoneBridge() },
+                                onRequestScreenMirror = { viewModel.requestMediaProjectionCapture() },
+                                onStopScreenMirror = { viewModel.stopPhoneScreenMirroring() },
+                                onOpenAccessibilitySettings = { viewModel.openAccessibilitySettings() }
+                            )
                         }
 
                         memoryBanner?.let { banner ->

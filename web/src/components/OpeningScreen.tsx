@@ -1,406 +1,370 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  Activity,
-  CheckCircle2,
-  Cpu,
+  Check,
+  LayoutDashboard,
   Mic,
-  Power,
-  RefreshCw,
-  ShieldCheck,
-  SkipForward,
-  Sparkles,
-  Terminal,
-  WifiOff,
+  MicOff,
+  MonitorSmartphone,
+  Smartphone,
+  Volume2,
+  X,
 } from 'lucide-react';
 import {
-  buildReactorSubsystemArcs,
-  DiagnosticProbeStatus,
-  PreflightDiagnosticsReport,
-} from '../services/diagnostics';
+  parseDashboardPermissionReply,
+} from '../services/jarvisCommandRegistry.js';
 import { BrowserTelemetry, ConnectionState, LanguageCode } from '../types/jarvis';
-import { AMReactor, AMReactorState } from './AMReactor';
-import { BiometricPad } from './BiometricPad';
+import { OrangeGoldenReactor, OrangeReactorState } from './OrangeGoldenReactor';
+import { PhoneBridgeSessionSummary } from '../services/phoneBridgeClient';
+
+export const STARTUP_DASHBOARD_GREETING =
+  'Hello Sir, welcome back. Shall I open your AM AI Dashboard?';
+
+type StartupPromptPhase = 'booting' | 'speaking_greeting' | 'awaiting_single_reply' | 'idle';
 
 interface OpeningScreenProps {
-  telemetry: BrowserTelemetry;
-  connectionState: ConnectionState;
-  diagnostics: PreflightDiagnosticsReport | null;
-  diagnosticsLoading: boolean;
+  telemetry?: BrowserTelemetry;
+  connectionState?: ConnectionState;
   startupAnimationMode?: 'full' | 'short' | 'off';
   language: LanguageCode;
   reducedMotion: boolean;
-  powerSaving?: boolean;
-  localModelReady?: boolean;
-  onRefreshDiagnostics: () => void;
+  isListening: boolean;
+  isSpeaking: boolean;
+  isThinking: boolean;
+  audioLevel: number;
+  transcript: string;
+  lastCommandFeedback: string | null;
+  phoneSession: PhoneBridgeSessionSummary | null;
+  phoneConnectionStatus: 'disconnected' | 'waiting_pair' | 'connected' | 'reconnecting';
+  onSpeakStartupGreeting: (text: string, onDone: (spoken: boolean) => void) => void;
+  onStartSingleReplyListen: (options: {
+    onDecision: (decision: 'YES' | 'NO' | 'SILENCE') => void;
+  }) => void;
+  onActivateVoiceCommand: () => void;
+  onStopVoiceCommand: () => void;
+  onOpenPhonePanel: () => void;
   onInitialize: (unlockAudio?: boolean) => void;
-  onEnterVoiceMode: () => void;
-}
-
-type BootPhase = 'black' | 'spark' | 'rings' | 'reactor' | 'ready';
-
-function statusBadgeClass(status: DiagnosticProbeStatus): string {
-  switch (status) {
-    case 'ONLINE':
-      return 'bg-emerald-500/15 border-emerald-400/45 text-emerald-300';
-    case 'DEGRADED':
-      return 'bg-amber-500/15 border-amber-400/45 text-amber-200';
-    case 'OFFLINE':
-      return 'bg-rose-500/15 border-rose-400/45 text-rose-300';
-    case 'UNSUPPORTED':
-    case 'UNKNOWN':
-    default:
-      return 'bg-slate-800/80 border-slate-600/60 text-slate-300';
-  }
+  onStayIdle?: () => void;
 }
 
 export const OpeningScreen: React.FC<OpeningScreenProps> = ({
-  telemetry,
-  connectionState,
-  diagnostics,
-  diagnosticsLoading,
   startupAnimationMode = 'full',
-  language,
   reducedMotion,
-  powerSaving = false,
-  localModelReady = false,
-  onRefreshDiagnostics,
+  isListening,
+  isSpeaking,
+  isThinking,
+  audioLevel,
+  transcript,
+  lastCommandFeedback,
+  phoneSession,
+  phoneConnectionStatus,
+  onSpeakStartupGreeting,
+  onStartSingleReplyListen,
+  onActivateVoiceCommand,
+  onStopVoiceCommand,
+  onOpenPhonePanel,
   onInitialize,
-  onEnterVoiceMode,
+  onStayIdle,
 }) => {
-  const skipAnimation = reducedMotion || startupAnimationMode === 'off';
-  const isShort = startupAnimationMode === 'short';
+  const skipBoot = reducedMotion || startupAnimationMode === 'off';
+  const [phase, setPhase] = useState<StartupPromptPhase>(() =>
+    skipBoot ? 'speaking_greeting' : 'booting'
+  );
+  const [showPermissionPrompt, setShowPermissionPrompt] = useState(true);
+  const [needsAudioTapHint, setNeedsAudioTapHint] = useState(false);
+  const [wakeWordActive, setWakeWordActive] = useState(false);
+  const hasAttemptedStartupRef = useRef(false);
+  const userDecidedRef = useRef(false);
 
-  const [phase, setPhase] = useState<BootPhase>(() => (skipAnimation ? 'ready' : 'black'));
-
-  useEffect(() => {
-    if (skipAnimation) return;
-    const t0 = window.setTimeout(() => setPhase('spark'), isShort ? 60 : 140);
-    const t1 = window.setTimeout(() => setPhase('rings'), isShort ? 160 : 380);
-    const t2 = window.setTimeout(() => setPhase('reactor'), isShort ? 300 : 720);
-    const t3 = window.setTimeout(() => setPhase('ready'), isShort ? 480 : 1120);
-    return () => {
-      window.clearTimeout(t0);
-      window.clearTimeout(t1);
-      window.clearTimeout(t2);
-      window.clearTimeout(t3);
-    };
-  }, [skipAnimation, isShort]);
-
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        onInitialize(false);
+  const settleCalmIdle = useCallback(
+    (hidePrompt = false) => {
+      if (hidePrompt) {
+        setShowPermissionPrompt(false);
       }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [onInitialize]);
-
-  const reactorState: AMReactorState =
-    phase !== 'ready'
-      ? 'BOOT'
-      : connectionState === 'offline'
-        ? 'OFFLINE'
-        : connectionState === 'key_missing'
-          ? 'ERROR'
-          : 'IDLE';
-
-  const subsystemArcs = useMemo(
-    () =>
-      buildReactorSubsystemArcs({
-        connectionState,
-        diagnostics,
-        speechRecognitionSupported:
-          diagnostics?.items.find((i) => i.id === 'stt')?.status === 'ONLINE',
-        speechSynthesisSupported:
-          diagnostics?.items.find((i) => i.id === 'tts')?.status === 'ONLINE',
-        memoriesCount: 0,
-        mediaActive: false,
-      }),
-    [connectionState, diagnostics]
+      setPhase('idle');
+      onStayIdle?.();
+    },
+    [onStayIdle]
   );
 
-  const visibleLines = useMemo(() => {
-    const base = diagnostics?.terminalLines?.length
-      ? [...diagnostics.terminalLines]
-      : [
-          '[BOOT] Initializing AM AI – Cosmic Intelligence kernel...',
-          '[PROBE] Running parallel backend, AI provider, voice, and vault diagnostics...',
-        ];
-    base.push(
-      localModelReady
-        ? '[LOCAL AI] Windows PC browser model ready for offline inference.'
-        : '[LOCAL AI] No local PC model cached yet (optional install in Settings).'
-    );
-    return base;
-  }, [diagnostics, localModelReady]);
+  const handleYesOpenDashboard = useCallback(() => {
+    userDecidedRef.current = true;
+    setPhase('idle');
+    onInitialize(true);
+  }, [onInitialize]);
 
-  const greetingPreview =
-    language === 'HINDI'
-      ? 'Namaste Sir. AM AI online hai. Main aapki kya madad kar sakti hoon?'
-      : 'Hello Sir. Welcome to AM AI. Your systems are ready. How may I assist you today?';
+  const handleNoStayHere = useCallback(() => {
+    userDecidedRef.current = true;
+    settleCalmIdle(true);
+  }, [settleCalmIdle]);
 
-  const now = new Date();
-  const timeChip = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-  const dateChip = now.toLocaleDateString([], { day: '2-digit', month: 'short' }).toUpperCase();
+  // Trigger startup sequence ONCE: Boot glow -> Speak Greeting -> Single Reply Window -> Calm Idle on Silence
+  useEffect(() => {
+    if (hasAttemptedStartupRef.current) return;
+    const bootDelayMs = skipBoot ? 80 : startupAnimationMode === 'short' ? 350 : 750;
+
+    const timer = window.setTimeout(() => {
+      if (hasAttemptedStartupRef.current || userDecidedRef.current) return;
+      hasAttemptedStartupRef.current = true;
+      setPhase('speaking_greeting');
+
+      onSpeakStartupGreeting(STARTUP_DASHBOARD_GREETING, (spokenOk) => {
+        if (userDecidedRef.current) return;
+        if (!spokenOk) {
+          setNeedsAudioTapHint(true);
+        }
+        // Single reply listening window (English, Hindi, Hinglish)
+        setPhase('awaiting_single_reply');
+        onStartSingleReplyListen({
+          onDecision: (decision) => {
+            if (userDecidedRef.current) return;
+            if (decision === 'YES') {
+              handleYesOpenDashboard();
+            } else if (decision === 'NO') {
+              handleNoStayHere();
+            } else {
+              // Silence / timeout: DO NOT open dashboard, DO NOT repeat, enter calm idle
+              settleCalmIdle(false);
+            }
+          },
+        });
+      });
+    }, bootDelayMs);
+
+    return () => window.clearTimeout(timer);
+  }, [
+    skipBoot,
+    startupAnimationMode,
+    onSpeakStartupGreeting,
+    onStartSingleReplyListen,
+    handleYesOpenDashboard,
+    handleNoStayHere,
+    settleCalmIdle,
+  ]);
+
+  // Evaluate live transcript during permission prompt if typed/spoken externally
+  useEffect(() => {
+    if (phase !== 'awaiting_single_reply' || !transcript.trim() || userDecidedRef.current) return;
+    const decision = parseDashboardPermissionReply(transcript);
+    if (decision === 'YES') {
+      handleYesOpenDashboard();
+    } else if (decision === 'NO') {
+      handleNoStayHere();
+    }
+  }, [phase, transcript, handleYesOpenDashboard, handleNoStayHere]);
+
+  const reactorState: OrangeReactorState =
+    phase === 'booting'
+      ? 'BOOT'
+      : isSpeaking
+        ? 'SPEAKING'
+        : isListening
+          ? 'LISTENING'
+          : isThinking
+            ? 'THINKING'
+            : 'IDLE';
+
+  const statusLabel =
+    phase === 'booting'
+      ? 'IGNITING AM AI CORE'
+      : isSpeaking
+        ? 'AM AI SPEAKING'
+        : isListening
+          ? phase === 'awaiting_single_reply'
+            ? 'LISTENING FOR YES / NO'
+            : 'LISTENING — SPEAK COMMAND'
+          : isThinking
+            ? 'PROCESSING COMMAND'
+            : wakeWordActive
+              ? 'CALM IDLE • SAY "HEY AM AI"'
+              : 'CALM IDLE • READY';
+
+  const handleReactorTap = () => {
+    if (needsAudioTapHint) {
+      setNeedsAudioTapHint(false);
+      onSpeakStartupGreeting(STARTUP_DASHBOARD_GREETING, () => {
+        if (!userDecidedRef.current) {
+          setPhase('idle');
+        }
+      });
+      return;
+    }
+    if (isListening || isSpeaking) {
+      onStopVoiceCommand();
+    } else {
+      setWakeWordActive(true);
+      onActivateVoiceCommand();
+    }
+  };
 
   return (
-    <div className="relative min-h-screen w-full bg-[#010308] am-cosmic-bg hud-grid-bg text-slate-100 flex flex-col justify-between overflow-x-hidden">
-      {/* Subtle Cosmic Horizon Glow + Spark */}
-      <div className="pointer-events-none fixed inset-0 overflow-hidden">
+    <div
+      data-testid="jarvis-startup-screen"
+      className="relative min-h-screen w-full bg-black text-amber-50 flex flex-col justify-between overflow-hidden select-none"
+    >
+      {/* Subtle Ambient Golden Backdrop Glow */}
+      <div className="pointer-events-none fixed inset-0 flex items-center justify-center">
         <div
-          className={`absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 rounded-full bg-[#00E5FF] transition-all duration-700 ${
-            phase === 'black'
-              ? 'w-2 h-2 opacity-0'
-              : phase === 'spark'
-                ? 'w-5 h-5 opacity-95 blur-[3px] shadow-[0_0_40px_#00E5FF]'
-                : 'w-[540px] h-[540px] opacity-12 blur-[130px]'
+          className={`w-[540px] h-[540px] rounded-full bg-amber-500/10 blur-[140px] transition-opacity duration-1000 ${
+            phase === 'booting' ? 'opacity-20' : 'opacity-80'
           }`}
         />
       </div>
 
-      {/* Top Status & Skip Header */}
-      <header
-        className={`relative z-10 flex items-center justify-between gap-3 px-4 sm:px-6 pt-4 transition-opacity duration-500 ${
-          phase === 'black' || phase === 'spark' ? 'opacity-20' : 'opacity-100'
-        }`}
-      >
-        <div className="flex items-center gap-2.5 min-w-0">
+      {/* Minimal Top Bar — Zero Clutter */}
+      <header className="relative z-10 flex items-center justify-between px-4 sm:px-8 pt-4 sm:pt-5">
+        <div className="flex items-center gap-2.5">
           <span
-            className={`w-2.5 h-2.5 rounded-full shrink-0 ${
-              connectionState === 'online'
-                ? 'bg-[#00E5FF] shadow-[0_0_8px_#00E5FF]'
-                : connectionState === 'key_missing'
-                  ? 'bg-[#FFB020]'
-                  : connectionState === 'connecting'
-                    ? 'bg-[#2F8BFF] animate-pulse'
-                    : 'bg-[#FF3D3D]'
+            className={`w-2 h-2 rounded-full ${
+              phoneConnectionStatus === 'connected' ? 'bg-emerald-400 shadow-[0_0_8px_#34d399]' : 'bg-amber-400'
             }`}
           />
-          <span className="font-mono-hud text-[11px] text-cyan-200/90 tracking-[0.2em] uppercase truncate">
-            AM AI – COSMIC INTELLIGENCE • PREFLIGHT GATE
+          <span className="font-mono-hud text-[11px] tracking-[0.24em] text-amber-200/85 uppercase">
+            AM AI • JARVIS
           </span>
         </div>
 
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex items-center gap-2">
           <button
             type="button"
-            onClick={onRefreshDiagnostics}
-            disabled={diagnosticsLoading}
-            aria-label="Re-run system diagnostics"
-            className="hidden sm:inline-flex items-center gap-1.5 font-mono-hud text-[11px] text-cyan-300 hover:text-white px-3 py-1.5 rounded-lg border border-cyan-500/35 bg-[#071326]/85 cursor-pointer disabled:opacity-60"
+            onClick={onOpenPhonePanel}
+            data-testid="startup-connect-phone-btn"
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border font-mono-hud text-[11px] transition-colors cursor-pointer min-h-[38px] ${
+              phoneConnectionStatus === 'connected'
+                ? 'bg-emerald-500/15 border-emerald-400/45 text-emerald-200'
+                : 'bg-amber-500/10 border-amber-400/35 text-amber-200 hover:bg-amber-500/20'
+            }`}
           >
-            <RefreshCw className={`w-3.5 h-3.5 ${diagnosticsLoading ? 'animate-spin' : ''}`} />
-            <span>RE-PROBE</span>
+            {phoneSession?.mirroringActive ? (
+              <MonitorSmartphone className="w-3.5 h-3.5" />
+            ) : (
+              <Smartphone className="w-3.5 h-3.5" />
+            )}
+            <span>
+              {phoneConnectionStatus === 'connected'
+                ? phoneSession?.deviceName || 'Phone Connected'
+                : 'Connect Phone'}
+            </span>
           </button>
 
           <button
             type="button"
+            onClick={handleYesOpenDashboard}
             data-testid="startup-skip-btn"
-            onClick={() => onInitialize(false)}
-            className="inline-flex items-center gap-1.5 font-mono-hud text-xs text-cyan-200 hover:text-white transition-colors cursor-pointer px-3.5 py-2 rounded-lg border border-cyan-400/45 bg-[#071326]/90 min-h-[40px]"
+            aria-label="Open Dashboard"
+            title="Open AM AI Dashboard"
+            className="inline-flex items-center justify-center p-2 rounded-full border border-amber-400/30 bg-black/70 text-amber-300 hover:bg-amber-500/15 cursor-pointer min-w-[38px] min-h-[38px]"
           >
-            <span>SKIP</span>
-            <SkipForward className="w-3.5 h-3.5" />
+            <LayoutDashboard className="w-4 h-4" />
           </button>
         </div>
       </header>
 
-      {/* Center Cosmic Ignition Stage */}
-      <main className="relative z-10 flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 py-5 grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
-        {/* Left: Reference AM Arc Reactor Awakening */}
-        <div className="lg:col-span-6 flex flex-col items-center justify-center gap-4">
-          <div
-            className={`transition-all duration-700 ${
-              phase === 'black'
-                ? 'scale-50 opacity-0'
-                : phase === 'spark'
-                  ? 'scale-65 opacity-30'
-                  : phase === 'rings'
-                    ? 'scale-92 opacity-85'
-                    : 'scale-100 opacity-100'
-            }`}
+      {/* Centerpiece: Large Animated Orange-Golden Holographic Reactor */}
+      <main className="relative z-10 flex-1 flex flex-col items-center justify-center px-4 py-4 gap-6">
+        <OrangeGoldenReactor
+          state={reactorState}
+          audioLevel={audioLevel}
+          size={360}
+          reducedMotion={reducedMotion}
+          statusLabel={statusLabel}
+          onClick={handleReactorTap}
+        />
+
+        {/* Audio Autoplay Unlock Hint if Browser Prevented Unmuted Playback */}
+        {needsAudioTapHint && (
+          <button
+            type="button"
+            onClick={handleReactorTap}
+            className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-amber-500/15 border border-amber-400/45 text-amber-200 font-mono-hud text-xs cursor-pointer"
           >
-            <AMReactor
-              state={reactorState}
-              size="xl"
-              hudVariant="reference"
-              innerTopLabel={timeChip}
-              innerBottomLabel={dateChip}
-              subsystems={subsystemArcs}
-              reducedMotion={reducedMotion}
-              powerSaving={powerSaving}
-              statusText={
-                phase !== 'ready'
-                  ? 'ASSEMBLING HOLOGRAPHIC RINGS'
-                  : diagnostics?.overallStatus === 'ONLINE'
-                    ? 'ALL PREFLIGHT CHECKS NOMINAL'
-                    : diagnostics?.overallStatus === 'DEGRADED'
-                      ? 'STANDBY — PARTIAL SUBSYSTEMS'
-                      : diagnosticsLoading
-                        ? 'PROBING SUBSYSTEMS...'
-                        : 'OFFLINE COMMAND ENGINE READY'
-              }
-              onClick={() => onInitialize(true)}
-            />
-          </div>
+            <Volume2 className="w-3.5 h-3.5" />
+            <span>Tap reactor to enable voice audio</span>
+          </button>
+        )}
 
-          {/* Live Telemetry Diagnostics Pills */}
+        {/* Spoken Greeting Prompt + YES / NO Permission Buttons */}
+        {showPermissionPrompt && (
           <div
-            className={`w-full max-w-md grid grid-cols-2 sm:grid-cols-3 gap-2 transition-opacity duration-500 ${
-              phase === 'ready' || phase === 'reactor' ? 'opacity-100' : 'opacity-0'
-            }`}
+            data-testid="dashboard-permission-prompt"
+            className="w-full max-w-xl flex flex-col items-center text-center gap-4 px-4"
           >
-            {(diagnostics?.items || []).slice(0, 6).map((item) => (
-              <div
-                key={item.id}
-                className="am-hud-frame px-2.5 py-2 rounded-xl flex flex-col gap-1"
-              >
-                <div className="flex items-center justify-between gap-1">
-                  <span className="font-mono-hud text-[10px] text-slate-400 uppercase truncate">
-                    {item.label}
-                  </span>
-                  <span
-                    className={`font-mono-hud text-[9px] font-bold px-1.5 py-0.5 rounded border ${statusBadgeClass(item.status)}`}
-                  >
-                    {item.status}
-                  </span>
-                </div>
-                <p className="text-[10px] text-slate-300 truncate" title={item.detail}>
-                  {item.detail}
-                </p>
-              </div>
-            ))}
-          </div>
-        </div>
-
-        {/* Right: Identity, Live Terminal Feed, Biometric & Audio-Unlock CTA */}
-        <div
-          className={`lg:col-span-6 flex flex-col items-center lg:items-start text-center lg:text-left gap-5 transition-all duration-700 ${
-            phase === 'ready' || phase === 'reactor'
-              ? 'opacity-100 translate-y-0'
-              : 'opacity-0 translate-y-4'
-          }`}
-        >
-          <div className="space-y-2">
-            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#00E5FF]/10 border border-[#00E5FF]/40">
-              <Sparkles className="w-3.5 h-3.5 text-[#00E5FF]" />
-              <span className="font-mono-hud text-[10px] tracking-[0.22em] text-cyan-200 uppercase">
-                COSMIC INTELLIGENCE • COMMAND MATRIX
-              </span>
-            </div>
-
-            <h1 className="font-display text-3xl sm:text-5xl font-black tracking-[0.22em] text-slate-100">
-              AM <span className="text-[#00E5FF]">AI</span>
-            </h1>
-
-            <p className="font-hud text-sm sm:text-base text-[#AEBBCB] max-w-xl">
-              Stark-inspired holographic command center with Hindi + English bilingual female voice, hybrid cloud &amp; local offline AI routing, YouTube theater, and multi-agent control.
+            <p className="font-hud text-sm sm:text-base text-amber-100/95 tracking-wide">
+              &ldquo;{STARTUP_DASHBOARD_GREETING}&rdquo;
             </p>
-          </div>
 
-          {/* Real Preflight Terminal Diagnostics Box */}
-          <div className="w-full am-hud-frame rounded-2xl p-3.5 text-left space-y-2">
-            <div className="flex items-center justify-between border-b border-cyan-500/20 pb-1.5">
-              <div className="flex items-center gap-2">
-                <Terminal className="w-3.5 h-3.5 text-[#00E5FF]" />
-                <span className="font-mono-hud text-[11px] font-bold tracking-wider text-cyan-200">
-                  LIVE SYSTEM DIAGNOSTICS
-                </span>
-              </div>
-              <span className="font-mono-hud text-[10px] text-slate-400">
-                {diagnostics?.backendHealth
-                  ? `API ${diagnostics.items.find((i) => i.id === 'backend')?.latencyMs ?? 0}ms`
-                  : telemetry.online
-                    ? 'LOCAL PROBE'
-                    : 'OFFLINE'}
-              </span>
-            </div>
-
-            <div className="max-h-32 overflow-y-auto space-y-1 font-mono-hud text-[11px] leading-relaxed">
-              {visibleLines.map((line, idx) => (
-                <p
-                  key={idx}
-                  className={
-                    line.includes('OFFLINE')
-                      ? 'text-rose-300'
-                      : line.includes('DEGRADED') || line.includes('UNSUPPORTED')
-                        ? 'text-amber-200'
-                        : 'text-cyan-100/90'
-                  }
-                >
-                  {line}
-                </p>
-              ))}
-            </div>
-          </div>
-
-          {/* Primary User-Gesture Audio Unlock & Entry Controls */}
-          <div className="w-full flex flex-col sm:flex-row items-center gap-4">
-            <BiometricPad onVerified={() => onInitialize(true)} />
-
-            <div className="flex-1 w-full flex flex-col gap-2.5">
+            <div className="flex flex-wrap items-center justify-center gap-3">
               <button
                 type="button"
-                data-testid="tap-to-initialize-btn"
-                onClick={() => onInitialize(true)}
-                className="w-full min-h-[48px] py-3.5 px-5 rounded-xl bg-gradient-to-r from-[#00E5FF] via-[#2F8BFF] to-[#00E5FF] hover:brightness-110 text-[#02050B] font-display text-xs sm:text-sm font-black tracking-[0.16em] flex items-center justify-center gap-2.5 transition-all cursor-pointer shadow-[0_0_28px_rgba(0,229,255,0.4)]"
+                data-testid="startup-yes-dashboard-btn"
+                onClick={handleYesOpenDashboard}
+                className="min-h-[48px] px-5 py-3 rounded-xl bg-gradient-to-r from-[#FF8C00] to-[#FFB020] hover:brightness-110 text-black font-display text-xs font-black tracking-[0.16em] inline-flex items-center gap-2 shadow-[0_0_24px_rgba(255,149,0,0.45)] cursor-pointer transition-all"
               >
-                <Power className="w-4 h-4 shrink-0" />
-                <span>TAP TO INITIALIZE AM AI</span>
+                <Check className="w-4 h-4" />
+                <span>YES — OPEN DASHBOARD</span>
               </button>
 
               <button
                 type="button"
-                data-testid="startup-voice-matrix-btn"
-                onClick={onEnterVoiceMode}
-                className="w-full min-h-[44px] py-2.5 px-5 rounded-xl border border-cyan-400/50 hover:border-cyan-300 bg-[#071326]/90 text-cyan-200 font-display text-xs font-semibold tracking-[0.16em] flex items-center justify-center gap-2.5 transition-all cursor-pointer"
+                data-testid="startup-no-stay-btn"
+                onClick={handleNoStayHere}
+                className="min-h-[48px] px-5 py-3 rounded-xl border border-amber-400/45 bg-black/80 hover:bg-amber-500/15 text-amber-200 font-display text-xs font-semibold tracking-[0.16em] inline-flex items-center gap-2 cursor-pointer transition-all"
               >
-                <Mic className="w-4 h-4 shrink-0 text-[#00E5FF]" />
-                <span>ACTIVATE VOICE MATRIX</span>
+                <X className="w-4 h-4" />
+                <span>NO — STAY HERE</span>
               </button>
-
-              <p className="font-mono-hud text-[10px] text-slate-400 leading-snug">
-                Tap initializes AudioContext + bilingual voice greeting: &ldquo;{greetingPreview}&rdquo;
-              </p>
             </div>
           </div>
+        )}
+
+        {/* Persistent Mic Control + Live Transcript / Feedback */}
+        <div className="flex flex-col items-center gap-2.5 max-w-lg text-center">
+          <button
+            type="button"
+            data-testid="reactor-mic-btn"
+            onClick={() => {
+              if (isListening || isSpeaking) {
+                onStopVoiceCommand();
+              } else {
+                setWakeWordActive(true);
+                onActivateVoiceCommand();
+              }
+            }}
+            aria-label={isListening ? 'Stop listening' : 'Activate voice command'}
+            className={`min-h-[52px] px-6 py-3 rounded-full border inline-flex items-center gap-2.5 font-display text-xs font-bold tracking-[0.18em] transition-all cursor-pointer ${
+              isListening
+                ? 'bg-amber-500/25 border-amber-300 text-amber-100 shadow-[0_0_26px_rgba(255,176,32,0.55)] animate-pulse'
+                : 'bg-black/85 border-amber-400/45 text-amber-200 hover:bg-amber-500/15 hover:border-amber-300'
+            }`}
+          >
+            {isListening ? (
+              <>
+                <MicOff className="w-4 h-4 text-amber-300" />
+                <span>LISTENING — TAP TO STOP</span>
+              </>
+            ) : (
+              <>
+                <Mic className="w-4 h-4 text-amber-300" />
+                <span>SPEAK OR SAY &ldquo;HEY AM AI&rdquo;</span>
+              </>
+            )}
+          </button>
+
+          {(transcript || lastCommandFeedback) && (
+            <p
+              data-testid="startup-voice-feedback"
+              className="font-mono-hud text-xs text-amber-200/90 px-4 py-1.5 rounded-full bg-amber-500/10 border border-amber-400/25 max-w-md truncate"
+            >
+              {transcript ? `“${transcript}”` : lastCommandFeedback}
+            </p>
+          )}
         </div>
       </main>
 
-      {/* Bottom Real System Telemetry Footer */}
-      <footer className="relative z-10 border-t border-cyan-500/20 bg-[#02050B]/92 px-4 sm:px-6 py-2.5">
-        <div className="max-w-6xl mx-auto flex flex-wrap items-center justify-between gap-3 font-mono-hud text-[11px] text-slate-400">
-          <div className="flex flex-wrap items-center gap-4">
-            <span className="flex items-center gap-1.5">
-              <Cpu className="w-3.5 h-3.5 text-[#00E5FF]" />
-              CORE: AM REACTOR READY
-            </span>
-            <span className="flex items-center gap-1.5">
-              {connectionState === 'online' ? (
-                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
-              ) : connectionState === 'offline' ? (
-                <WifiOff className="w-3.5 h-3.5 text-[#FF3D3D]" />
-              ) : (
-                <ShieldCheck className="w-3.5 h-3.5 text-[#FFB020]" />
-              )}
-              AI ENGINE:{' '}
-              {connectionState === 'online'
-                ? 'CLOUD ONLINE'
-                : localModelReady
-                  ? 'LOCAL PC READY'
-                  : connectionState === 'key_missing'
-                    ? 'AWAITING PROVIDER KEY'
-                    : 'OFFLINE STANDBY'}
-            </span>
-            <span className="flex items-center gap-1.5">
-              <Activity className="w-3.5 h-3.5 text-[#2F8BFF]" />
-              POWER: {telemetry.batteryPercent !== null ? `${telemetry.batteryPercent}%` : 'NOMINAL'}
-            </span>
-          </div>
-          <span>PRESS ESC TO ENTER DASHBOARD</span>
-        </div>
+      {/* Subtle Bottom Prompt */}
+      <footer className="relative z-10 px-6 pb-4 text-center">
+        <p className="font-mono-hud text-[10px] tracking-[0.18em] text-amber-200/50 uppercase">
+          English • Hindi • Hinglish Voice Control • Press Mic or Say &ldquo;Hey AM AI&rdquo;
+        </p>
       </footer>
     </div>
   );

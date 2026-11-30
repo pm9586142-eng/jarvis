@@ -5,6 +5,7 @@ import { DashboardLayoutMode, HeaderHud } from './components/HeaderHud';
 import { LiveSubtitlesHud } from './components/LiveSubtitlesHud';
 import { MediaMiniPlayer } from './components/MediaMiniPlayer';
 import { OpeningScreen } from './components/OpeningScreen';
+import { PhoneMirrorPanel } from './components/PhoneMirrorPanel';
 import { NavCommandAction, SidebarNav } from './components/SidebarNav';
 import { SyncConflictModal } from './components/SyncConflictModal';
 import { SharedAiStateProvider } from './context/SharedAiStateContext';
@@ -90,6 +91,17 @@ import {
   parseUltronVoiceCommand,
   ULTRON_SHAPE_LABELS,
 } from './services/voiceCommands';
+import {
+  parseDashboardPermissionReply,
+  parseJarvisDeviceCommand,
+} from './services/jarvisCommandRegistry.js';
+import {
+  MirrorFramePayload,
+  PairingCreationResponse,
+  PhoneBridgeClient,
+  PhoneBridgeSessionSummary,
+  PhoneCommandResult,
+} from './services/phoneBridgeClient';
 import {
   discoverOpenJarvisEngines,
   runOpenJarvisAgent,
@@ -300,7 +312,7 @@ function getNormalizedBasePath(): string {
 }
 
 function resolveScreenFromLocation(): { screen: ScreenId; isKnownPath: boolean } {
-  if (typeof window === 'undefined') return { screen: 'dashboard', isKnownPath: true };
+  if (typeof window === 'undefined') return { screen: 'opening', isKnownPath: true };
   try {
     const basePath = getNormalizedBasePath();
     let relPath = window.location.pathname;
@@ -309,15 +321,15 @@ function resolveScreenFromLocation(): { screen: ScreenId; isKnownPath: boolean }
     }
     const cleanRel = relPath.replace(/^\/+|\/+$/g, '');
     if (!cleanRel) {
-      return { screen: 'dashboard', isKnownPath: true };
+      return { screen: 'opening', isKnownPath: true };
     }
     const segment = cleanRel.split('/')[0]?.toLowerCase() as ScreenId | '';
     if (segment && VALID_SCREENS.has(segment)) {
       return { screen: segment, isKnownPath: true };
     }
-    return { screen: 'dashboard', isKnownPath: false };
+    return { screen: 'opening', isKnownPath: false };
   } catch {
-    return { screen: 'dashboard', isKnownPath: true };
+    return { screen: 'opening', isKnownPath: true };
   }
 }
 
@@ -638,6 +650,61 @@ export const App: React.FC = () => {
   const [isExecutingCommand, setIsExecutingCommand] = useState(false);
   const [isWakeWordActive, setIsWakeWordActive] = useState(false);
   const [mediaStageRect, setMediaStageRect] = useState<MediaStageRect | null>(null);
+
+  // Authenticated WebRTC + HTTP/SSE Android Phone Bridge state
+  const [phoneSession, setPhoneSession] = useState<PhoneBridgeSessionSummary | null>(null);
+  const [phoneConnectionStatus, setPhoneConnectionStatus] = useState<
+    'disconnected' | 'waiting_pair' | 'connected' | 'reconnecting'
+  >('disconnected');
+  const [phonePairingInfo, setPhonePairingInfo] = useState<PairingCreationResponse | null>(null);
+  const [phoneRemoteStream, setPhoneRemoteStream] = useState<MediaStream | null>(null);
+  const [phoneLatestFrame, setPhoneLatestFrame] = useState<MirrorFramePayload | null>(null);
+  const [phoneLastCmdResult, setPhoneLastCmdResult] = useState<PhoneCommandResult | null>(null);
+  const [isPhonePanelOpen, setIsPhonePanelOpen] = useState(false);
+  const [creatingPhonePairing, setCreatingPhonePairing] = useState(false);
+  const [startupCommandFeedback, setStartupCommandFeedback] = useState<string | null>(null);
+
+  const phoneBridgeRef = useRef<PhoneBridgeClient | null>(null);
+  if (!phoneBridgeRef.current) {
+    phoneBridgeRef.current = new PhoneBridgeClient({
+      onSessionUpdate: (s) => setPhoneSession(s),
+      onConnectionStatusChange: (status) => setPhoneConnectionStatus(status),
+      onRemoteStream: (stream) => setPhoneRemoteStream(stream),
+      onMirrorFrame: (frame) => setPhoneLatestFrame(frame),
+      onCommandResult: (res) => setPhoneLastCmdResult(res),
+      onError: (msg) => setStartupCommandFeedback(msg),
+    });
+  }
+
+  useEffect(() => {
+    void phoneBridgeRef.current?.resumeIfAvailable();
+    return () => {
+      phoneBridgeRef.current?.destroy();
+    };
+  }, []);
+
+  const handleCreatePhonePairing = useCallback(async () => {
+    const client = phoneBridgeRef.current;
+    if (!client) return;
+    setCreatingPhonePairing(true);
+    try {
+      const created = await client.createPairing('AM AI Web Command Center');
+      setPhonePairingInfo(created);
+    } catch (err) {
+      setStartupCommandFeedback(
+        err instanceof Error ? err.message : 'Unable to start phone pairing.'
+      );
+    } finally {
+      setCreatingPhonePairing(false);
+    }
+  }, []);
+
+  const handleOpenPhonePanel = useCallback(() => {
+    setIsPhonePanelOpen(true);
+    if (!phoneSession?.claimed && !phonePairingInfo) {
+      void handleCreatePhonePairing();
+    }
+  }, [phoneSession?.claimed, phonePairingInfo, handleCreatePhonePairing]);
   const [chatMediaStageRect, setChatMediaStageRect] = useState<MediaStageRect | null>(null);
   const [ytSearchResults, setYtSearchResults] = useState<YouTubeSearchResponse | null>(null);
   const [isSearchingYouTube, setIsSearchingYouTube] = useState(false);
@@ -3261,6 +3328,134 @@ export const App: React.FC = () => {
 
       setIsExecutingCommand(true);
       try {
+        // Priority Stage 0: Real JARVIS Device, App, Mirror & Dashboard Commands (EN / HI / Hinglish)
+        const jarvisDeviceCmd = parseJarvisDeviceCommand(rawText, language);
+        if (jarvisDeviceCmd) {
+          setStartupCommandFeedback(jarvisDeviceCmd.spokenReply);
+          if (jarvisDeviceCmd.intent === 'WAKE_ACTIVATED') {
+            if (settings.voiceModeEnabled && !settings.voiceMuted) {
+              speakText(jarvisDeviceCmd.spokenReply);
+            }
+            return {
+              handled: true,
+              intent: 'UNKNOWN_COMMAND',
+              status: 'success',
+              spokenReply: jarvisDeviceCmd.spokenReply,
+            };
+          }
+
+          if (jarvisDeviceCmd.intent === 'OPEN_DASHBOARD') {
+            navigateTo('dashboard');
+            if (settings.voiceModeEnabled && !settings.voiceMuted) {
+              speakText(jarvisDeviceCmd.spokenReply);
+            }
+            return {
+              handled: true,
+              intent: 'UNKNOWN_COMMAND',
+              status: 'success',
+              spokenReply: jarvisDeviceCmd.spokenReply,
+            };
+          }
+
+          if (jarvisDeviceCmd.intent === 'STOP_LISTENING') {
+            voiceEngineRef.current?.stopListening();
+            setIsListening(false);
+            setAudioLevel(0);
+            exitHandsFreeMode();
+            if (settings.voiceModeEnabled && !settings.voiceMuted) {
+              speakText(jarvisDeviceCmd.spokenReply);
+            }
+            return {
+              handled: true,
+              intent: 'UNKNOWN_COMMAND',
+              status: 'success',
+              spokenReply: jarvisDeviceCmd.spokenReply,
+            };
+          }
+
+          if (jarvisDeviceCmd.intent === 'CONNECT_PHONE') {
+            handleOpenPhonePanel();
+            if (settings.voiceModeEnabled && !settings.voiceMuted) {
+              speakText(jarvisDeviceCmd.spokenReply);
+            }
+            return {
+              handled: true,
+              intent: 'UNKNOWN_COMMAND',
+              status: 'success',
+              spokenReply: jarvisDeviceCmd.spokenReply,
+            };
+          }
+
+          if (jarvisDeviceCmd.intent === 'DISCONNECT_PHONE') {
+            await phoneBridgeRef.current?.disconnect();
+            setPhonePairingInfo(null);
+            setPhoneRemoteStream(null);
+            setPhoneLatestFrame(null);
+            if (settings.voiceModeEnabled && !settings.voiceMuted) {
+              speakText(jarvisDeviceCmd.spokenReply);
+            }
+            return {
+              handled: true,
+              intent: 'UNKNOWN_COMMAND',
+              status: 'success',
+              spokenReply: jarvisDeviceCmd.spokenReply,
+            };
+          }
+
+          if (jarvisDeviceCmd.requiresPhoneBridge) {
+            const isPhoneConnected = Boolean(phoneSession?.claimed && phoneSession?.connected);
+            if (isPhoneConnected && phoneBridgeRef.current) {
+              if (jarvisDeviceCmd.intent === 'SHOW_PHONE_SCREEN') {
+                setIsPhonePanelOpen(true);
+              }
+              const result = await phoneBridgeRef.current.sendCommand({
+                intent: jarvisDeviceCmd.intent,
+                entity: jarvisDeviceCmd.entity,
+                displayName: jarvisDeviceCmd.displayName,
+                rawText,
+              });
+              const feedbackMsg = result.message || jarvisDeviceCmd.spokenReply;
+              setStartupCommandFeedback(feedbackMsg);
+              if (settings.voiceModeEnabled && !settings.voiceMuted) {
+                speakText(feedbackMsg);
+              }
+              return {
+                handled: true,
+                intent: 'UNKNOWN_COMMAND',
+                status: result.ok ? 'success' : 'error',
+                spokenReply: feedbackMsg,
+              };
+            }
+
+            // If YouTube was requested without explicit "on my phone", let Web YouTube launcher handle it cleanly
+            const entityKey =
+              typeof jarvisDeviceCmd.entity === 'object' && jarvisDeviceCmd.entity
+                ? jarvisDeviceCmd.entity.appKey
+                : null;
+            if (
+              jarvisDeviceCmd.intent === 'OPEN_PHONE_APP' &&
+              entityKey === 'youtube' &&
+              !jarvisDeviceCmd.explicitPhoneTarget
+            ) {
+              // Fall through to AM Player / Web YouTube executor
+            } else {
+              const unpairedReply =
+                'No Android phone is connected yet, Sir. Opening the Phone Pairing panel so you can connect your device.';
+              setStartupCommandFeedback(unpairedReply);
+              handleOpenPhonePanel();
+              if (settings.voiceModeEnabled && !settings.voiceMuted) {
+                speakText(unpairedReply);
+              }
+              return {
+                handled: true,
+                intent: 'UNKNOWN_COMMAND',
+                status: 'clarification',
+                spokenReply: unpairedReply,
+              };
+            }
+          }
+        }
+
         const outcome = await executor.execute({
           rawText,
           source,
@@ -3832,14 +4027,112 @@ export const App: React.FC = () => {
         <OpeningScreen
           telemetry={telemetry}
           connectionState={connectionState}
-          diagnostics={diagnosticsReport}
-          diagnosticsLoading={diagnosticsLoading}
           startupAnimationMode={returningStartupMode}
           language={language}
           reducedMotion={effectiveReducedMotion}
-          powerSaving={Boolean(settings.powerSaving)}
-          localModelReady={localModelReady}
-          onRefreshDiagnostics={() => void refreshDiagnostics()}
+          isListening={isListening}
+          isSpeaking={isSpeaking}
+          isThinking={isThinking || isExecutingCommand}
+          audioLevel={audioLevel}
+          transcript={transcript}
+          lastCommandFeedback={startupCommandFeedback}
+          phoneSession={phoneSession}
+          phoneConnectionStatus={phoneConnectionStatus}
+          onSpeakStartupGreeting={(text, onDone) => {
+            if (settings.voiceMuted || !isSpeechSynthesisSupported()) {
+              onDone(false);
+              return;
+            }
+            unlockBrowserAudio();
+            const engine = voiceEngineRef.current;
+            if (!engine) {
+              onDone(false);
+              return;
+            }
+            let finished = false;
+            const complete = (ok: boolean) => {
+              if (finished) return;
+              finished = true;
+              onDone(ok);
+            };
+            const queued = engine.speak({
+              text,
+              bcp47Lang: JARVIS_LANGUAGES[language].bcp47,
+              voiceUri: settings.selectedVoiceUri || undefined,
+              femaleVoiceEnabled: settings.femaleVoiceEnabled ?? true,
+              neuralTtsEnabled: settings.neuralTtsEnabled ?? true,
+              stylePreset: settings.voiceStylePreset || 'laila_soft',
+              autoDetectLanguage: settings.autoDetectVoiceLanguage ?? true,
+              rate: settings.speechRate,
+              pitch: settings.speechPitch,
+              volume: settings.voiceVolume,
+              onStart: () => {
+                setIsSpeaking(true);
+              },
+              onEnd: () => {
+                setIsSpeaking(false);
+                complete(true);
+              },
+              onError: () => {
+                setIsSpeaking(false);
+                complete(false);
+              },
+            });
+            if (!queued) {
+              complete(false);
+            }
+          }}
+          onStartSingleReplyListen={({ onDecision }) => {
+            if (!isSpeechRecognitionSupported() || !voiceEngineRef.current) {
+              onDecision('SILENCE');
+              return;
+            }
+            let settled = false;
+            let captured = '';
+            const finish = (decision: 'YES' | 'NO' | 'SILENCE') => {
+              if (settled) return;
+              settled = true;
+              window.clearTimeout(silenceTimer);
+              voiceEngineRef.current?.stopListening();
+              setIsListening(false);
+              setAudioLevel(0);
+              onDecision(decision);
+            };
+            const silenceTimer = window.setTimeout(() => {
+              const parsed = parseDashboardPermissionReply(captured);
+              finish(parsed ?? 'SILENCE');
+            }, 7500);
+
+            voiceEngineRef.current.startListening({
+              bcp47Lang: JARVIS_LANGUAGES[language].bcp47,
+              onStart: () => setIsListening(true),
+              onAudioLevel: (rms) => setAudioLevel(rms),
+              onTranscript: (txt, isFinal) => {
+                captured = txt;
+                setTranscript(txt);
+                const decision = parseDashboardPermissionReply(txt);
+                if (decision && isFinal) {
+                  finish(decision);
+                }
+              },
+              onError: () => {
+                finish('SILENCE');
+              },
+              onEnd: () => {
+                const decision = parseDashboardPermissionReply(captured);
+                finish(decision ?? 'SILENCE');
+              },
+            });
+          }}
+          onActivateVoiceCommand={() => {
+            unlockBrowserAudio();
+            startVoiceCapture({ autoNavigateToChat: false });
+          }}
+          onStopVoiceCommand={() => {
+            stopVoiceCapture();
+            stopSpeaking();
+          }}
+          onOpenPhonePanel={handleOpenPhonePanel}
           onInitialize={(unlockAudio = true) => {
             try {
               window.sessionStorage.setItem('am_ai_boot_seen_v1', '1');
@@ -3858,10 +4151,31 @@ export const App: React.FC = () => {
               speakDailySummary({ isStartupAuto: false });
             }
           }}
-          onEnterVoiceMode={() => {
-            unlockBrowserAudio();
-            navigateTo('voice');
-            startVoiceCapture(false);
+          onStayIdle={() => {
+            setStartupCommandFeedback(null);
+          }}
+        />
+        <PhoneMirrorPanel
+          isOpen={isPhonePanelOpen}
+          pairingInfo={phonePairingInfo}
+          session={phoneSession}
+          connectionStatus={phoneConnectionStatus}
+          remoteStream={phoneRemoteStream}
+          latestFrame={phoneLatestFrame}
+          lastCommandResult={phoneLastCmdResult}
+          creatingPairing={creatingPhonePairing}
+          onClose={() => setIsPhonePanelOpen(false)}
+          onCreatePairing={() => void handleCreatePhonePairing()}
+          onDisconnect={() => {
+            void phoneBridgeRef.current?.disconnect();
+            setPhonePairingInfo(null);
+            setPhoneRemoteStream(null);
+            setPhoneLatestFrame(null);
+          }}
+          onSendPhoneCommand={(intent, rawText) => {
+            void phoneBridgeRef.current?.sendCommand({ intent, rawText }).then((res) => {
+              if (res.message) setStartupCommandFeedback(res.message);
+            });
           }}
         />
       </div>
@@ -4194,6 +4508,8 @@ export const App: React.FC = () => {
               isMediaPlaying={mediaState.status === 'playing'}
               weatherCity={settings.weatherCity || ''}
               language={language}
+              phoneConnected={Boolean(phoneSession?.connected)}
+              onOpenPhonePanel={handleOpenPhonePanel}
               onOpenMobileMenu={() => setMobileMenuOpen(true)}
               onUpdateWeatherCity={(city) =>
                 setSettings((prev) => ({ ...prev, weatherCity: city }))
@@ -5331,6 +5647,30 @@ export const App: React.FC = () => {
           onClosePlayer={() => mediaControllerRef.current?.closePlayer()}
         />
       )}
+      {/* Global Android Phone Pairing & Screen Mirror Modal */}
+      <PhoneMirrorPanel
+        isOpen={isPhonePanelOpen}
+        pairingInfo={phonePairingInfo}
+        session={phoneSession}
+        connectionStatus={phoneConnectionStatus}
+        remoteStream={phoneRemoteStream}
+        latestFrame={phoneLatestFrame}
+        lastCommandResult={phoneLastCmdResult}
+        creatingPairing={creatingPhonePairing}
+        onClose={() => setIsPhonePanelOpen(false)}
+        onCreatePairing={() => void handleCreatePhonePairing()}
+        onDisconnect={() => {
+          void phoneBridgeRef.current?.disconnect();
+          setPhonePairingInfo(null);
+          setPhoneRemoteStream(null);
+          setPhoneLatestFrame(null);
+        }}
+        onSendPhoneCommand={(intent, rawText) => {
+          void phoneBridgeRef.current?.sendCommand({ intent, rawText }).then((res) => {
+            if (res.message) setStartupCommandFeedback(res.message);
+          });
+        }}
+      />
     </div>
   );
 };

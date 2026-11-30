@@ -82,6 +82,13 @@ import com.example.openjarvis.OpenJarvisRepository
 import com.example.openjarvis.OpenJarvisRunOutcome
 import com.example.openjarvis.OpenJarvisSearchResult
 import com.example.openjarvis.OpenJarvisUiSnapshot
+import com.example.phone.PhoneActionExecutor
+import com.example.phone.PhoneBridgeManager
+import com.example.phone.PhoneBridgeUiState
+import com.example.voice.DashboardReplyDecision
+import com.example.voice.JarvisDeviceCommand
+import com.example.voice.JarvisDeviceCommandRegistry
+import com.example.voice.JarvisDeviceIntent
 import com.example.voice.JarvisVoiceManager
 import com.example.voice.LocalVoiceCommand
 import com.example.voice.OpenJarvisVoiceDirective
@@ -297,18 +304,27 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
     private val _cloudReloadNonce = MutableStateFlow(0L)
     val cloudReloadNonce: StateFlow<Long> = _cloudReloadNonce.asStateFlow()
 
+    val phoneActionExecutor = PhoneActionExecutor(application)
+
+    private val _isPhoneBridgeDialogOpen = MutableStateFlow(false)
+    val isPhoneBridgeDialogOpen: StateFlow<Boolean> = _isPhoneBridgeDialogOpen.asStateFlow()
+
+    private val _mediaProjectionRequestNonce = MutableStateFlow(0L)
+    val mediaProjectionRequestNonce: StateFlow<Long> = _mediaProjectionRequestNonce.asStateFlow()
+
+    val phoneBridgeManager = PhoneBridgeManager(
+        context = application,
+        scope = viewModelScope,
+        backendUrlProvider = { resolveEffectiveBackendUrl().ifBlank { resolveEffectiveCloudAppUrl() } },
+        onRequestMediaProjection = { _mediaProjectionRequestNonce.value += 1L },
+        onOpenDashboardRequested = { openDashboardFromStartup() }
+    )
+    val phoneBridgeState: StateFlow<PhoneBridgeUiState> = phoneBridgeManager.state
+
+    private var startupReplyTimeoutJob: Job? = null
+
     private fun computeInitialDestination(): ScreenDestination {
-        val cloudEnabled = prefs.getBoolean(KEY_CLOUD_APP_MODE_ENABLED, true)
-        val buildOrMirrorUrl = prefs.getString(KEY_CLOUD_APP_URL, "").orEmpty().trim()
-            .ifBlank { BuildConfig.BACKEND_URL.trim() }
-            .ifBlank { DEFAULT_CLOUD_APP_URL }
-        val hasValidUrl = !buildOrMirrorUrl.equals("UNSET", ignoreCase = true) &&
-            (buildOrMirrorUrl.startsWith("http://") || buildOrMirrorUrl.startsWith("https://"))
-        return if (cloudEnabled && hasValidUrl && networkStateManager.isOnline.value) {
-            ScreenDestination.CLOUD_LIVE
-        } else {
-            ScreenDestination.DASHBOARD
-        }
+        return ScreenDestination.OPENING
     }
 
     private val _currentScreen = MutableStateFlow(computeInitialDestination())
@@ -1292,6 +1308,12 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    fun openDashboardFromStartup() {
+        startupReplyTimeoutJob?.cancel()
+        screenStack.clear()
+        _currentScreen.value = ScreenDestination.DASHBOARD
+    }
+
     fun openCloudLiveWorkspace() {
         updateCloudAppModeEnabled(true)
         screenStack.clear()
@@ -1301,6 +1323,100 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
     fun switchToNativeWorkspace() {
         screenStack.clear()
         _currentScreen.value = ScreenDestination.DASHBOARD
+    }
+
+    fun openPhoneBridgeDialog() {
+        phoneBridgeManager.refreshAccessibilityStatus()
+        _isPhoneBridgeDialogOpen.value = true
+    }
+
+    fun closePhoneBridgeDialog() {
+        _isPhoneBridgeDialogOpen.value = false
+    }
+
+    fun pairPhoneBridge(codeOrQr: String, serverUrl: String) {
+        phoneBridgeManager.pairWithCodeOrQr(codeOrQr, serverUrl)
+    }
+
+    fun disconnectPhoneBridge() {
+        phoneBridgeManager.disconnect()
+    }
+
+    fun requestMediaProjectionCapture() {
+        _mediaProjectionRequestNonce.value += 1L
+    }
+
+    fun onMediaProjectionPermissionResult(resultCode: Int, data: android.content.Intent?) {
+        phoneBridgeManager.onMediaProjectionResult(resultCode, data)
+    }
+
+    fun stopPhoneScreenMirroring() {
+        phoneBridgeManager.stopMirroring()
+    }
+
+    fun openAccessibilitySettings() {
+        phoneBridgeManager.openAccessibilitySettings()
+    }
+
+    fun refreshPhoneAccessibilityStatus() {
+        phoneBridgeManager.refreshAccessibilityStatus()
+    }
+
+    fun speakStartupGreeting(text: String, onDone: () -> Unit) {
+        if (!userPreferences.value.voiceModeEnabled || userPreferences.value.voiceMuted) {
+            onDone()
+            return
+        }
+        var completed = false
+        val finish: () -> Unit = {
+            if (!completed) {
+                completed = true
+                viewModelScope.launch { onDone() }
+            }
+        }
+        val queued = voiceManager.speak(text) { finish() }
+        if (!queued) {
+            finish()
+        }
+    }
+
+    fun startSingleReplyListen(onSilenceTimeout: () -> Unit) {
+        if (!userPreferences.value.voiceModeEnabled) {
+            onSilenceTimeout()
+            return
+        }
+        startupReplyTimeoutJob?.cancel()
+        var settled = false
+        val settleSilence: () -> Unit = {
+            if (!settled) {
+                settled = true
+                startupReplyTimeoutJob?.cancel()
+                voiceManager.stopListening()
+                _voiceErrorMessage.value = null
+                onSilenceTimeout()
+            }
+        }
+
+        startupReplyTimeoutJob = viewModelScope.launch {
+            delay(7500L)
+            settleSilence()
+        }
+
+        voiceManager.startListening(
+            onResult = { resultText ->
+                if (!settled) {
+                    settled = true
+                    startupReplyTimeoutJob?.cancel()
+                    processVoiceInput(resultText)
+                    if (_currentScreen.value == ScreenDestination.OPENING) {
+                        onSilenceTimeout()
+                    }
+                }
+            },
+            onError = { _ ->
+                settleSilence()
+            }
+        )
     }
 
     fun triggerCloudLiveReload() {
@@ -2432,6 +2548,28 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
         consecutiveSilenceRetries = 0
         _voiceErrorMessage.value = null
 
+        // Startup permission reply handling (EN / HI / Hinglish) when on Reactor startup screen
+        if (_currentScreen.value == ScreenDestination.OPENING) {
+            val replyDecision = JarvisDeviceCommandRegistry.parseDashboardPermissionReply(cleaned)
+            if (replyDecision == DashboardReplyDecision.YES) {
+                openDashboardFromStartup()
+                _lastVoiceCommandFeedback.value = "Opening AM AI Dashboard, Sir."
+                speakCommandAck("Opening your AM AI Dashboard, Sir.")
+                return
+            } else if (replyDecision == DashboardReplyDecision.NO) {
+                _lastVoiceCommandFeedback.value = "Staying on holographic reactor, Sir."
+                speakCommandAck("Staying right here on the holographic reactor, Sir.")
+                return
+            }
+        }
+
+        // Priority: Natural JARVIS voice commands & real Android device actions
+        val deviceCmd = JarvisDeviceCommandRegistry.parseJarvisDeviceCommand(cleaned, _selectedLanguage.value)
+        if (deviceCmd != null) {
+            executeJarvisDeviceCommand(deviceCmd)
+            return
+        }
+
         val localCommand = VoiceCommandParser.parse(cleaned)
         if (localCommand != null) {
             executeLocalVoiceCommand(localCommand)
@@ -2492,6 +2630,66 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
         }
 
         sendMessage(cleaned, isVoice = true)
+    }
+
+    private fun executeJarvisDeviceCommand(cmd: JarvisDeviceCommand) {
+        when (cmd.intent) {
+            JarvisDeviceIntent.WAKE_ACTIVATED -> {
+                _lastVoiceCommandFeedback.value = cmd.spokenReply
+                speakCommandAck(cmd.spokenReply)
+            }
+            JarvisDeviceIntent.STOP_LISTENING -> {
+                stopVoiceListening()
+                stopSpeaking()
+                exitContinuousVoiceMode()
+                _lastVoiceCommandFeedback.value = cmd.spokenReply
+            }
+            JarvisDeviceIntent.OPEN_DASHBOARD -> {
+                openDashboardFromStartup()
+                _lastVoiceCommandFeedback.value = cmd.spokenReply
+                speakCommandAck(cmd.spokenReply)
+            }
+            JarvisDeviceIntent.CONNECT_PHONE -> {
+                openPhoneBridgeDialog()
+                _lastVoiceCommandFeedback.value = cmd.spokenReply
+                speakCommandAck(cmd.spokenReply)
+            }
+            JarvisDeviceIntent.DISCONNECT_PHONE -> {
+                disconnectPhoneBridge()
+                _lastVoiceCommandFeedback.value = cmd.spokenReply
+                speakCommandAck(cmd.spokenReply)
+            }
+            JarvisDeviceIntent.SHOW_PHONE_SCREEN -> {
+                requestMediaProjectionCapture()
+                _lastVoiceCommandFeedback.value = cmd.spokenReply
+                speakCommandAck(cmd.spokenReply)
+            }
+            JarvisDeviceIntent.STOP_PHONE_SCREEN -> {
+                stopPhoneScreenMirroring()
+                _lastVoiceCommandFeedback.value = cmd.spokenReply
+                speakCommandAck(cmd.spokenReply)
+            }
+            JarvisDeviceIntent.OPEN_PHONE_APP,
+            JarvisDeviceIntent.OPEN_CAMERA,
+            JarvisDeviceIntent.GO_BACK,
+            JarvisDeviceIntent.GO_HOME,
+            JarvisDeviceIntent.OPEN_RECENTS,
+            JarvisDeviceIntent.CONTROL_MEDIA -> {
+                val execResult = phoneActionExecutor.execute(cmd)
+                logAutomationAction(
+                    action = cmd.intent.name,
+                    target = cmd.displayName,
+                    status = if (execResult.ok) "Executed" else (execResult.code ?: "Failed")
+                )
+                if (execResult.ok) {
+                    _lastVoiceCommandFeedback.value = execResult.message
+                    speakCommandAck(cmd.spokenReply)
+                } else {
+                    _lastVoiceCommandFeedback.value = execResult.message
+                    speakCommandAck(execResult.message)
+                }
+            }
+        }
     }
 
     // YouTube Media Control & Bilingual Voice Command Execution
