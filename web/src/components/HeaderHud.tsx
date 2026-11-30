@@ -13,11 +13,13 @@ import {
   Search,
   Settings,
   ShieldCheck,
+  Smartphone,
   Sparkles,
   Sun,
   UserCheck,
   WifiOff,
   X,
+  Zap,
 } from 'lucide-react';
 import { AGENT_LIST, JARVIS_LANGUAGES } from '../data/agents';
 import { useSharedAiState } from '../context/SharedAiStateContext';
@@ -37,6 +39,7 @@ import {
   ThemeMode,
 } from '../types/jarvis';
 import { ReactorHudState } from '../types/media';
+import { PhoneBridgeSessionSummary } from '../services/phoneBridgeClient';
 import { GlobalAudioVisualizer } from './GlobalAudioVisualizer';
 import { MediaEqualizer } from './MediaEqualizer';
 
@@ -82,6 +85,8 @@ interface HeaderHudProps {
   isMediaPlaying?: boolean;
   isWakeWordActive?: boolean;
   reactorState?: ReactorHudState;
+  phoneSession?: PhoneBridgeSessionSummary | null;
+  onOpenPhonePanel?: () => void;
 }
 
 export const HeaderHud: React.FC<HeaderHudProps> = ({
@@ -124,6 +129,8 @@ export const HeaderHud: React.FC<HeaderHudProps> = ({
   isMediaPlaying = false,
   isWakeWordActive = false,
   reactorState,
+  phoneSession = null,
+  onOpenPhonePanel,
 }) => {
   const { aiState, stateLabel, stateDetail, themePreset } = useSharedAiState();
   const [now, setNow] = useState(() => new Date());
@@ -293,7 +300,11 @@ export const HeaderHud: React.FC<HeaderHudProps> = ({
             data-testid="header-connection-pill"
             onClick={onRetryConnection}
             title="Click to re-verify backend and network status"
-            className={`flex items-center gap-1.5 px-2.5 py-1 rounded-full border font-mono-hud text-[10px] font-bold tracking-wider cursor-pointer transition-opacity hover:opacity-90 ${systemStatusMeta.badgeClass}`}
+            className={`flex items-center gap-1.5 px-2.5 py-1 rounded-full border font-mono-hud text-[10px] font-bold tracking-wider cursor-pointer transition-opacity hover:opacity-90 ${systemStatusMeta.badgeClass} ${
+              connectionState === 'connecting'
+                ? 'animate-pulse shadow-[0_0_12px_rgba(0,229,255,0.35)]'
+                : ''
+            }`}
           >
             {!telemetry.online || connectionState === 'offline' ? (
               <WifiOff className="w-3.5 h-3.5" />
@@ -304,6 +315,26 @@ export const HeaderHud: React.FC<HeaderHudProps> = ({
             )}
             <span>{isOptimal ? 'AM AI: ONLINE' : systemStatusMeta.label}</span>
           </button>
+
+          {phoneSession && phoneSession.claimed && (
+            <button
+              type="button"
+              data-testid="header-phone-status-pill"
+              onClick={onOpenPhonePanel}
+              title={`${phoneSession.deviceName || 'Android Device'} (${phoneSession.deviceModel || 'Android'})${phoneSession.batteryPercent !== null ? ` • Battery: ${phoneSession.batteryPercent}%${phoneSession.batteryCharging ? ' (Charging)' : ''}` : ''} • Status: ${phoneSession.connected ? 'Connected' : 'Waiting'}`}
+              className={`hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border font-mono-hud text-[10px] font-bold tracking-wider cursor-pointer transition-opacity hover:opacity-90 ${
+                phoneSession.connected
+                  ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/45'
+                  : 'bg-amber-500/15 text-amber-300 border-amber-400/45 animate-pulse shadow-[0_0_12px_rgba(255,176,32,0.35)]'
+              }`}
+            >
+              <Smartphone className="w-3.5 h-3.5" />
+              <span>
+                {phoneSession.batteryPercent !== null ? `${phoneSession.batteryPercent}%` : 'PHONE'}
+                {phoneSession.batteryCharging && <Zap className="w-3 h-3 text-amber-300 inline ml-0.5 animate-pulse" />}
+              </span>
+            </button>
+          )}
 
           {/* Active Engine Attribution Pill */}
           <span

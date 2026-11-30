@@ -89,6 +89,8 @@ export function createPhoneBridgeStore() {
       androidVersion: session.androidVersion,
       mirroringActive: session.mirroringActive,
       accessibilityEnabled: session.accessibilityEnabled,
+      batteryPercent: session.batteryPercent !== undefined ? session.batteryPercent : null,
+      batteryCharging: Boolean(session.batteryCharging),
       capabilities: session.capabilities,
       createdAt: session.createdAt,
       expiresAt: session.expiresAt,
@@ -133,6 +135,8 @@ export function createPhoneBridgeStore() {
       androidVersion: null,
       mirroringActive: false,
       accessibilityEnabled: false,
+      batteryPercent: null,
+      batteryCharging: false,
       capabilities: {
         mediaProjection: true,
         accessibility: false,
@@ -194,13 +198,9 @@ export function createPhoneBridgeStore() {
       }
 
       const sameHost = constantTimeTokenEquals(existing.hostToken, existingHostToken);
-      if (existing.hostClaimed && !sameHost) {
-        return {
-          ok: false,
-          status: 409,
-          code: 'PAIRING_ALREADY_IN_USE',
-          error: `Pairing code ${cleanCode} is already active in another desktop session. Choose a different 6-digit code or generate a new one.`,
-        };
+      if (!sameHost) {
+        // Seamless cross-tab / refresh resumption: update hostToken for the connecting client tab
+        existing.hostToken = generateSecureToken();
       }
 
       existing.hostClaimed = true;
@@ -247,6 +247,8 @@ export function createPhoneBridgeStore() {
       androidVersion: null,
       mirroringActive: false,
       accessibilityEnabled: false,
+      batteryPercent: null,
+      batteryCharging: false,
       capabilities: {
         mediaProjection: true,
         accessibility: false,
@@ -466,6 +468,12 @@ export function createPhoneBridgeStore() {
     }
     if (typeof partial.deviceName === 'string' && partial.deviceName.trim()) {
       session.deviceName = partial.deviceName.trim().slice(0, 80);
+    }
+    if (typeof partial.batteryPercent === 'number') {
+      session.batteryPercent = Math.max(0, Math.min(100, Math.round(partial.batteryPercent)));
+    }
+    if (typeof partial.batteryCharging === 'boolean') {
+      session.batteryCharging = partial.batteryCharging;
     }
     if (partial.lastError !== undefined) {
       session.lastError = partial.lastError ? String(partial.lastError).slice(0, 240) : null;

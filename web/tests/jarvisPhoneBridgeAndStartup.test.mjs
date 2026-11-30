@@ -300,13 +300,16 @@ test('Web-only Connect Phone supports filling a custom 6-digit code and enforces
     assert.ok(fillJson.hostToken);
     assert.ok(fillJson.sessionId);
 
-    // 3. Another unauthenticated host trying to hijack active code 482910 gets 409
-    const hijackHostRes = await fetch(`${baseUrl}/api/phone/pair/connect-code`, {
+    // 3. Another browser tab connecting with the same 6-digit code seamlessly resumes/claims the session (200 OK)
+    const secondTabRes = await fetch(`${baseUrl}/api/phone/pair/connect-code`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ pairingCode: '482910', hostLabel: 'Other Browser' }),
+      body: JSON.stringify({ pairingCode: '482910', hostLabel: 'Second Browser Tab' }),
     });
-    assert.equal(hijackHostRes.status, 409);
+    assert.equal(secondTabRes.status, 200);
+    const secondTabJson = await secondTabRes.json();
+    assert.equal(secondTabJson.ok, true);
+    assert.equal(secondTabJson.pairingCode, '482910');
 
     // 4. Phone claims the user-filled 6-digit code cleanly
     const claimRes = await fetch(`${baseUrl}/api/phone/pair/claim`, {

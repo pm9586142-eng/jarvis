@@ -8,6 +8,8 @@ export interface PhoneBridgeSessionSummary {
   androidVersion: string | null;
   mirroringActive: boolean;
   accessibilityEnabled: boolean;
+  batteryPercent: number | null;
+  batteryCharging: boolean;
   capabilities: {
     mediaProjection: boolean;
     accessibility: boolean;

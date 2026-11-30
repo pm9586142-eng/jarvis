@@ -4440,6 +4440,8 @@ export const App: React.FC = () => {
                 telemetry={telemetry}
                 securityReport={securityReport}
                 language={language}
+                phoneSession={phoneSession}
+                onOpenPhonePanel={() => navigateTo('phone_bridge', { navKey: 'phone_bridge' })}
                 reducedMotion={effectiveReducedMotion}
                 isListening={isListening}
                 isSpeaking={isSpeaking}
