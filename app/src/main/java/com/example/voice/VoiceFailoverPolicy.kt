@@ -3,7 +3,7 @@ package com.example.voice
 object ElevenLabsSpec {
     const val VOICE_ID = "ohvvU75FpBEB8fdaLOMh"
     const val VOICE_NAME = "Monika Sogam – Lively E-com Support"
-    const val MODEL_ID = "eleven_flash_v2_5"
+    const val MODEL_ID = "eleven_multilingual_v2"
 }
 
 object VoiceStatusLabels {

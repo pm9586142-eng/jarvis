@@ -21,6 +21,7 @@ import {
   Music2,
   Settings,
   ShieldAlert,
+  Smartphone,
   Sparkles,
   StickyNote,
   Wrench,
@@ -120,6 +121,7 @@ interface SubsystemNavItem {
 }
 
 const SUBSYSTEM_ITEMS: SubsystemNavItem[] = [
+  { id: 'phone_bridge', label: 'Connect Phone', icon: Smartphone },
   { id: 'openjarvis', label: 'OpenJarvis Core', icon: Cpu },
   { id: 'ultron', label: 'ULTRON Hologram AI', icon: Sparkles },
   { id: 'brain_center', label: 'Multi-AI Brain', icon: Database },
@@ -262,6 +264,29 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
             </button>
           );
         })}
+
+        {/* Dedicated Web-Only Connect Phone Feature Entry */}
+        <div className="pt-2">
+          <button
+            type="button"
+            data-testid="nav-connect-phone"
+            onClick={() => {
+              onSelect('phone_bridge', undefined, 'phone_bridge');
+              onCloseMobile();
+            }}
+            title="Connect Phone (Web)"
+            className={`w-full min-h-[44px] flex items-center ${
+              collapsed ? 'justify-center px-2' : 'gap-3 px-3.5'
+            } py-2.5 rounded-xl text-[13px] transition-all cursor-pointer ${
+              activeScreen === 'phone_bridge'
+                ? 'bg-gradient-to-r from-amber-500/20 via-amber-400/10 to-transparent text-amber-100 border border-amber-400/60 shadow-[0_0_20px_rgba(255,176,32,0.18)]'
+                : 'text-amber-200/90 hover:text-amber-100 hover:bg-amber-500/10 border border-amber-500/25'
+            }`}
+          >
+            <Smartphone className="w-4 h-4 shrink-0 text-amber-300" />
+            {!collapsed && <span className="font-medium truncate">Connect Phone</span>}
+          </button>
+        </div>
 
         {/* Collapsible Subsystems Accordion */}
         <div className="pt-3 mt-3 border-t border-cyan-500/15">

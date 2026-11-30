@@ -4,6 +4,7 @@ import {
   CheckCircle2,
   Copy,
   Home,
+  KeyRound,
   Link2,
   MonitorSmartphone,
   RefreshCw,
@@ -30,8 +31,12 @@ interface PhoneMirrorPanelProps {
   latestFrame: MirrorFramePayload | null;
   lastCommandResult: PhoneCommandResult | null;
   creatingPairing: boolean;
+  connectingWithCode?: boolean;
+  codeError?: string | null;
   onClose: () => void;
   onCreatePairing: () => void;
+  onConnectWithCode?: (codeOrQr: string) => Promise<void> | void;
+  onOpenFullWorkspace?: () => void;
   onDisconnect: () => void;
   onSendPhoneCommand: (intent: string, rawText: string) => void;
 }
@@ -88,13 +93,19 @@ export const PhoneMirrorPanel: React.FC<PhoneMirrorPanelProps> = ({
   latestFrame,
   lastCommandResult,
   creatingPairing,
+  connectingWithCode = false,
+  codeError = null,
   onClose,
   onCreatePairing,
+  onConnectWithCode,
+  onOpenFullWorkspace,
   onDisconnect,
   onSendPhoneCommand,
 }) => {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const [copiedCode, setCopiedCode] = useState(false);
+  const [fillCodeInput, setFillCodeInput] = useState('');
+  const [localCodeError, setLocalCodeError] = useState<string | null>(null);
 
   useEffect(() => {
     const el = videoRef.current;
@@ -261,6 +272,73 @@ export const PhoneMirrorPanel: React.FC<PhoneMirrorPanelProps> = ({
                       CREATE PAIRING SESSION
                     </button>
                   </div>
+                )}
+
+                {onConnectWithCode && (
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      const raw = fillCodeInput.trim();
+                      if (!raw) {
+                        setLocalCodeError('Enter a 6-digit code or QR payload.');
+                        return;
+                      }
+                      const digitsOnly = raw.replace(/\s+/g, '');
+                      if (!raw.startsWith('{') && !/^\d{6}$/.test(digitsOnly)) {
+                        setLocalCodeError('Enter a valid 6-digit pairing code (e.g. 482910).');
+                        return;
+                      }
+                      setLocalCodeError(null);
+                      void onConnectWithCode(raw);
+                    }}
+                    data-testid="modal-fill-phone-code-form"
+                    className="pt-3 border-t border-amber-500/20 space-y-2.5"
+                  >
+                    <div className="flex items-center gap-1.5 text-[11px] font-mono-hud text-cyan-200 font-bold">
+                      <KeyRound className="w-3.5 h-3.5 text-[#00E5FF]" />
+                      <span>OR FILL CODE TO CONNECT PHONE</span>
+                    </div>
+                    <div className="flex gap-2">
+                      <input
+                        type="text"
+                        data-testid="modal-fill-phone-code-input"
+                        value={fillCodeInput}
+                        onChange={(e) => {
+                          setFillCodeInput(e.target.value);
+                          if (localCodeError) setLocalCodeError(null);
+                        }}
+                        placeholder="Enter 6-digit code"
+                        aria-label="Enter 6-digit phone pairing code"
+                        className="flex-1 min-w-0 min-h-[42px] rounded-xl bg-[#0D1526] border border-cyan-500/35 focus:border-[#00E5FF] px-3 py-2 font-mono-hud text-sm tracking-[0.16em] text-amber-200 placeholder:text-slate-500 placeholder:tracking-normal focus:outline-none"
+                      />
+                      <button
+                        type="submit"
+                        disabled={connectingWithCode}
+                        data-testid="modal-submit-fill-code-btn"
+                        className="min-h-[42px] px-3.5 rounded-xl bg-[#00E5FF] text-[#02050B] font-display text-[11px] font-black tracking-wider hover:brightness-110 cursor-pointer disabled:opacity-50 shrink-0"
+                      >
+                        {connectingWithCode ? '...' : 'CONNECT'}
+                      </button>
+                    </div>
+                    {(localCodeError || codeError) && (
+                      <p className="text-[11px] font-mono-hud text-rose-300">
+                        {localCodeError || codeError}
+                      </p>
+                    )}
+                  </form>
+                )}
+
+                {onOpenFullWorkspace && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onClose();
+                      onOpenFullWorkspace();
+                    }}
+                    className="w-full min-h-[38px] rounded-xl border border-cyan-500/30 bg-[#071326] text-cyan-200 hover:border-[#00E5FF] font-mono-hud text-[11px] cursor-pointer"
+                  >
+                    OPEN DEDICATED CONNECT PHONE PAGE
+                  </button>
                 )}
               </div>
             ) : (

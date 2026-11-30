@@ -3971,6 +3971,26 @@ expressApp.post('/api/music/generate', async (req, res) => {
     });
   });
 
+  expressApp.post('/api/phone/pair/connect-code', (req, res) => {
+    const pairingCode = req.body?.pairingCode;
+    const sessionId = req.body?.sessionId;
+    const hostLabel = String(req.body?.hostLabel || 'AM AI Desktop').trim();
+    const baseUrl = String(req.body?.baseUrl || '').trim();
+    const existingHostToken = extractPhoneBridgeToken(req);
+
+    const result = phoneBridge.connectWithPairingCode({
+      pairingCode,
+      sessionId,
+      hostLabel,
+      baseUrl,
+      existingHostToken,
+    });
+    if (!result.ok) {
+      return res.status(result.status || 400).json(result);
+    }
+    return res.status(200).json(result);
+  });
+
   expressApp.post('/api/phone/pair/claim', (req, res) => {
     const result = phoneBridge.claimPairingSession({
       pairingCode: req.body?.pairingCode,

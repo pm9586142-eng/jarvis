@@ -159,6 +159,80 @@ export class PhoneBridgeClient {
     return json;
   }
 
+  public async connectWithCode(
+    codeOrQr: string,
+    hostLabel = 'AM AI Web Command Center'
+  ): Promise<PairingCreationResponse & { mode?: string }> {
+    const raw = String(codeOrQr || '').trim();
+    if (!raw) {
+      throw new Error('Enter a 6-digit pairing code or QR JSON payload.');
+    }
+
+    let pairingCode = raw.replace(/\s+/g, '');
+    let sessionId: string | undefined;
+
+    if (raw.startsWith('{')) {
+      try {
+        const parsed = JSON.parse(raw) as {
+          type?: string;
+          pairingCode?: string;
+          sessionId?: string;
+        };
+        if (parsed.type === 'AM_AI_PHONE_PAIR') {
+          pairingCode = String(parsed.pairingCode || '').replace(/\s+/g, '');
+          sessionId = parsed.sessionId ? String(parsed.sessionId).trim() : undefined;
+        }
+      } catch {
+        throw new Error('Invalid QR pairing payload JSON.');
+      }
+    }
+
+    if (!/^\d{6}$/.test(pairingCode)) {
+      throw new Error('Enter a valid 6-digit numeric pairing code (e.g. 482910).');
+    }
+
+    this.closeStreams();
+    const baseUrl =
+      typeof window !== 'undefined' ? window.location.origin : '';
+
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json',
+    };
+    if (this.hostToken) {
+      headers.Authorization = `Bearer ${this.hostToken}`;
+    }
+
+    const res = await fetch(`${this.getApiBase()}/api/phone/pair/connect-code`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        pairingCode,
+        sessionId,
+        hostLabel,
+        baseUrl,
+      }),
+    });
+
+    const json = (await res.json()) as PairingCreationResponse & {
+      ok?: boolean;
+      error?: string;
+      mode?: string;
+    };
+    if (!res.ok || !json.sessionId || !json.hostToken) {
+      throw new Error(json.error || 'Could not connect using that pairing code.');
+    }
+
+    this.sessionId = json.sessionId;
+    this.hostToken = json.hostToken;
+    this.saveToSessionStorage(json.sessionId, json.hostToken);
+    this.callbacks.onSessionUpdate?.(json.session);
+    this.callbacks.onConnectionStatusChange?.(
+      json.session?.connected ? 'connected' : 'waiting_pair'
+    );
+    this.openEventStream();
+    return json;
+  }
+
   private openEventStream(): void {
     if (this.destroyed || !this.sessionId || !this.hostToken || typeof EventSource === 'undefined') {
       return;

@@ -171,6 +171,7 @@ const MusicStudioView = React.lazy(() =>
 const OrbitalGameView = React.lazy(() =>
   import('./views/OrbitalGameView').then((m) => ({ default: m.OrbitalGameView }))
 );
+import { PhoneConnectView } from './views/PhoneConnectView';
 import { PluginsView } from './views/PluginsView';
 import { ProductivityView } from './views/ProductivityView';
 const ResearchStudioView = React.lazy(() =>
@@ -238,6 +239,10 @@ const SCREEN_META: Record<Exclude<ScreenId, 'opening'>, { title: string; subtitl
     title: 'OPENJARVIS CORE WORKSPACE',
     subtitle: '10 Assistants • 6 Engines • Hybrid RAG (BM25/Vector/ColBERT) • Learning Traces',
   },
+  phone_bridge: {
+    title: 'CONNECT ANDROID PHONE',
+    subtitle: 'Fill 6-Digit Code or Scan QR • Live Screen Mirror & Remote Device Actions',
+  },
   settings: { title: 'SYSTEM SETTINGS', subtitle: 'AM AI Voice, Multi-AI Brain, Dual Theme, Sync & Security PIN' },
 };
 
@@ -263,6 +268,7 @@ const VALID_SCREENS = new Set<ScreenId>([
   'music_studio',
   'ultron',
   'openjarvis',
+  'phone_bridge',
   'settings',
 ]);
 
@@ -662,6 +668,8 @@ export const App: React.FC = () => {
   const [phoneLastCmdResult, setPhoneLastCmdResult] = useState<PhoneCommandResult | null>(null);
   const [isPhonePanelOpen, setIsPhonePanelOpen] = useState(false);
   const [creatingPhonePairing, setCreatingPhonePairing] = useState(false);
+  const [connectingPhoneWithCode, setConnectingPhoneWithCode] = useState(false);
+  const [phoneCodeError, setPhoneCodeError] = useState<string | null>(null);
   const [startupCommandFeedback, setStartupCommandFeedback] = useState<string | null>(null);
 
   const phoneBridgeRef = useRef<PhoneBridgeClient | null>(null);
@@ -687,6 +695,7 @@ export const App: React.FC = () => {
     const client = phoneBridgeRef.current;
     if (!client) return;
     setCreatingPhonePairing(true);
+    setPhoneCodeError(null);
     try {
       const created = await client.createPairing('AM AI Web Command Center');
       setPhonePairingInfo(created);
@@ -698,6 +707,34 @@ export const App: React.FC = () => {
       setCreatingPhonePairing(false);
     }
   }, []);
+
+  const handleConnectPhoneWithCode = useCallback(
+    async (codeOrQr: string, deviceNickname?: string) => {
+      const client = phoneBridgeRef.current;
+      if (!client) return;
+      setConnectingPhoneWithCode(true);
+      setPhoneCodeError(null);
+      try {
+        const hostLabel = deviceNickname?.trim()
+          ? `AM AI Web (${deviceNickname.trim()})`
+          : 'AM AI Web Command Center';
+        const connected = await client.connectWithCode(codeOrQr, hostLabel);
+        setPhonePairingInfo(connected);
+        setStartupCommandFeedback(
+          connected.mode === 'connected_existing_phone'
+            ? `Connected directly to Android phone via code ${connected.pairingCode}.`
+            : `Pairing code ${connected.pairingCode} is ready. Enter it on your Android phone to link.`
+        );
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Unable to connect with that pairing code.';
+        setPhoneCodeError(msg);
+        setStartupCommandFeedback(msg);
+      } finally {
+        setConnectingPhoneWithCode(false);
+      }
+    },
+    []
+  );
 
   const handleOpenPhonePanel = useCallback(() => {
     setIsPhonePanelOpen(true);
@@ -3374,7 +3411,11 @@ export const App: React.FC = () => {
           }
 
           if (jarvisDeviceCmd.intent === 'CONNECT_PHONE') {
-            handleOpenPhonePanel();
+            if (activeScreen === 'opening') {
+              handleOpenPhonePanel();
+            } else {
+              navigateTo('phone_bridge', { navKey: 'phone_bridge' });
+            }
             if (settings.voiceModeEnabled && !settings.voiceMuted) {
               speakText(jarvisDeviceCmd.spokenReply);
             }
@@ -3406,7 +3447,11 @@ export const App: React.FC = () => {
             const isPhoneConnected = Boolean(phoneSession?.claimed && phoneSession?.connected);
             if (isPhoneConnected && phoneBridgeRef.current) {
               if (jarvisDeviceCmd.intent === 'SHOW_PHONE_SCREEN') {
-                setIsPhonePanelOpen(true);
+                if (activeScreen === 'opening') {
+                  setIsPhonePanelOpen(true);
+                } else {
+                  navigateTo('phone_bridge', { navKey: 'phone_bridge' });
+                }
               }
               const result = await phoneBridgeRef.current.sendCommand({
                 intent: jarvisDeviceCmd.intent,
@@ -3440,9 +3485,13 @@ export const App: React.FC = () => {
               // Fall through to AM Player / Web YouTube executor
             } else {
               const unpairedReply =
-                'No Android phone is connected yet, Sir. Opening the Phone Pairing panel so you can connect your device.';
+                'No Android phone is connected yet, Sir. Opening the Connect Phone page so you can enter or scan the pairing code.';
               setStartupCommandFeedback(unpairedReply);
-              handleOpenPhonePanel();
+              if (activeScreen === 'opening') {
+                handleOpenPhonePanel();
+              } else {
+                navigateTo('phone_bridge', { navKey: 'phone_bridge' });
+              }
               if (settings.voiceModeEnabled && !settings.voiceMuted) {
                 speakText(unpairedReply);
               }
@@ -4164,13 +4213,21 @@ export const App: React.FC = () => {
           latestFrame={phoneLatestFrame}
           lastCommandResult={phoneLastCmdResult}
           creatingPairing={creatingPhonePairing}
+          connectingWithCode={connectingPhoneWithCode}
+          codeError={phoneCodeError}
           onClose={() => setIsPhonePanelOpen(false)}
           onCreatePairing={() => void handleCreatePhonePairing()}
+          onConnectWithCode={handleConnectPhoneWithCode}
+          onOpenFullWorkspace={() => {
+            setIsPhonePanelOpen(false);
+            navigateTo('phone_bridge', { navKey: 'phone_bridge' });
+          }}
           onDisconnect={() => {
             void phoneBridgeRef.current?.disconnect();
             setPhonePairingInfo(null);
             setPhoneRemoteStream(null);
             setPhoneLatestFrame(null);
+            setPhoneCodeError(null);
           }}
           onSendPhoneCommand={(intent, rawText) => {
             void phoneBridgeRef.current?.sendCommand({ intent, rawText }).then((res) => {
@@ -4509,7 +4566,7 @@ export const App: React.FC = () => {
               weatherCity={settings.weatherCity || ''}
               language={language}
               phoneConnected={Boolean(phoneSession?.connected)}
-              onOpenPhonePanel={handleOpenPhonePanel}
+              onOpenPhonePanel={() => navigateTo('phone_bridge', { navKey: 'phone_bridge' })}
               onOpenMobileMenu={() => setMobileMenuOpen(true)}
               onUpdateWeatherCity={(city) =>
                 setSettings((prev) => ({ ...prev, weatherCity: city }))
@@ -5269,6 +5326,37 @@ export const App: React.FC = () => {
             </Suspense>
           )}
 
+          {activeScreen === 'phone_bridge' && (
+            <PhoneConnectView
+              pairingInfo={phonePairingInfo}
+              session={phoneSession}
+              connectionStatus={phoneConnectionStatus}
+              remoteStream={phoneRemoteStream}
+              latestFrame={phoneLatestFrame}
+              lastCommandResult={phoneLastCmdResult}
+              creatingPairing={creatingPhonePairing}
+              connectingWithCode={connectingPhoneWithCode}
+              codeError={phoneCodeError}
+              onCreatePairing={() => void handleCreatePhonePairing()}
+              onConnectWithCode={handleConnectPhoneWithCode}
+              onDisconnect={() => {
+                void phoneBridgeRef.current?.disconnect();
+                setPhonePairingInfo(null);
+                setPhoneRemoteStream(null);
+                setPhoneLatestFrame(null);
+                setPhoneCodeError(null);
+              }}
+              onSendPhoneCommand={(intent, rawText, entity) => {
+                void phoneBridgeRef.current
+                  ?.sendCommand({ intent, rawText, entity })
+                  .then((res) => {
+                    if (res.message) setStartupCommandFeedback(res.message);
+                  });
+              }}
+              onBackToDashboard={() => navigateTo('dashboard', { navKey: 'home' })}
+            />
+          )}
+
           {activeScreen === 'settings' && (
             <SettingsView
               settings={settings}
@@ -5657,13 +5745,21 @@ export const App: React.FC = () => {
         latestFrame={phoneLatestFrame}
         lastCommandResult={phoneLastCmdResult}
         creatingPairing={creatingPhonePairing}
+        connectingWithCode={connectingPhoneWithCode}
+        codeError={phoneCodeError}
         onClose={() => setIsPhonePanelOpen(false)}
         onCreatePairing={() => void handleCreatePhonePairing()}
+        onConnectWithCode={handleConnectPhoneWithCode}
+        onOpenFullWorkspace={() => {
+          setIsPhonePanelOpen(false);
+          navigateTo('phone_bridge', { navKey: 'phone_bridge' });
+        }}
         onDisconnect={() => {
           void phoneBridgeRef.current?.disconnect();
           setPhonePairingInfo(null);
           setPhoneRemoteStream(null);
           setPhoneLatestFrame(null);
+          setPhoneCodeError(null);
         }}
         onSendPhoneCommand={(intent, rawText) => {
           void phoneBridgeRef.current?.sendCommand({ intent, rawText }).then((res) => {

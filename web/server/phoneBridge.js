@@ -126,6 +126,7 @@ export function createPhoneBridgeStore() {
       hostToken,
       deviceToken,
       claimed: false,
+      hostClaimed: true,
       connected: false,
       deviceName: null,
       deviceModel: null,
@@ -153,6 +154,122 @@ export function createPhoneBridgeStore() {
     return {
       sessionId,
       pairingCode,
+      hostToken,
+      qrPayload,
+      expiresAt,
+      session: getPublicSessionSummary(session),
+    };
+  }
+
+  function connectWithPairingCode({
+    pairingCode,
+    sessionId,
+    hostLabel = 'AM AI Desktop',
+    baseUrl = '',
+    existingHostToken = '',
+  } = {}) {
+    cleanupExpired();
+
+    const cleanCode = String(pairingCode || '').replace(/\s+/g, '').trim();
+    if (!/^\d{6}$/.test(cleanCode)) {
+      return {
+        ok: false,
+        status: 400,
+        code: 'INVALID_PAIRING_CODE',
+        error: 'Enter a valid 6-digit pairing code.',
+      };
+    }
+
+    const resolvedId = sessionId || pairingCodeToSessionId.get(cleanCode);
+    const existing = resolvedId ? sessions.get(resolvedId) : null;
+
+    if (existing) {
+      if (existing.pairingCode !== cleanCode) {
+        return {
+          ok: false,
+          status: 403,
+          code: 'PAIRING_CODE_MISMATCH',
+          error: 'Pairing code does not match the target session.',
+        };
+      }
+
+      const sameHost = constantTimeTokenEquals(existing.hostToken, existingHostToken);
+      if (existing.hostClaimed && !sameHost) {
+        return {
+          ok: false,
+          status: 409,
+          code: 'PAIRING_ALREADY_IN_USE',
+          error: `Pairing code ${cleanCode} is already active in another desktop session. Choose a different 6-digit code or generate a new one.`,
+        };
+      }
+
+      existing.hostClaimed = true;
+      existing.hostLabel = String(hostLabel || existing.hostLabel || 'AM AI Desktop').slice(0, 80);
+      existing.lastSeenAt = Date.now();
+      return {
+        ok: true,
+        mode: existing.claimed ? 'connected_existing_phone' : 'resumed_session',
+        sessionId: existing.sessionId,
+        pairingCode: existing.pairingCode,
+        hostToken: existing.hostToken,
+        qrPayload: existing.qrPayload,
+        expiresAt: existing.expiresAt,
+        session: getPublicSessionSummary(existing),
+      };
+    }
+
+    const newSessionId = crypto.randomUUID();
+    const hostToken = generateSecureToken();
+    const deviceToken = generateSecureToken();
+    const now = Date.now();
+    const expiresAt = now + PAIRING_TTL_MS;
+
+    const qrPayload = JSON.stringify({
+      type: 'AM_AI_PHONE_PAIR',
+      version: 1,
+      sessionId: newSessionId,
+      pairingCode: cleanCode,
+      baseUrl: baseUrl || undefined,
+      expiresAt,
+    });
+
+    const session = {
+      sessionId: newSessionId,
+      pairingCode: cleanCode,
+      hostLabel: String(hostLabel || 'AM AI Desktop').slice(0, 80),
+      hostToken,
+      deviceToken,
+      claimed: false,
+      hostClaimed: true,
+      connected: false,
+      deviceName: null,
+      deviceModel: null,
+      androidVersion: null,
+      mirroringActive: false,
+      accessibilityEnabled: false,
+      capabilities: {
+        mediaProjection: true,
+        accessibility: false,
+        appLauncher: true,
+      },
+      createdAt: now,
+      expiresAt,
+      lastSeenAt: now,
+      lastError: null,
+      qrPayload,
+      pendingCommands: new Map(),
+      hostSubscribers: new Set(),
+      deviceSubscribers: new Set(),
+    };
+
+    sessions.set(newSessionId, session);
+    pairingCodeToSessionId.set(cleanCode, newSessionId);
+
+    return {
+      ok: true,
+      mode: 'created_with_code',
+      sessionId: newSessionId,
+      pairingCode: cleanCode,
       hostToken,
       qrPayload,
       expiresAt,
@@ -383,6 +500,7 @@ export function createPhoneBridgeStore() {
 
   return {
     createPairingSession,
+    connectWithPairingCode,
     claimPairingSession,
     authenticateRequest,
     subscribeSse,

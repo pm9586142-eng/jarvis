@@ -24,6 +24,7 @@ export type ScreenId =
   | 'media_control'
   | 'ultron'
   | 'openjarvis'
+  | 'phone_bridge'
   | 'settings';
 
 export type ThemeMode = 'dark' | 'light' | 'system';

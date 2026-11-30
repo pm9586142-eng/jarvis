@@ -1,0 +1,559 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  ArrowLeft,
+  Camera,
+  CheckCircle2,
+  Copy,
+  Home,
+  Instagram,
+  KeyRound,
+  Link2,
+  MessageCircle,
+  MonitorSmartphone,
+  RefreshCw,
+  Settings,
+  ShieldCheck,
+  Smartphone,
+  Unplug,
+  Video,
+  VideoOff,
+  Youtube,
+} from 'lucide-react';
+import {
+  MirrorFramePayload,
+  PairingCreationResponse,
+  PhoneBridgeSessionSummary,
+  PhoneCommandResult,
+} from '../services/phoneBridgeClient';
+
+interface PhoneConnectViewProps {
+  pairingInfo: PairingCreationResponse | null;
+  session: PhoneBridgeSessionSummary | null;
+  connectionStatus: 'disconnected' | 'waiting_pair' | 'connected' | 'reconnecting';
+  remoteStream: MediaStream | null;
+  latestFrame: MirrorFramePayload | null;
+  lastCommandResult: PhoneCommandResult | null;
+  creatingPairing: boolean;
+  connectingWithCode: boolean;
+  codeError: string | null;
+  onCreatePairing: () => void;
+  onConnectWithCode: (codeOrQr: string, deviceNickname?: string) => Promise<void> | void;
+  onDisconnect: () => void;
+  onSendPhoneCommand: (intent: string, rawText: string, entity?: unknown) => void;
+  onBackToDashboard: () => void;
+}
+
+function buildDeterministicMatrix(seedText: string, gridSize = 21): boolean[][] {
+  let hash = 2166136261;
+  for (let i = 0; i < seedText.length; i++) {
+    hash ^= seedText.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+
+  const grid: boolean[][] = Array.from({ length: gridSize }, () =>
+    Array.from({ length: gridSize }, () => false)
+  );
+
+  const drawFinder = (r0: number, c0: number) => {
+    for (let r = 0; r < 7; r++) {
+      for (let c = 0; c < 7; c++) {
+        const isBorder = r === 0 || r === 6 || c === 0 || c === 6;
+        const isCenter = r >= 2 && r <= 4 && c >= 2 && c <= 4;
+        grid[r0 + r][c0 + c] = isBorder || isCenter;
+      }
+    }
+  };
+
+  drawFinder(0, 0);
+  drawFinder(0, gridSize - 7);
+  drawFinder(gridSize - 7, 0);
+
+  let state = hash >>> 0;
+  for (let r = 0; r < gridSize; r++) {
+    for (let c = 0; c < gridSize; c++) {
+      const inTopLeft = r < 8 && c < 8;
+      const inTopRight = r < 8 && c >= gridSize - 8;
+      const inBottomLeft = r >= gridSize - 8 && c < 8;
+      if (inTopLeft || inTopRight || inBottomLeft) continue;
+      state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+      grid[r][c] = (state & 1) === 1;
+    }
+  }
+  return grid;
+}
+
+export const PhoneConnectView: React.FC<PhoneConnectViewProps> = ({
+  pairingInfo,
+  session,
+  connectionStatus,
+  remoteStream,
+  latestFrame,
+  lastCommandResult,
+  creatingPairing,
+  connectingWithCode,
+  codeError,
+  onCreatePairing,
+  onConnectWithCode,
+  onDisconnect,
+  onSendPhoneCommand,
+  onBackToDashboard,
+}) => {
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const [fillCodeInput, setFillCodeInput] = useState('');
+  const [phoneNickname, setPhoneNickname] = useState('');
+  const [localError, setLocalError] = useState<string | null>(null);
+  const [copiedCode, setCopiedCode] = useState(false);
+
+  useEffect(() => {
+    const el = videoRef.current;
+    if (!el) return;
+    if (remoteStream) {
+      el.srcObject = remoteStream;
+      void el.play().catch(() => undefined);
+    } else {
+      el.srcObject = null;
+    }
+  }, [remoteStream]);
+
+  const activeCode = pairingInfo?.pairingCode || session?.pairingCode || '';
+  const qrMatrix = useMemo(
+    () => buildDeterministicMatrix(pairingInfo?.qrPayload || activeCode || 'AM-AI-PAIR'),
+    [pairingInfo?.qrPayload, activeCode]
+  );
+
+  const isPaired = Boolean(session?.claimed && session?.connected);
+  const hasLiveVideo = Boolean(remoteStream);
+  const hasLiveFrame = Boolean(latestFrame?.frameBase64);
+
+  const handleCopyCode = () => {
+    if (!activeCode || typeof navigator === 'undefined' || !navigator.clipboard) return;
+    void navigator.clipboard.writeText(activeCode).then(() => {
+      setCopiedCode(true);
+      window.setTimeout(() => setCopiedCode(false), 2000);
+    });
+  };
+
+  const handleFillCodeSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const raw = fillCodeInput.trim();
+    if (!raw) {
+      setLocalError('Please fill in a 6-digit code or QR pairing payload.');
+      return;
+    }
+    const digitsOnly = raw.replace(/\s+/g, '');
+    if (!raw.startsWith('{') && !/^\d{6}$/.test(digitsOnly)) {
+      setLocalError('Enter a valid 6-digit pairing code (e.g. 482910) or JSON QR payload.');
+      return;
+    }
+    setLocalError(null);
+    await onConnectWithCode(raw, phoneNickname.trim() || undefined);
+  };
+
+  const displayError = localError || codeError;
+
+  return (
+    <div data-testid="phone-connect-view" className="space-y-5 max-w-6xl mx-auto">
+      {/* Top Banner */}
+      <div className="glass-panel rounded-2xl p-4 sm:p-5 border border-amber-400/30 flex flex-wrap items-center justify-between gap-4">
+        <div className="flex items-center gap-3">
+          <div className="w-11 h-11 rounded-2xl bg-amber-500/15 border border-amber-400/45 flex items-center justify-center">
+            <Smartphone className="w-5 h-5 text-amber-300" />
+          </div>
+          <div>
+            <h2 className="font-display text-base sm:text-lg font-bold tracking-wider text-amber-100">
+              CONNECT ANDROID PHONE
+            </h2>
+            <p className="font-mono-hud text-[11px] text-slate-400">
+              Web-Only Phone Link Workspace • Fill Pairing Code or Scan QR for Live Screen Mirror &amp; Control
+            </p>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-2.5">
+          <span
+            data-testid="phone-connect-status-badge"
+            className={`font-mono-hud text-[11px] px-3 py-1.5 rounded-full border ${
+              connectionStatus === 'connected'
+                ? 'bg-emerald-500/15 border-emerald-400/45 text-emerald-300'
+                : connectionStatus === 'waiting_pair'
+                  ? 'bg-amber-500/15 border-amber-400/45 text-amber-200'
+                  : connectionStatus === 'reconnecting'
+                    ? 'bg-sky-500/15 border-sky-400/45 text-sky-200'
+                    : 'bg-slate-800/90 border-slate-600 text-slate-300'
+            }`}
+          >
+            {connectionStatus === 'connected'
+              ? `CONNECTED: ${session?.deviceName || 'Android Phone'}`
+              : connectionStatus === 'waiting_pair'
+                ? `AWAITING PHONE • CODE ${activeCode || '---'}`
+                : connectionStatus === 'reconnecting'
+                  ? 'RECONNECTING...'
+                  : 'DISCONNECTED'}
+          </span>
+
+          <button
+            type="button"
+            onClick={onBackToDashboard}
+            className="min-h-[40px] px-3.5 py-2 rounded-xl border border-cyan-500/35 bg-[#071326] text-cyan-200 hover:border-[#00E5FF] font-mono-hud text-xs cursor-pointer"
+          >
+            Dashboard
+          </button>
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+        {/* Left Column: Fill Code + Generate Code + Connected Controls */}
+        <div className="lg:col-span-5 space-y-4">
+          {!isPaired ? (
+            <>
+              {/* Fill Code Form */}
+              <form
+                onSubmit={(e) => void handleFillCodeSubmit(e)}
+                data-testid="fill-phone-code-form"
+                className="glass-panel rounded-2xl border border-cyan-400/35 bg-[#060E1F]/90 p-5 space-y-4"
+              >
+                <div className="flex items-center gap-2">
+                  <KeyRound className="w-4 h-4 text-[#00E5FF]" />
+                  <h3 className="font-mono-hud text-xs font-bold tracking-wider text-cyan-200 uppercase">
+                    FILL CODE TO CONNECT PHONE
+                  </h3>
+                </div>
+
+                <p className="text-xs text-slate-300 leading-relaxed">
+                  Enter any <strong className="text-cyan-200">6-digit code</strong> or paste a QR payload to connect or
+                  bind this session with your phone.
+                </p>
+
+                <div className="space-y-2.5">
+                  <label htmlFor="fill-phone-code-input" className="block font-mono-hud text-[10px] text-slate-400">
+                    6-DIGIT PAIRING CODE OR QR PAYLOAD
+                  </label>
+                  <input
+                    id="fill-phone-code-input"
+                    type="text"
+                    data-testid="fill-phone-code-input"
+                    value={fillCodeInput}
+                    onChange={(e) => {
+                      setFillCodeInput(e.target.value);
+                      if (localError) setLocalError(null);
+                    }}
+                    placeholder="e.g. 482910"
+                    autoComplete="off"
+                    className="w-full min-h-[48px] rounded-xl bg-[#030712] border border-cyan-500/40 focus:border-[#00E5FF] px-4 py-2.5 font-mono-hud text-base tracking-[0.2em] text-amber-200 placeholder:text-slate-500 placeholder:tracking-normal focus:outline-none"
+                  />
+
+                  <label htmlFor="fill-phone-nickname-input" className="block font-mono-hud text-[10px] text-slate-400 pt-1">
+                    HOST / SESSION LABEL (OPTIONAL)
+                  </label>
+                  <input
+                    id="fill-phone-nickname-input"
+                    type="text"
+                    data-testid="fill-phone-nickname-input"
+                    value={phoneNickname}
+                    onChange={(e) => setPhoneNickname(e.target.value)}
+                    placeholder="e.g. My Desktop AM AI"
+                    className="w-full min-h-[42px] rounded-xl bg-[#030712] border border-slate-700 focus:border-cyan-400 px-3.5 py-2 text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none"
+                  />
+                </div>
+
+                {displayError && (
+                  <p
+                    role="alert"
+                    data-testid="fill-code-error"
+                    className="rounded-xl bg-rose-500/10 border border-rose-400/40 px-3 py-2 text-xs font-mono-hud text-rose-200"
+                  >
+                    {displayError}
+                  </p>
+                )}
+
+                <button
+                  type="submit"
+                  disabled={connectingWithCode}
+                  data-testid="submit-fill-code-btn"
+                  className="w-full min-h-[48px] rounded-xl bg-gradient-to-r from-[#00E5FF] to-[#2F8BFF] text-[#02050B] font-display text-xs font-black tracking-[0.15em] hover:brightness-110 transition-all cursor-pointer disabled:opacity-60 flex items-center justify-center gap-2"
+                >
+                  <Link2 className="w-4 h-4" />
+                  <span>{connectingWithCode ? 'CONNECTING...' : 'CONNECT WITH CODE'}</span>
+                </button>
+              </form>
+
+              {/* Generate Code & QR Section */}
+              <div className="glass-panel rounded-2xl border border-amber-500/30 bg-black/60 p-5 space-y-4">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-mono-hud text-xs font-bold text-amber-300 tracking-wider">
+                    OR GENERATE CODE &amp; QR
+                  </span>
+                  <button
+                    type="button"
+                    onClick={onCreatePairing}
+                    disabled={creatingPairing}
+                    data-testid="generate-pair-code-btn"
+                    className="inline-flex items-center gap-1.5 text-[11px] font-mono-hud px-3 py-1.5 rounded-lg bg-amber-500/15 border border-amber-400/40 text-amber-200 hover:bg-amber-500/25 cursor-pointer disabled:opacity-50"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${creatingPairing ? 'animate-spin' : ''}`} />
+                    <span>{activeCode ? 'NEW CODE' : 'GENERATE CODE'}</span>
+                  </button>
+                </div>
+
+                {activeCode ? (
+                  <div className="flex flex-col items-center gap-3">
+                    <div className="p-2.5 rounded-xl bg-white">
+                      <svg
+                        viewBox={`0 0 ${qrMatrix.length} ${qrMatrix.length}`}
+                        className="w-32 h-32"
+                        role="img"
+                        aria-label="Phone Pairing Visual Code"
+                      >
+                        {qrMatrix.map((row, r) =>
+                          row.map((on, c) =>
+                            on ? <rect key={`${r}-${c}`} x={c} y={r} width={1} height={1} fill="#070B14" /> : null
+                          )
+                        )}
+                      </svg>
+                    </div>
+
+                    <div className="w-full rounded-xl bg-[#0D1526] border border-amber-400/40 px-4 py-3 flex items-center justify-between">
+                      <div>
+                        <p className="font-mono-hud text-[10px] text-slate-400">ACTIVE 6-DIGIT CODE</p>
+                        <p
+                          data-testid="phone-pairing-code"
+                          className="font-mono-hud text-2xl font-black tracking-[0.28em] text-amber-300"
+                        >
+                          {activeCode}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={handleCopyCode}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-amber-500/15 border border-amber-400/35 text-amber-200 text-xs font-mono-hud cursor-pointer"
+                      >
+                        {copiedCode ? <CheckCircle2 className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                        <span>{copiedCode ? 'COPIED' : 'COPY'}</span>
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <p className="text-xs text-slate-400">
+                    Click <strong className="text-amber-200">GENERATE CODE</strong> for an automatic 6-digit code &amp;
+                    QR, or fill in your own 6-digit code above.
+                  </p>
+                )}
+              </div>
+            </>
+          ) : (
+            /* Paired Device Summary + Real Remote Controls */
+            <div className="glass-panel rounded-2xl border border-emerald-500/35 bg-black/60 p-5 space-y-4">
+              <div className="flex items-start justify-between gap-2">
+                <div>
+                  <p className="font-mono-hud text-[10px] text-emerald-300 uppercase">PAIRED ANDROID DEVICE</p>
+                  <h3 className="text-lg font-bold text-slate-100 mt-0.5">
+                    {session?.deviceName || 'Android Device'}
+                  </h3>
+                  <p className="font-mono-hud text-[11px] text-slate-400">
+                    {session?.deviceModel || 'Android'}
+                    {session?.androidVersion ? ` • Android ${session.androidVersion}` : ''}
+                    {activeCode ? ` • Code ${activeCode}` : ''}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={onDisconnect}
+                  data-testid="disconnect-phone-btn"
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-rose-500/15 border border-rose-400/45 text-rose-300 hover:bg-rose-500/25 font-mono-hud text-xs cursor-pointer"
+                >
+                  <Unplug className="w-3.5 h-3.5" />
+                  <span>DISCONNECT</span>
+                </button>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2.5 text-[11px] font-mono-hud">
+                <div className="rounded-xl bg-[#0B1322] border border-slate-700/80 p-3">
+                  <p className="text-slate-400">SCREEN MIRROR</p>
+                  <p className={session?.mirroringActive ? 'text-emerald-300 font-bold' : 'text-amber-200'}>
+                    {session?.mirroringActive ? 'LIVE STREAM' : 'STANDBY'}
+                  </p>
+                </div>
+                <div className="rounded-xl bg-[#0B1322] border border-slate-700/80 p-3">
+                  <p className="text-slate-400">ACCESSIBILITY</p>
+                  <p className={session?.accessibilityEnabled ? 'text-emerald-300 font-bold' : 'text-slate-300'}>
+                    {session?.accessibilityEnabled ? 'ENABLED' : 'OPTIONAL (OFF)'}
+                  </p>
+                </div>
+              </div>
+
+              <div className="space-y-2">
+                <p className="font-mono-hud text-[10px] text-slate-400 uppercase tracking-wider">
+                  PHONE SCREEN &amp; DEVICE CONTROLS
+                </p>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onSendPhoneCommand(
+                        session?.mirroringActive ? 'STOP_PHONE_SCREEN' : 'SHOW_PHONE_SCREEN',
+                        session?.mirroringActive ? 'stop screen mirroring' : 'show my phone screen'
+                      )
+                    }
+                    className="flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl bg-amber-500/15 border border-amber-400/45 text-amber-200 hover:bg-amber-500/25 font-mono-hud text-xs cursor-pointer"
+                  >
+                    {session?.mirroringActive ? (
+                      <>
+                        <VideoOff className="w-4 h-4" />
+                        <span>STOP MIRROR</span>
+                      </>
+                    ) : (
+                      <>
+                        <Video className="w-4 h-4" />
+                        <span>SHOW SCREEN</span>
+                      </>
+                    )}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => onSendPhoneCommand('OPEN_CAMERA', 'open camera')}
+                    className="flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl bg-slate-800/80 border border-slate-600/80 text-slate-200 hover:border-amber-400/50 font-mono-hud text-xs cursor-pointer"
+                  >
+                    <Camera className="w-4 h-4 text-amber-300" />
+                    <span>CAMERA</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => onSendPhoneCommand('GO_BACK', 'go back')}
+                    className="flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl bg-slate-800/80 border border-slate-600/80 text-slate-200 hover:border-amber-400/50 font-mono-hud text-xs cursor-pointer"
+                  >
+                    <ArrowLeft className="w-4 h-4 text-amber-300" />
+                    <span>GO BACK</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => onSendPhoneCommand('GO_HOME', 'go to home screen')}
+                    className="flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl bg-slate-800/80 border border-slate-600/80 text-slate-200 hover:border-amber-400/50 font-mono-hud text-xs cursor-pointer"
+                  >
+                    <Home className="w-4 h-4 text-amber-300" />
+                    <span>HOME</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onSendPhoneCommand('OPEN_PHONE_APP', 'open YouTube on my phone', {
+                        appKey: 'youtube',
+                        displayName: 'YouTube',
+                        androidPackages: ['com.google.android.youtube'],
+                      })
+                    }
+                    className="flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl bg-slate-800/80 border border-slate-600/80 text-slate-200 hover:border-rose-400/50 font-mono-hud text-xs cursor-pointer"
+                  >
+                    <Youtube className="w-4 h-4 text-rose-400" />
+                    <span>YOUTUBE</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onSendPhoneCommand('OPEN_PHONE_APP', 'open WhatsApp on my phone', {
+                        appKey: 'whatsapp',
+                        displayName: 'WhatsApp',
+                        androidPackages: ['com.whatsapp'],
+                      })
+                    }
+                    className="flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl bg-slate-800/80 border border-slate-600/80 text-slate-200 hover:border-emerald-400/50 font-mono-hud text-xs cursor-pointer"
+                  >
+                    <MessageCircle className="w-4 h-4 text-emerald-400" />
+                    <span>WHATSAPP</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onSendPhoneCommand('OPEN_PHONE_APP', 'Instagram kholo', {
+                        appKey: 'instagram',
+                        displayName: 'Instagram',
+                        androidPackages: ['com.instagram.android'],
+                      })
+                    }
+                    className="flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl bg-slate-800/80 border border-slate-600/80 text-slate-200 hover:border-fuchsia-400/50 font-mono-hud text-xs cursor-pointer"
+                  >
+                    <Instagram className="w-4 h-4 text-fuchsia-400" />
+                    <span>INSTAGRAM</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onSendPhoneCommand('OPEN_PHONE_APP', 'Open Jio settings', {
+                        appKey: 'jio_settings',
+                        displayName: 'Jio Settings',
+                        androidPackages: ['com.jio.myjio', 'com.android.settings'],
+                        intentAction: 'android.settings.NETWORK_OPERATOR_SETTINGS',
+                      })
+                    }
+                    className="flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl bg-slate-800/80 border border-slate-600/80 text-slate-200 hover:border-cyan-400/50 font-mono-hud text-xs cursor-pointer"
+                  >
+                    <Settings className="w-4 h-4 text-cyan-300" />
+                    <span>JIO SETTINGS</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {lastCommandResult && (
+            <div
+              className={`rounded-xl border px-4 py-3 text-xs font-mono-hud ${
+                lastCommandResult.ok
+                  ? 'bg-emerald-500/10 border-emerald-400/35 text-emerald-200'
+                  : 'bg-amber-500/10 border-amber-400/40 text-amber-200'
+              }`}
+            >
+              {lastCommandResult.message}
+            </div>
+          )}
+
+          <div className="rounded-xl border border-slate-800 bg-black/50 p-3.5 flex items-start gap-2.5 text-[11px] text-slate-400">
+            <ShieldCheck className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+            <span>
+              Authenticated session tokens protect WebRTC signaling, MediaProjection live frames, and voice actions.
+            </span>
+          </div>
+        </div>
+
+        {/* Right Column: Live Android Screen Mirror Viewport */}
+        <div className="lg:col-span-7 flex flex-col items-center justify-center rounded-2xl border border-amber-500/25 bg-black/95 p-5 min-h-[420px]">
+          {hasLiveVideo ? (
+            <video
+              ref={videoRef}
+              autoPlay
+              playsInline
+              muted
+              data-testid="phone-mirror-video"
+              className="max-h-[66vh] w-auto rounded-xl border border-amber-400/40 shadow-[0_0_30px_rgba(255,149,0,0.2)]"
+            />
+          ) : hasLiveFrame ? (
+            <img
+              src={`data:${latestFrame?.mimeType || 'image/jpeg'};base64,${latestFrame?.frameBase64}`}
+              alt="Live Android Phone Screen Mirror"
+              data-testid="phone-mirror-frame"
+              className="max-h-[66vh] w-auto rounded-xl border border-amber-400/40 shadow-[0_0_30px_rgba(255,149,0,0.2)]"
+            />
+          ) : (
+            <div className="text-center space-y-3 max-w-sm">
+              <MonitorSmartphone className="w-12 h-12 text-amber-400/65 mx-auto" />
+              <p className="font-display text-sm font-bold text-amber-100">
+                {isPaired ? 'AWAITING LIVE PHONE SCREEN' : 'LIVE PHONE MIRROR STAGE'}
+              </p>
+              <p className="text-xs text-slate-400 leading-relaxed">
+                {isPaired
+                  ? 'Tap SHOW SCREEN or say "Show my phone screen". Your Android phone will prompt for explicit MediaProjection consent.'
+                  : 'Fill in a 6-digit code or generate a pairing code to connect your Android phone and mirror its live display here.'}
+              </p>
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+};

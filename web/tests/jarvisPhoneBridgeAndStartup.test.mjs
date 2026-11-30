@@ -265,3 +265,99 @@ test('Phone Bridge HTTP + SSE + WebRTC signaling enforces authentication, pairin
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
+
+test('Web-only Connect Phone supports filling a custom 6-digit code and enforces host ownership', async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-phone-fill-code-'));
+  const app = createApp({
+    memoryFile: path.join(tmpDir, 'mem.json'),
+    workspaceFile: path.join(tmpDir, 'ws.json'),
+    brainStateFile: path.join(tmpDir, 'brain.json'),
+    openjarvisMemoryFile: path.join(tmpDir, 'oj-mem.json'),
+    openjarvisLearningFile: path.join(tmpDir, 'oj-learn.json'),
+  });
+
+  const { server, baseUrl } = await listenEphemeral(app);
+  try {
+    // 1. Invalid code (< 6 digits) is rejected with 400
+    const badRes = await fetch(`${baseUrl}/api/phone/pair/connect-code`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ pairingCode: '1234', hostLabel: 'AM AI Web' }),
+    });
+    assert.equal(badRes.status, 400);
+
+    // 2. Valid user-filled 6-digit code creates/binds a live session with that exact code
+    const fillRes = await fetch(`${baseUrl}/api/phone/pair/connect-code`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ pairingCode: '482910', hostLabel: 'AM AI Web (Pixel)' }),
+    });
+    assert.equal(fillRes.status, 200);
+    const fillJson = await fillRes.json();
+    assert.equal(fillJson.ok, true);
+    assert.equal(fillJson.mode, 'created_with_code');
+    assert.equal(fillJson.pairingCode, '482910');
+    assert.ok(fillJson.hostToken);
+    assert.ok(fillJson.sessionId);
+
+    // 3. Another unauthenticated host trying to hijack active code 482910 gets 409
+    const hijackHostRes = await fetch(`${baseUrl}/api/phone/pair/connect-code`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ pairingCode: '482910', hostLabel: 'Other Browser' }),
+    });
+    assert.equal(hijackHostRes.status, 409);
+
+    // 4. Phone claims the user-filled 6-digit code cleanly
+    const claimRes = await fetch(`${baseUrl}/api/phone/pair/claim`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        pairingCode: '482910',
+        deviceName: 'My Android Phone',
+        deviceModel: 'Galaxy S24',
+        androidVersion: '15',
+      }),
+    });
+    assert.equal(claimRes.status, 200);
+    const claimJson = await claimRes.json();
+    assert.equal(claimJson.ok, true);
+    assert.equal(claimJson.session.pairingCode, '482910');
+    assert.equal(claimJson.session.connected, true);
+
+    // 5. Same host reconnecting with its hostToken resumes existing connected phone
+    const resumeRes = await fetch(`${baseUrl}/api/phone/pair/connect-code`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${fillJson.hostToken}`,
+      },
+      body: JSON.stringify({ pairingCode: '482910', sessionId: fillJson.sessionId }),
+    });
+    assert.equal(resumeRes.status, 200);
+    const resumeJson = await resumeRes.json();
+    assert.equal(resumeJson.ok, true);
+    assert.equal(resumeJson.mode, 'connected_existing_phone');
+    assert.equal(resumeJson.session.connected, true);
+  } finally {
+    server.close();
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+
+  // Verify separate Web-only Connect Phone page & Fill Code UI wiring
+  const typesSrc = readWebFile('src/types/jarvis.ts');
+  const sidebarSrc = readWebFile('src/components/SidebarNav.tsx');
+  const connectViewSrc = readWebFile('src/views/PhoneConnectView.tsx');
+  const mirrorPanelSrc = readWebFile('src/components/PhoneMirrorPanel.tsx');
+  const appSrc = readWebFile('src/App.tsx');
+
+  assert.match(typesSrc, /'phone_bridge'/);
+  assert.match(sidebarSrc, /data-testid="nav-connect-phone"/);
+  assert.match(connectViewSrc, /fill-phone-code-form/);
+  assert.match(connectViewSrc, /fill-phone-code-input/);
+  assert.match(connectViewSrc, /submit-fill-code-btn/);
+  assert.match(mirrorPanelSrc, /modal-fill-phone-code-input/);
+  assert.match(appSrc, /activeScreen === 'phone_bridge'/);
+  assert.match(appSrc, /<PhoneConnectView/);
+});
+
