@@ -370,11 +370,11 @@ class PhoneActionExecutor(private val context: Context) {
                 missingPermission = "ACCESSIBILITY_SERVICE",
                 code = "ACCESSIBILITY_REQUIRED"
             )
-        val success = service.clickElementByTextOrLabel(clean)
-        return if (success) {
-            PhoneExecutionResult(true, "Tapped element matching '$clean'.")
+        val res = service.clickElementByTextOrLabel(clean)
+        return if (res.ok) {
+            PhoneExecutionResult(true, res.message)
         } else {
-            PhoneExecutionResult(false, "Could not locate element matching '$clean' on current screen.", code = "ELEMENT_NOT_FOUND")
+            PhoneExecutionResult(false, res.message, code = "ELEMENT_NOT_FOUND")
         }
     }
 
@@ -387,11 +387,11 @@ class PhoneActionExecutor(private val context: Context) {
                 code = "ACCESSIBILITY_REQUIRED"
             )
         val clean = if (direction.contains("up", ignoreCase = true)) "up" else "down"
-        val success = service.scroll(clean)
-        return if (success) {
-            PhoneExecutionResult(true, "Scrolled $clean.")
+        val res = service.scroll(clean)
+        return if (res.ok) {
+            PhoneExecutionResult(true, res.message)
         } else {
-            PhoneExecutionResult(false, "Unable to scroll on the current screen.", code = "SCROLL_FAILED")
+            PhoneExecutionResult(false, res.message, code = "SCROLL_FAILED")
         }
     }
 
@@ -404,11 +404,11 @@ class PhoneActionExecutor(private val context: Context) {
                 code = "ACCESSIBILITY_REQUIRED"
             )
         val clean = direction.lowercase().trim()
-        val success = service.swipe(clean)
-        return if (success) {
-            PhoneExecutionResult(true, "Swiped $clean.")
+        val res = service.swipe(clean)
+        return if (res.ok) {
+            PhoneExecutionResult(true, res.message)
         } else {
-            PhoneExecutionResult(false, "Unable to perform swipe gesture.", code = "SWIPE_FAILED")
+            PhoneExecutionResult(false, res.message, code = "SWIPE_FAILED")
         }
     }
 
@@ -420,11 +420,11 @@ class PhoneActionExecutor(private val context: Context) {
                 missingPermission = "ACCESSIBILITY_SERVICE",
                 code = "ACCESSIBILITY_REQUIRED"
             )
-        val success = service.inputText(text)
-        return if (success) {
-            PhoneExecutionResult(true, "Entered text into focused field.")
+        val res = service.inputText(text)
+        return if (res.ok) {
+            PhoneExecutionResult(true, res.message)
         } else {
-            PhoneExecutionResult(false, "No editable input field currently focused.", code = "TYPE_FAILED")
+            PhoneExecutionResult(false, res.message, code = "TYPE_FAILED")
         }
     }
 
@@ -475,7 +475,7 @@ class PhoneActionExecutor(private val context: Context) {
 
         pendingConfirmation = null
         return try {
-            val hasCallPermission = PhonePermissionManager.hasPermission(context, android.Manifest.permission.CALL_PHONE)
+            val hasCallPermission = androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.CALL_PHONE) == PackageManager.PERMISSION_GRANTED
             if (hasCallPermission) {
                 val callIntent = Intent(Intent.ACTION_CALL, Uri.parse("tel:$phoneNumber")).apply {
                     flags = Intent.FLAG_ACTIVITY_NEW_TASK

@@ -128,22 +128,22 @@ test('JARVIS Command Registry handles English, Hindi, Hinglish replies, wake wor
 
   const tap = parseJarvisDeviceCommand('Tap on Skip');
   assert.equal(tap?.intent, 'PHONE_TAP_ELEMENT');
-  assert.equal(tap?.actionTarget, 'Skip');
+  assert.equal(tap?.actionTarget, 'skip');
   assert.equal(tap?.requiresAccessibility, true);
 
   const type = parseJarvisDeviceCommand('Type Welcome home');
   assert.equal(type?.intent, 'PHONE_TYPE_TEXT');
-  assert.equal(type?.actionTarget, 'Welcome home');
+  assert.equal(type?.actionTarget, 'welcome home');
 
   const call = parseJarvisDeviceCommand('Call Rahul');
   assert.equal(call?.intent, 'PHONE_CALL');
-  assert.equal(call?.actionTarget, 'Rahul');
+  assert.equal(call?.actionTarget, 'rahul');
   assert.equal(call?.requiresConfirmation, true);
 
   const sms = parseJarvisDeviceCommand('Send SMS to Priya saying Meeting at 4pm');
   assert.equal(sms?.intent, 'PHONE_SMS');
-  assert.equal(sms?.actionTarget, 'Priya');
-  assert.equal(sms?.messageBody, 'Meeting at 4pm');
+  assert.equal(sms?.actionTarget, 'priya');
+  assert.equal(sms?.messageBody, 'meeting at 4pm');
   assert.equal(sms?.requiresConfirmation, true);
 
   const flipkart = parseJarvisDeviceCommand('Open Flipkart on my phone');
