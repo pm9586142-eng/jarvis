@@ -4,6 +4,8 @@ import {
   Battery,
   BatteryCharging,
   Bell,
+  Bluetooth,
+  BluetoothConnected,
   Calculator as CalcIcon,
   Camera,
   CheckCircle2,
@@ -18,6 +20,7 @@ import {
   MessageCircle,
   MonitorSmartphone,
   MousePointerClick,
+  Radar,
   RefreshCw,
   RotateCcw,
   Settings,
@@ -29,6 +32,7 @@ import {
   VideoOff,
   Volume2,
   VolumeX,
+  Wifi,
   Youtube,
 } from 'lucide-react';
 import {
@@ -36,7 +40,9 @@ import {
   PairingCreationResponse,
   PhoneBridgeSessionSummary,
   PhoneCommandResult,
+  PhoneNetworkInfoResponse,
 } from '../services/phoneBridgeClient';
+import { WebBluetoothBridgeState } from '../services/webBluetoothBridge';
 
 interface PhoneConnectViewProps {
   pairingInfo: PairingCreationResponse | null;
@@ -48,6 +54,13 @@ interface PhoneConnectViewProps {
   creatingPairing: boolean;
   connectingWithCode: boolean;
   codeError: string | null;
+  networkInfo?: PhoneNetworkInfoResponse | null;
+  selectedBaseUrl?: string;
+  onSelectBaseUrl?: (url: string) => void;
+  onRefreshNetworkInfo?: () => void;
+  bluetoothState?: WebBluetoothBridgeState;
+  onConnectBluetooth?: () => Promise<void> | void;
+  onDisconnectBluetooth?: () => void;
   onCreatePairing: () => void;
   onResetPairing?: (preserveConnected?: boolean) => Promise<void> | void;
   onConnectWithCode: (codeOrQr: string, deviceNickname?: string) => Promise<void> | void;
@@ -105,6 +118,13 @@ export const PhoneConnectView: React.FC<PhoneConnectViewProps> = ({
   creatingPairing,
   connectingWithCode,
   codeError,
+  networkInfo = null,
+  selectedBaseUrl = '',
+  onSelectBaseUrl,
+  onRefreshNetworkInfo,
+  bluetoothState,
+  onConnectBluetooth,
+  onDisconnectBluetooth,
   onCreatePairing,
   onResetPairing,
   onConnectWithCode,
@@ -119,6 +139,15 @@ export const PhoneConnectView: React.FC<PhoneConnectViewProps> = ({
   const [copiedCode, setCopiedCode] = useState(false);
   const [tapTextInput, setTapTextInput] = useState('');
   const [typeTextInput, setTypeTextInput] = useState('');
+  const [nowMs, setNowMs] = useState(() => Date.now());
+
+  const expiresAtMs = pairingInfo?.expiresAt || session?.expiresAt || 0;
+  useEffect(() => {
+    if (!expiresAtMs || Boolean(session?.claimed && session?.connected)) return;
+    setNowMs(Date.now());
+    const id = window.setInterval(() => setNowMs(Date.now()), 1000);
+    return () => window.clearInterval(id);
+  }, [expiresAtMs, session?.claimed, session?.connected]);
 
   useEffect(() => {
     const el = videoRef.current;
@@ -351,6 +380,18 @@ export const PhoneConnectView: React.FC<PhoneConnectViewProps> = ({
                         >
                           {activeCode}
                         </p>
+                        {expiresAtMs > 0 && (
+                          <p
+                            data-testid="phone-pairing-expiry"
+                            className="font-mono-hud text-[10px] text-amber-200/80 mt-0.5"
+                          >
+                            {expiresAtMs > nowMs
+                              ? `Expires in ${Math.floor((expiresAtMs - nowMs) / 60000)}m ${String(
+                                  Math.floor(((expiresAtMs - nowMs) % 60000) / 1000)
+                                ).padStart(2, '0')}s`
+                              : 'Pairing code expired — click NEW CODE'}
+                          </p>
+                        )}
                       </div>
                       <button
                         type="button"
@@ -385,15 +426,29 @@ export const PhoneConnectView: React.FC<PhoneConnectViewProps> = ({
                     {activeCode ? ` • Code ${activeCode}` : ''}
                   </p>
                 </div>
-                <button
-                  type="button"
-                  onClick={onDisconnect}
-                  data-testid="disconnect-phone-btn"
-                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-rose-500/15 border border-rose-400/45 text-rose-300 hover:bg-rose-500/25 font-mono-hud text-xs cursor-pointer"
-                >
-                  <Unplug className="w-3.5 h-3.5" />
-                  <span>DISCONNECT</span>
-                </button>
+                <div className="flex items-center gap-2">
+                  {onResetPairing && (
+                    <button
+                      type="button"
+                      onClick={() => void onResetPairing(false)}
+                      data-testid="paired-reset-pairing-btn"
+                      className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-amber-500/15 border border-amber-400/45 text-amber-200 hover:bg-amber-500/25 font-mono-hud text-xs cursor-pointer"
+                      title="Reset pairing and generate a new session"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" />
+                      <span>RESET</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={onDisconnect}
+                    data-testid="disconnect-phone-btn"
+                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-rose-500/15 border border-rose-400/45 text-rose-300 hover:bg-rose-500/25 font-mono-hud text-xs cursor-pointer"
+                  >
+                    <Unplug className="w-3.5 h-3.5" />
+                    <span>DISCONNECT</span>
+                  </button>
+                </div>
               </div>
 
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 text-[11px] font-mono-hud">
@@ -465,6 +520,35 @@ export const PhoneConnectView: React.FC<PhoneConnectViewProps> = ({
                   >
                     <Bell className="w-3.5 h-3.5 text-cyan-300" />
                     <span>NOTIFICATIONS</span>
+                  </button>
+                </div>
+                <div className="grid grid-cols-3 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => onSendPhoneCommand('PHONE_WIFI_CONTROL', 'open wifi settings')}
+                    data-testid="phone-wifi-panel-btn"
+                    className="flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-xl bg-slate-800/80 border border-slate-600/80 text-slate-200 hover:border-cyan-400/50 font-mono-hud text-xs cursor-pointer"
+                  >
+                    <Wifi className="w-3.5 h-3.5 text-cyan-300" />
+                    <span>WI-FI</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onSendPhoneCommand('PHONE_BLUETOOTH_CONTROL', 'open bluetooth settings')}
+                    data-testid="phone-bluetooth-panel-btn"
+                    className="flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-xl bg-slate-800/80 border border-slate-600/80 text-slate-200 hover:border-sky-400/50 font-mono-hud text-xs cursor-pointer"
+                  >
+                    <Bluetooth className="w-3.5 h-3.5 text-sky-300" />
+                    <span>BLUETOOTH</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onSendPhoneCommand('PHONE_BLUETOOTH_SCAN', 'scan nearby bluetooth devices')}
+                    data-testid="phone-bluetooth-scan-btn"
+                    className="flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-xl bg-slate-800/80 border border-slate-600/80 text-slate-200 hover:border-sky-400/50 font-mono-hud text-xs cursor-pointer"
+                  >
+                    <Radar className="w-3.5 h-3.5 text-sky-300" />
+                    <span>BT SCAN</span>
                   </button>
                 </div>
               </div>
@@ -719,15 +803,202 @@ export const PhoneConnectView: React.FC<PhoneConnectViewProps> = ({
 
           {lastCommandResult && (
             <div
-              className={`rounded-xl border px-4 py-3 text-xs font-mono-hud ${
-                lastCommandResult.ok
-                  ? 'bg-emerald-500/10 border-emerald-400/35 text-emerald-200'
-                  : 'bg-amber-500/10 border-amber-400/40 text-amber-200'
+              className={`rounded-xl border px-4 py-3 text-xs font-mono-hud space-y-2.5 ${
+                lastCommandResult.requiresConfirmation
+                  ? 'bg-amber-500/15 border-amber-400/50 text-amber-100'
+                  : lastCommandResult.ok
+                    ? 'bg-emerald-500/10 border-emerald-400/35 text-emerald-200'
+                    : 'bg-amber-500/10 border-amber-400/40 text-amber-200'
               }`}
             >
-              {lastCommandResult.message}
+              <p>{lastCommandResult.confirmationPrompt || lastCommandResult.message}</p>
+              {lastCommandResult.requiresConfirmation && (
+                <div className="flex items-center gap-2 pt-1">
+                  <button
+                    type="button"
+                    data-testid="phone-confirm-yes-btn"
+                    onClick={() => onSendPhoneCommand('CONFIRM_ACTION', 'yes', { confirmed: true })}
+                    className="flex-1 min-h-[38px] px-3 py-1.5 rounded-lg bg-emerald-500/20 border border-emerald-400/50 text-emerald-200 hover:bg-emerald-500/30 font-mono-hud text-xs cursor-pointer"
+                  >
+                    YES — CONFIRM
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="phone-confirm-no-btn"
+                    onClick={() => onSendPhoneCommand('CONFIRM_ACTION', 'no', { confirmed: false })}
+                    className="flex-1 min-h-[38px] px-3 py-1.5 rounded-lg bg-rose-500/20 border border-rose-400/50 text-rose-200 hover:bg-rose-500/30 font-mono-hud text-xs cursor-pointer"
+                  >
+                    NO — CANCEL
+                  </button>
+                </div>
+              )}
             </div>
           )}
+
+          {/* Same-Wi-Fi Local Server Discovery Card */}
+          <div
+            data-testid="wifi-lan-discovery-card"
+            className="glass-panel rounded-2xl border border-cyan-500/30 bg-[#060E1F]/90 p-4 space-y-3"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Wifi className="w-4 h-4 text-[#00E5FF]" />
+                <h3 className="font-mono-hud text-xs font-bold tracking-wider text-cyan-200 uppercase">
+                  SAME-WI-FI LOCAL SERVER
+                </h3>
+              </div>
+              <div className="flex items-center gap-2">
+                <span
+                  className={`font-mono-hud text-[10px] px-2 py-0.5 rounded-full border ${
+                    networkInfo?.mdnsActive
+                      ? 'bg-emerald-500/15 border-emerald-400/40 text-emerald-300'
+                      : 'bg-slate-800/80 border-slate-600 text-slate-300'
+                  }`}
+                >
+                  {networkInfo?.mdnsActive ? 'mDNS ACTIVE' : 'LAN HOST'}
+                </span>
+                {onRefreshNetworkInfo && (
+                  <button
+                    type="button"
+                    onClick={onRefreshNetworkInfo}
+                    data-testid="refresh-wifi-info-btn"
+                    className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-cyan-500/10 border border-cyan-400/35 text-cyan-200 font-mono-hud text-[10px] hover:bg-cyan-500/20 cursor-pointer"
+                  >
+                    <RefreshCw className="w-3 h-3" />
+                    <span>REFRESH</span>
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <p className="text-xs text-slate-300 leading-relaxed">
+              Your Android phone auto-discovers AM AI on the same Wi-Fi (<code className="text-cyan-200">_amai._tcp.local</code>). Select a LAN URL below to embed it in generated pairing codes:
+            </p>
+
+            {networkInfo?.addresses && networkInfo.addresses.length > 0 ? (
+              <div className="flex flex-wrap gap-2">
+                {networkInfo.addresses.map((addr) => {
+                  const isActiveUrl = (selectedBaseUrl || networkInfo.primaryUrl) === addr.url;
+                  return (
+                    <button
+                      key={`${addr.interfaceName}-${addr.address}`}
+                      type="button"
+                      data-testid="wifi-lan-address-btn"
+                      onClick={() => onSelectBaseUrl?.(addr.url)}
+                      className={`text-left px-3 py-2 rounded-xl border font-mono-hud text-[11px] transition-colors cursor-pointer ${
+                        isActiveUrl
+                          ? 'bg-cyan-500/20 border-[#00E5FF] text-cyan-100'
+                          : 'bg-[#030712] border-slate-700 text-slate-300 hover:border-cyan-400/50'
+                      }`}
+                    >
+                      <span className="block text-[9px] text-slate-400 uppercase">{addr.interfaceName}</span>
+                      <span className="font-bold">{addr.url}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            ) : (
+              <p className="font-mono-hud text-[11px] text-slate-400">
+                Using current host URL ({typeof window !== 'undefined' ? window.location.origin : 'server'}). Local LAN IP detection available when running on Wi-Fi host.
+              </p>
+            )}
+          </div>
+
+          {/* Web Bluetooth Desktop Link Card */}
+          <div
+            data-testid="web-bluetooth-bridge-card"
+            className="glass-panel rounded-2xl border border-sky-500/35 bg-[#060E1F]/90 p-4 space-y-3"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                {bluetoothState?.status === 'connected' ? (
+                  <BluetoothConnected className="w-4 h-4 text-emerald-300" />
+                ) : (
+                  <Bluetooth className="w-4 h-4 text-sky-300" />
+                )}
+                <h3 className="font-mono-hud text-xs font-bold tracking-wider text-sky-200 uppercase">
+                  WEB BLUETOOTH DESKTOP LINK
+                </h3>
+              </div>
+              <span
+                data-testid="web-bluetooth-status-badge"
+                className={`font-mono-hud text-[10px] px-2.5 py-0.5 rounded-full border ${
+                  bluetoothState?.status === 'connected'
+                    ? 'bg-emerald-500/15 border-emerald-400/45 text-emerald-300'
+                    : bluetoothState?.status === 'scanning'
+                      ? 'bg-amber-500/15 border-amber-400/45 text-amber-200'
+                      : bluetoothState?.status === 'error'
+                        ? 'bg-rose-500/15 border-rose-400/45 text-rose-300'
+                        : 'bg-slate-800/90 border-slate-600 text-slate-300'
+                }`}
+              >
+                {bluetoothState?.status === 'connected'
+                  ? 'BLE LINKED'
+                  : bluetoothState?.status === 'scanning'
+                    ? 'SCANNING...'
+                    : bluetoothState?.supported === false
+                      ? 'BROWSER UNSUPPORTED'
+                      : bluetoothState?.status === 'error'
+                        ? 'BLE ERROR'
+                        : 'READY'}
+              </span>
+            </div>
+
+            {bluetoothState?.status === 'connected' && bluetoothState.device ? (
+              <div className="space-y-2.5">
+                <div className="rounded-xl bg-[#030712] border border-emerald-500/35 p-3 font-mono-hud text-xs">
+                  <p className="text-emerald-300 font-bold">{bluetoothState.device.name}</p>
+                  <p className="text-[11px] text-slate-400">
+                    {bluetoothState.device.deviceModel || 'Android BLE Peripheral'}
+                    {bluetoothState.device.androidVersion ? ` • Android ${bluetoothState.device.androidVersion}` : ''}
+                  </p>
+                  {bluetoothState.device.lastMessage && (
+                    <p className="text-[11px] text-cyan-200 mt-1">{bluetoothState.device.lastMessage}</p>
+                  )}
+                </div>
+                {onDisconnectBluetooth && (
+                  <button
+                    type="button"
+                    onClick={onDisconnectBluetooth}
+                    data-testid="disconnect-bluetooth-btn"
+                    className="w-full min-h-[44px] rounded-xl bg-rose-500/15 border border-rose-400/45 text-rose-200 hover:bg-rose-500/25 font-mono-hud text-xs font-bold flex items-center justify-center gap-2 cursor-pointer"
+                  >
+                    <Unplug className="w-4 h-4" />
+                    <span>DISCONNECT BLUETOOTH</span>
+                  </button>
+                )}
+              </div>
+            ) : (
+              <div className="space-y-2.5">
+                <p className="text-xs text-slate-300 leading-relaxed">
+                  Enable <strong className="text-sky-200">BLE Discoverable</strong> inside AM AI Android (&ldquo;Phone Link → Bluetooth&rdquo;), then click below to auto-pair over Bluetooth Low Energy or send commands offline.
+                </p>
+                {bluetoothState?.error && (
+                  <p className="rounded-xl bg-rose-500/10 border border-rose-400/40 px-3 py-2 text-[11px] font-mono-hud text-rose-200">
+                    {bluetoothState.error}
+                  </p>
+                )}
+                {bluetoothState?.supported === false ? (
+                  <p className="font-mono-hud text-[11px] text-amber-200">
+                    Web Bluetooth requires Chrome/Edge over HTTPS or localhost. Use Wi-Fi LAN or 6-digit code pairing above.
+                  </p>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={bluetoothState?.status === 'scanning' || !onConnectBluetooth}
+                    onClick={() => void onConnectBluetooth?.()}
+                    data-testid="connect-via-bluetooth-btn"
+                    className="w-full min-h-[48px] rounded-xl bg-sky-500/20 border border-sky-400/50 text-sky-100 hover:bg-sky-500/30 font-display text-xs font-bold tracking-[0.12em] flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
+                  >
+                    <Bluetooth className="w-4 h-4" />
+                    <span>
+                      {bluetoothState?.status === 'scanning' ? 'SEARCHING PHONE BLE...' : 'CONNECT VIA BLUETOOTH'}
+                    </span>
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
 
           <div className="rounded-xl border border-slate-800 bg-black/50 p-3.5 flex items-start gap-2.5 text-[11px] text-slate-400">
             <ShieldCheck className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />

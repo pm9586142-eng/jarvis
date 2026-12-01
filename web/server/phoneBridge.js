@@ -274,8 +274,13 @@ export function createPhoneBridgeStore({ storageFile = '' } = {}) {
 
       const sameHost = constantTimeTokenEquals(existing.hostToken, existingHostToken);
       if (!sameHost) {
-        // Seamless cross-tab / refresh resumption: update hostToken for the connecting client tab
-        existing.hostToken = generateSecureToken();
+        return {
+          ok: false,
+          status: 409,
+          code: 'HOST_OWNERSHIP_REQUIRED',
+          error:
+            'This pairing code is already bound to another active host session. Open your original tab or reset pairing to generate a fresh code.',
+        };
       }
 
       existing.hostClaimed = true;
@@ -483,7 +488,7 @@ export function createPhoneBridgeStore({ storageFile = '' } = {}) {
     return { ok: true, relayedTo: targetRole };
   }
 
-  function dispatchCommand(session, { intent, entity, displayName, rawText, requestId } = {}) {
+  function dispatchCommand(session, { intent, entity, displayName, rawText, requestId, confirmed } = {}) {
     session.lastSeenAt = Date.now();
     if (!session.claimed) {
       return {
@@ -501,6 +506,7 @@ export function createPhoneBridgeStore({ storageFile = '' } = {}) {
       entity: entity || null,
       displayName: displayName || null,
       rawText: String(rawText || ''),
+      ...(typeof confirmed === 'boolean' ? { confirmed } : {}),
       createdAt: Date.now(),
       status: 'dispatched',
     };
@@ -514,7 +520,10 @@ export function createPhoneBridgeStore({ storageFile = '' } = {}) {
     };
   }
 
-  function reportCommandResult(session, { requestId, ok, message, missingPermission, code } = {}) {
+  function reportCommandResult(
+    session,
+    { requestId, ok, message, missingPermission, code, requiresConfirmation, confirmationPrompt } = {}
+  ) {
     session.lastSeenAt = Date.now();
     const result = {
       requestId: requestId || '',
@@ -522,6 +531,8 @@ export function createPhoneBridgeStore({ storageFile = '' } = {}) {
       message: String(message || ''),
       missingPermission: missingPermission || null,
       code: code || null,
+      requiresConfirmation: Boolean(requiresConfirmation),
+      confirmationPrompt: confirmationPrompt ? String(confirmationPrompt) : null,
       ts: Date.now(),
     };
     if (requestId && session.pendingCommands.has(requestId)) {

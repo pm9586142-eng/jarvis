@@ -110,7 +110,10 @@ class MainActivity : ComponentActivity() {
                 val livePartialTranscript by viewModel.voiceManager.currentTranscript.collectAsState()
                 val lastVoiceFeedback by viewModel.lastVoiceCommandFeedback.collectAsState()
                 val bridgeState by viewModel.phoneBridgeState.collectAsState()
+                val wifiDiscoveryState by viewModel.wifiDiscoveryState.collectAsState()
+                val bluetoothBridgeState by viewModel.bluetoothBridgeState.collectAsState()
                 val isPhoneBridgeDialogOpen by viewModel.isPhoneBridgeDialogOpen.collectAsState()
+                val phoneBridgeInitialTab by viewModel.phoneBridgeInitialTab.collectAsState()
                 val mediaProjectionRequestNonce by viewModel.mediaProjectionRequestNonce.collectAsState()
 
                 val micPermissionLauncher = rememberLauncherForActivityResult(
@@ -270,6 +273,9 @@ class MainActivity : ComponentActivity() {
                                 bridgeState = bridgeState,
                                 defaultServerUrl = viewModel.resolveEffectiveBackendUrl()
                                     .ifBlank { viewModel.resolveEffectiveCloudAppUrl() },
+                                wifiState = wifiDiscoveryState,
+                                bluetoothState = bluetoothBridgeState,
+                                initialTab = phoneBridgeInitialTab,
                                 onDismiss = { viewModel.closePhoneBridgeDialog() },
                                 onPair = { codeOrQr, serverUrl ->
                                     viewModel.pairPhoneBridge(codeOrQr, serverUrl)
@@ -277,7 +283,17 @@ class MainActivity : ComponentActivity() {
                                 onDisconnect = { viewModel.disconnectPhoneBridge() },
                                 onRequestScreenMirror = { viewModel.requestMediaProjectionCapture() },
                                 onStopScreenMirror = { viewModel.stopPhoneScreenMirroring() },
-                                onOpenAccessibilitySettings = { viewModel.openAccessibilitySettings() }
+                                onOpenAccessibilitySettings = { viewModel.openAccessibilitySettings() },
+                                onStartWifiScan = { viewModel.startWifiLanScan() },
+                                onStopWifiScan = { viewModel.stopWifiLanScan() },
+                                onOpenWifiPanel = { viewModel.openAndroidWifiPanel() },
+                                onStartBluetoothScan = { viewModel.startBluetoothScan() },
+                                onStopBluetoothScan = { viewModel.stopBluetoothScan() },
+                                onPairOrConnectBluetooth = { address -> viewModel.pairOrConnectBluetoothDevice(address) },
+                                onDisconnectBluetooth = { address -> viewModel.disconnectBluetoothDevice(address) },
+                                onToggleBleDiscoverable = { enabled -> viewModel.setBleDiscoverable(enabled) },
+                                onOpenBluetoothSettings = { viewModel.openAndroidBluetoothSettings() },
+                                onPermissionsUpdated = { viewModel.refreshConnectivityStates() }
                             )
                         }
 

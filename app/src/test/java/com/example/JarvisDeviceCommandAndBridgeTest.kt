@@ -7,11 +7,19 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
 import com.example.agents.JarvisLanguage
+import com.example.phone.BleIncomingMessage
+import com.example.phone.BluetoothBridgeManager
+import com.example.phone.BluetoothBridgeUiState
+import com.example.phone.BluetoothDeviceItem
+import com.example.phone.DiscoveredAmServer
 import com.example.phone.PhoneActionExecutor
 import com.example.phone.PhoneBridgeUiState
+import com.example.phone.WifiDiscoveryUiState
+import com.example.phone.WifiLanDiscoveryManager
 import com.example.ui.JarvisViewModel
 import com.example.ui.ScreenDestination
 import com.example.ui.components.CinematicOpeningScreen
+import com.example.ui.components.PhoneBridgeDialog
 import com.example.ui.theme.JarvisTheme
 import com.example.voice.AppLaunchEntity
 import com.example.voice.DashboardReplyDecision
@@ -98,6 +106,58 @@ class JarvisDeviceCommandAndBridgeTest {
         val hi = JarvisDeviceCommandRegistry.parseJarvisDeviceCommand("इंस्टाग्राम खोलो", JarvisLanguage.HINDI)
         assertEquals(JarvisDeviceIntent.OPEN_PHONE_APP, hi?.intent)
         assertEquals("instagram", hi?.entity?.appKey)
+
+        // New phone control commands
+        val volUp = JarvisDeviceCommandRegistry.parseJarvisDeviceCommand("Volume up")
+        assertEquals(JarvisDeviceIntent.PHONE_VOLUME_CONTROL, volUp?.intent)
+        assertEquals("up", volUp?.actionTarget)
+
+        val torchOn = JarvisDeviceCommandRegistry.parseJarvisDeviceCommand("Turn on flashlight")
+        assertEquals(JarvisDeviceIntent.PHONE_FLASHLIGHT, torchOn?.intent)
+        assertEquals("on", torchOn?.actionTarget)
+
+        val battery = JarvisDeviceCommandRegistry.parseJarvisDeviceCommand("Battery status")
+        assertEquals(JarvisDeviceIntent.PHONE_BATTERY_STATUS, battery?.intent)
+
+        val notif = JarvisDeviceCommandRegistry.parseJarvisDeviceCommand("Open notifications")
+        assertEquals(JarvisDeviceIntent.PHONE_OPEN_NOTIFICATIONS, notif?.intent)
+        assertTrue(notif?.requiresAccessibility == true)
+
+        val tap = JarvisDeviceCommandRegistry.parseJarvisDeviceCommand("Tap on Skip")
+        assertEquals(JarvisDeviceIntent.PHONE_TAP_ELEMENT, tap?.intent)
+        assertEquals("skip", tap?.actionTarget)
+        assertTrue(tap?.requiresAccessibility == true)
+
+        val scrollDown = JarvisDeviceCommandRegistry.parseJarvisDeviceCommand("Scroll down")
+        assertEquals(JarvisDeviceIntent.PHONE_SCROLL, scrollDown?.intent)
+        assertEquals("down", scrollDown?.actionTarget)
+
+        val call = JarvisDeviceCommandRegistry.parseJarvisDeviceCommand("Call Rahul")
+        assertEquals(JarvisDeviceIntent.PHONE_CALL, call?.intent)
+        assertEquals("rahul", call?.actionTarget)
+        assertTrue(call?.requiresConfirmation == true)
+
+        val sms = JarvisDeviceCommandRegistry.parseJarvisDeviceCommand("Send SMS to Priya saying Hello")
+        assertEquals(JarvisDeviceIntent.PHONE_SMS, sms?.intent)
+        assertEquals("priya", sms?.actionTarget)
+        assertEquals("hello", sms?.messageBody)
+        assertTrue(sms?.requiresConfirmation == true)
+
+        // Wi-Fi & Bluetooth commands
+        val btConnect = JarvisDeviceCommandRegistry.parseJarvisDeviceCommand("Connect my phone via Bluetooth")
+        assertEquals(JarvisDeviceIntent.CONNECT_PHONE_BLUETOOTH, btConnect?.intent)
+
+        val wifiScan = JarvisDeviceCommandRegistry.parseJarvisDeviceCommand("Scan Wi-Fi servers")
+        assertEquals(JarvisDeviceIntent.SCAN_WIFI_SERVERS, wifiScan?.intent)
+
+        val btScan = JarvisDeviceCommandRegistry.parseJarvisDeviceCommand("Scan nearby Bluetooth devices")
+        assertEquals(JarvisDeviceIntent.PHONE_BLUETOOTH_SCAN, btScan?.intent)
+
+        val wifiPanel = JarvisDeviceCommandRegistry.parseJarvisDeviceCommand("Open Wi-Fi settings")
+        assertEquals(JarvisDeviceIntent.PHONE_WIFI_CONTROL, wifiPanel?.intent)
+
+        val btPanel = JarvisDeviceCommandRegistry.parseJarvisDeviceCommand("Bluetooth settings kholo")
+        assertEquals(JarvisDeviceIntent.PHONE_BLUETOOTH_CONTROL, btPanel?.intent)
     }
 
     @Test
@@ -109,6 +169,22 @@ class JarvisDeviceCommandAndBridgeTest {
         assertFalse(backRes.ok)
         assertEquals("ACCESSIBILITY_SERVICE", backRes.missingPermission)
         assertEquals("ACCESSIBILITY_REQUIRED", backRes.code)
+
+        val tapRes = executor.tapElement("Skip")
+        assertFalse(tapRes.ok)
+        assertEquals("ACCESSIBILITY_SERVICE", tapRes.missingPermission)
+        assertEquals("ACCESSIBILITY_REQUIRED", tapRes.code)
+
+        val callRes = executor.handleCall("9876543210", confirmed = false)
+        assertTrue(callRes.ok)
+        assertTrue(callRes.requiresConfirmation)
+        assertEquals("CONFIRMATION_REQUIRED", callRes.code)
+        assertNotNull(executor.getPendingConfirmation())
+
+        val cancelRes = executor.confirmPendingAction(false)
+        assertTrue(cancelRes.ok)
+        assertEquals("ACTION_CANCELLED", cancelRes.code)
+        assertNull(executor.getPendingConfirmation())
 
         val missingAppRes = executor.launchEntity(
             AppLaunchEntity(
@@ -187,5 +263,104 @@ class JarvisDeviceCommandAndBridgeTest {
         // Reactor screen stays mounted in calm idle!
         composeTestRule.onNodeWithTag("jarvis_startup_screen").assertExists()
         composeTestRule.onNodeWithTag("enter_voice_mode_btn").assertExists()
+    }
+
+    @Test
+    fun `WifiLanDiscoveryManager and BluetoothBridgeManager protocol helpers work accurately`() {
+        val candidates = WifiLanDiscoveryManager.buildSubnetCandidateIps("192.168.1.42")
+        assertEquals(253, candidates.size)
+        assertFalse(candidates.contains("192.168.1.42"))
+        assertTrue(candidates.contains("192.168.1.1"))
+        assertEquals("http://192.168.1.10:8787", WifiLanDiscoveryManager.normalizeServerUrl("192.168.1.10", 8787))
+
+        assertEquals(
+            "9a7c0001-4e6f-4d28-a6b0-1c8e2b5a4e00",
+            BluetoothBridgeManager.AM_AI_BLE_SERVICE_UUID.toString()
+        )
+
+        val buffer = StringBuilder()
+        val pairJson = """{"t":"PAIR","c":"482910","s":"sess_99","u":"http://192.168.1.10:8787"}""" + "\n"
+        val rawBytes = pairJson.toByteArray(Charsets.UTF_8)
+        val lines = mutableListOf<String>()
+        var offset = 0
+        while (offset < rawBytes.size) {
+            val end = minOf(offset + 20, rawBytes.size)
+            lines.addAll(BluetoothBridgeManager.appendChunkAndDrainLines(buffer, rawBytes.copyOfRange(offset, end)))
+            offset = end
+        }
+        assertEquals(1, lines.size)
+
+        val pairMsg = BluetoothBridgeManager.parseBleLineMessage(lines.first()) as? BleIncomingMessage.PairRequest
+        assertNotNull(pairMsg)
+        assertEquals("482910", pairMsg?.pairingCode)
+        assertEquals("sess_99", pairMsg?.sessionId)
+        assertEquals("http://192.168.1.10:8787", pairMsg?.baseUrl)
+
+        val cmdLine = """{"t":"CMD","intent":"OPEN_PHONE_APP","rawText":"open whatsapp","entity":{"appKey":"whatsapp","displayName":"WhatsApp","androidPackages":["com.whatsapp"]}}"""
+        val cmdMsg = BluetoothBridgeManager.parseBleLineMessage(cmdLine) as? BleIncomingMessage.CommandRequest
+        assertNotNull(cmdMsg)
+        assertEquals("OPEN_PHONE_APP", cmdMsg?.intent)
+        assertEquals("whatsapp", cmdMsg?.entity?.appKey)
+    }
+
+    @Test
+    fun `PhoneBridgeDialog renders Pairing, Wi-Fi LAN, and Bluetooth tabs cleanly`() {
+        var wifiScanClicked = false
+        var bleToggleValue: Boolean? = null
+
+        composeTestRule.setContent {
+            JarvisTheme {
+                PhoneBridgeDialog(
+                    bridgeState = PhoneBridgeUiState(),
+                    defaultServerUrl = "http://192.168.1.10:8787",
+                    wifiState = WifiDiscoveryUiState(
+                        wifiConnected = true,
+                        localIpAddress = "192.168.1.42",
+                        servers = listOf(
+                            DiscoveredAmServer(
+                                name = "AM AI (Desktop)",
+                                host = "192.168.1.10",
+                                port = 8787,
+                                url = "http://192.168.1.10:8787",
+                                source = "mDNS (_amai._tcp)",
+                                mdnsActive = true
+                            )
+                        )
+                    ),
+                    bluetoothState = BluetoothBridgeUiState(
+                        bluetoothSupported = true,
+                        bluetoothEnabled = true,
+                        permissionsGranted = true,
+                        bondedDevices = listOf(
+                            BluetoothDeviceItem(
+                                name = "AM Desktop",
+                                address = "AA:BB:CC:DD:EE:FF",
+                                typeLabel = "Dual BT/BLE",
+                                bonded = true
+                            )
+                        )
+                    ),
+                    onDismiss = {},
+                    onPair = { _, _ -> },
+                    onDisconnect = {},
+                    onRequestScreenMirror = {},
+                    onStopScreenMirror = {},
+                    onOpenAccessibilitySettings = {},
+                    onStartWifiScan = { wifiScanClicked = true },
+                    onToggleBleDiscoverable = { bleToggleValue = it }
+                )
+            }
+        }
+
+        composeTestRule.onNodeWithTag("phone_bridge_tab_pairing").assertExists()
+        composeTestRule.onNodeWithTag("phone_bridge_tab_wifi").performClick()
+        composeTestRule.onNodeWithTag("wifi_scan_btn").performClick()
+        assertTrue(wifiScanClicked)
+        composeTestRule.onNodeWithTag("wifi_discovered_server_item").assertExists()
+
+        composeTestRule.onNodeWithTag("phone_bridge_tab_bluetooth").performClick()
+        composeTestRule.onNodeWithTag("ble_discoverable_btn").performClick()
+        assertEquals(true, bleToggleValue)
+        composeTestRule.onNodeWithTag("bt_scan_nearby_btn").assertExists()
     }
 }

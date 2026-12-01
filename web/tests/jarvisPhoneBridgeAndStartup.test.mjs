@@ -10,6 +10,14 @@ import {
   parseDashboardPermissionReply,
   parseJarvisDeviceCommand,
 } from '../src/services/jarvisCommandRegistry.js';
+import {
+  AM_AI_BLE_SERVICE_UUID,
+  chunkUtf8ForBle,
+  isWebBluetoothSupported,
+  serializeBleCommandPayload,
+  serializeBlePairingPayload,
+} from '../src/services/webBluetoothProtocol.js';
+import { buildMdnsResponsePacket, getLocalNetworkInfo } from '../server/localDiscovery.js';
 import { createApp } from '../server/index.js';
 
 function listenEphemeral(app) {
@@ -154,6 +162,25 @@ test('JARVIS Command Registry handles English, Hindi, Hinglish replies, wake wor
   assert.equal(calc?.intent, 'OPEN_PHONE_APP');
   assert.equal(calc?.entity?.appKey, 'calculator');
 
+  // Wi-Fi & Bluetooth Phone Connectivity Commands
+  const btConnect = parseJarvisDeviceCommand('Connect my phone via Bluetooth');
+  assert.equal(btConnect?.intent, 'CONNECT_PHONE_BLUETOOTH');
+
+  const wifiScan = parseJarvisDeviceCommand('Scan Wi-Fi servers');
+  assert.equal(wifiScan?.intent, 'SCAN_WIFI_SERVERS');
+
+  const btScan = parseJarvisDeviceCommand('Scan nearby Bluetooth devices');
+  assert.equal(btScan?.intent, 'PHONE_BLUETOOTH_SCAN');
+  assert.equal(btScan?.requiresPhoneBridge, true);
+
+  const wifiPanel = parseJarvisDeviceCommand('Open Wi-Fi settings');
+  assert.equal(wifiPanel?.intent, 'PHONE_WIFI_CONTROL');
+  assert.equal(wifiPanel?.requiresPhoneBridge, true);
+
+  const btPanel = parseJarvisDeviceCommand('Bluetooth settings kholo');
+  assert.equal(btPanel?.intent, 'PHONE_BLUETOOTH_CONTROL');
+  assert.equal(btPanel?.requiresPhoneBridge, true);
+
   // General conversational query falls through cleanly to Gemini AI
   assert.equal(parseJarvisDeviceCommand('Explain black hole Hawking radiation in brief'), null);
 });
@@ -176,6 +203,7 @@ test('OpeningScreen enforces black orange-golden reactor startup and silence-saf
 test('Phone Bridge HTTP + SSE + WebRTC signaling enforces authentication, pairing, command dispatch, frames, and disconnect', async () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-phone-bridge-'));
   const app = createApp({
+    accessToken: '',
     memoryFile: path.join(tmpDir, 'mem.json'),
     workspaceFile: path.join(tmpDir, 'ws.json'),
     brainStateFile: path.join(tmpDir, 'brain.json'),
@@ -325,6 +353,7 @@ test('Phone Bridge HTTP + SSE + WebRTC signaling enforces authentication, pairin
 test('Web-only Connect Phone supports filling a custom 6-digit code and enforces host ownership', async () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-phone-fill-code-'));
   const app = createApp({
+    accessToken: '',
     memoryFile: path.join(tmpDir, 'mem.json'),
     workspaceFile: path.join(tmpDir, 'ws.json'),
     brainStateFile: path.join(tmpDir, 'brain.json'),
@@ -356,10 +385,21 @@ test('Web-only Connect Phone supports filling a custom 6-digit code and enforces
     assert.ok(fillJson.hostToken);
     assert.ok(fillJson.sessionId);
 
-    // 3. Another browser tab connecting with the same 6-digit code seamlessly resumes/claims the session (200 OK)
-    const secondTabRes = await fetch(`${baseUrl}/api/phone/pair/connect-code`, {
+    // 3a. Unauthorized caller with empty hostToken MUST NOT take over an active session (409)
+    const unauthorizedTabRes = await fetch(`${baseUrl}/api/phone/pair/connect-code`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ pairingCode: '482910', hostLabel: 'Unauthorized Tab' }),
+    });
+    assert.equal(unauthorizedTabRes.status, 409);
+
+    // 3b. Authorized second browser tab (sharing hostToken) seamlessly resumes the session (200 OK)
+    const secondTabRes = await fetch(`${baseUrl}/api/phone/pair/connect-code`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${fillJson.hostToken}`,
+      },
       body: JSON.stringify({ pairingCode: '482910', hostLabel: 'Second Browser Tab' }),
     });
     assert.equal(secondTabRes.status, 200);
@@ -423,8 +463,85 @@ test('Web-only Connect Phone supports filling a custom 6-digit code and enforces
   assert.match(connectViewSrc, /fill-phone-code-form/);
   assert.match(connectViewSrc, /fill-phone-code-input/);
   assert.match(connectViewSrc, /submit-fill-code-btn/);
+  assert.match(connectViewSrc, /wifi-lan-discovery-card/);
+  assert.match(connectViewSrc, /web-bluetooth-bridge-card/);
   assert.match(mirrorPanelSrc, /modal-fill-phone-code-input/);
   assert.match(appSrc, /activeScreen === 'phone_bridge'/);
   assert.match(appSrc, /<PhoneConnectView/);
+});
+
+test('Same-Wi-Fi LAN discovery, mDNS packet builder, /api/phone/network-info, and Web Bluetooth GATT protocol', async () => {
+  // 1. LAN interface sanitization & 192.168 prioritization
+  const info = getLocalNetworkInfo({
+    port: 8787,
+    protocol: 'http',
+    hostname: 'Test_PC',
+    networkInterfaces: {
+      lo: [{ family: 'IPv4', address: '127.0.0.1', internal: true }],
+      linklocal: [{ family: 'IPv4', address: '169.254.12.34', internal: false }],
+      eth0: [{ family: 'IPv4', address: '10.0.0.15', internal: false }],
+      wlan0: [{ family: 'IPv4', address: '192.168.1.44', internal: false }],
+    },
+  });
+  assert.equal(info.hostname, 'Test-PC');
+  assert.equal(info.serviceType, '_amai._tcp.local');
+  assert.equal(info.addresses.length, 2);
+  assert.equal(info.primaryUrl, 'http://192.168.1.44:8787');
+
+  // 2. mDNS response packet header & service record payload
+  const packet = buildMdnsResponsePacket({
+    instanceLabel: 'AM AI Desktop',
+    ipAddress: '192.168.1.44',
+    port: 8787,
+  });
+  assert.equal(packet.readUInt16BE(2), 0x8400);
+  assert.equal(packet.readUInt16BE(6), 4);
+  assert.ok(packet.toString('utf8').includes('_amai'));
+
+  // 3. Web Bluetooth GATT serializer + 20-byte ATT MTU chunking
+  assert.equal(AM_AI_BLE_SERVICE_UUID, '9a7c0001-4e6f-4d28-a6b0-1c8e2b5a4e00');
+  assert.equal(isWebBluetoothSupported({}), false);
+  assert.equal(isWebBluetoothSupported({ bluetooth: { requestDevice: async () => ({}) } }), true);
+
+  const pairJsonLine = serializeBlePairingPayload({
+    pairingCode: '482910',
+    sessionId: 'sess_123',
+    baseUrl: 'http://192.168.1.44:8787',
+  });
+  assert.ok(pairJsonLine.endsWith('\n'));
+  const parsedPair = JSON.parse(pairJsonLine.trim());
+  assert.equal(parsedPair.t, 'PAIR');
+  assert.equal(parsedPair.c, '482910');
+  assert.equal(parsedPair.u, 'http://192.168.1.44:8787');
+
+  const cmdLine = serializeBleCommandPayload({ intent: 'PHONE_FLASHLIGHT', rawText: 'turn on flashlight' });
+  const chunks = chunkUtf8ForBle(cmdLine, 20);
+  assert.ok(chunks.length >= 2);
+  assert.ok(chunks.every((c) => c.byteLength <= 20));
+  const reassembled = Buffer.concat(chunks.map((c) => Buffer.from(c))).toString('utf8');
+  assert.equal(reassembled, cmdLine);
+
+  // 4. HTTP GET /api/phone/network-info endpoint
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-net-info-'));
+  const app = createApp({
+    accessToken: '',
+    memoryFile: path.join(tmpDir, 'mem.json'),
+    workspaceFile: path.join(tmpDir, 'ws.json'),
+    brainStateFile: path.join(tmpDir, 'brain.json'),
+    openjarvisMemoryFile: path.join(tmpDir, 'oj-mem.json'),
+    openjarvisLearningFile: path.join(tmpDir, 'oj-learn.json'),
+  });
+  const { server, baseUrl } = await listenEphemeral(app);
+  try {
+    const res = await fetch(`${baseUrl}/api/phone/network-info`);
+    assert.equal(res.status, 200);
+    const json = await res.json();
+    assert.equal(json.ok, true);
+    assert.equal(json.serviceType, '_amai._tcp.local');
+    assert.ok(Array.isArray(json.addresses));
+  } finally {
+    server.close();
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
 });
 

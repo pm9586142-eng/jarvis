@@ -82,6 +82,16 @@ class PhoneActionExecutor(private val context: Context) {
             JarvisDeviceIntent.PHONE_SWIPE -> swipe(command.actionTarget ?: "up")
             JarvisDeviceIntent.PHONE_TYPE_TEXT -> inputText(command.actionTarget ?: command.rawText)
             JarvisDeviceIntent.PHONE_SETTINGS_CONTROL -> openSettingsScreen(command.actionTarget ?: "")
+            JarvisDeviceIntent.PHONE_WIFI_CONTROL -> {
+                val opened = PhonePermissionManager.openWifiPanel(context)
+                if (opened) PhoneExecutionResult(true, "Opened Android Wi-Fi panel.")
+                else PhoneExecutionResult(false, "Unable to open Android Wi-Fi settings.", code = "WIFI_SETTINGS_FAILED")
+            }
+            JarvisDeviceIntent.PHONE_BLUETOOTH_CONTROL -> {
+                val opened = PhonePermissionManager.openBluetoothSettings(context)
+                if (opened) PhoneExecutionResult(true, "Opened Android Bluetooth settings.")
+                else PhoneExecutionResult(false, "Unable to open Android Bluetooth settings.", code = "BLUETOOTH_SETTINGS_FAILED")
+            }
             JarvisDeviceIntent.PHONE_CALL -> handleCall(command.actionTarget ?: command.rawText, confirmed = false)
             JarvisDeviceIntent.PHONE_SMS -> handleSms(command.actionTarget ?: command.rawText, command.messageBody, confirmed = false)
             JarvisDeviceIntent.OPEN_PHONE_APP -> {
@@ -122,6 +132,20 @@ class PhoneActionExecutor(private val context: Context) {
             "PHONE_SWIPE", "SWIPE" -> return swipe(rawText)
             "PHONE_TYPE_TEXT", "TYPE" -> return inputText(rawText)
             "PHONE_SETTINGS_CONTROL", "SETTINGS" -> return openSettingsScreen(rawText)
+            "PHONE_WIFI_CONTROL", "WIFI" -> {
+                return if (PhonePermissionManager.openWifiPanel(context)) {
+                    PhoneExecutionResult(true, "Opened Android Wi-Fi controls.")
+                } else {
+                    PhoneExecutionResult(false, "Unable to open Android Wi-Fi settings.", code = "WIFI_SETTINGS_FAILED")
+                }
+            }
+            "PHONE_BLUETOOTH_CONTROL", "BLUETOOTH" -> {
+                return if (PhonePermissionManager.openBluetoothSettings(context)) {
+                    PhoneExecutionResult(true, "Opened Android Bluetooth controls.")
+                } else {
+                    PhoneExecutionResult(false, "Unable to open Android Bluetooth settings.", code = "BLUETOOTH_SETTINGS_FAILED")
+                }
+            }
             "PHONE_CALL", "CALL" -> return handleCall(rawText, confirmed = rawText.contains("confirm", ignoreCase = true))
             "PHONE_SMS", "SMS" -> return handleSms(rawText, null, confirmed = rawText.contains("confirm", ignoreCase = true))
             "OPEN_PHONE_APP" -> {
@@ -547,7 +571,7 @@ class PhoneActionExecutor(private val context: Context) {
             return Pair(clean, clean.replace(Regex("[^0-9+]"), ""))
         }
 
-        if (PhonePermissionManager.hasPermission(context, android.Manifest.permission.READ_CONTACTS)) {
+        if (androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED) {
             try {
                 val uri = ContactsContract.CommonDataKinds.Phone.CONTENT_URI
                 val projection = arrayOf(

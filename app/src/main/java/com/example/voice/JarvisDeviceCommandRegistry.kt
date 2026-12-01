@@ -13,6 +13,11 @@ enum class JarvisDeviceIntent {
     OPEN_DASHBOARD,
     CONNECT_PHONE,
     DISCONNECT_PHONE,
+    CONNECT_PHONE_BLUETOOTH,
+    SCAN_WIFI_SERVERS,
+    PHONE_WIFI_CONTROL,
+    PHONE_BLUETOOTH_CONTROL,
+    PHONE_BLUETOOTH_SCAN,
     SHOW_PHONE_SCREEN,
     STOP_PHONE_SCREEN,
     GO_BACK,
@@ -315,6 +320,71 @@ object JarvisDeviceCommandRegistry {
                 normalizedText = norm,
                 displayName = "AM AI Dashboard",
                 spokenReply = bilingualConfirmation(raw, "Opening your AM AI Dashboard, Sir.", "आपका एएम एआई डैशबोर्ड खोल रही हूँ, सर।", uiLanguage)
+            )
+        }
+
+        // 3a. Connect Phone via Bluetooth
+        if (Regex("\\b(connect|pair|link)\\s+(?:my\\s+)?(?:android\\s+)?phone\\s+(?:via|over|with|using|on)\\s+bluetooth\\b", RegexOption.IGNORE_CASE).containsMatchIn(norm) ||
+            Regex("\\bbluetooth\\s+(?:se\\s+)?(?:phone\\s+)?(?:connect|pair|link)\\b", RegexOption.IGNORE_CASE).containsMatchIn(norm) ||
+            Regex("\\bconnect\\s+(?:via\\s+)?bluetooth\\b", RegexOption.IGNORE_CASE).containsMatchIn(norm)
+        ) {
+            return JarvisDeviceCommand(
+                intent = JarvisDeviceIntent.CONNECT_PHONE_BLUETOOTH,
+                rawText = raw,
+                normalizedText = norm,
+                displayName = "Bluetooth Phone Link",
+                spokenReply = bilingualConfirmation(raw, "Opening Bluetooth phone link, Sir.", "ब्लूटूथ फ़ोन लिंक खोल रही हूँ, सर।", uiLanguage)
+            )
+        }
+
+        // 3b. Scan same-Wi-Fi LAN AM AI servers
+        if (Regex("\\b(scan|find|search|discover)\\s+(?:for\\s+)?(?:local\\s+)?(?:wifi|wi-fi|lan)\\s*(?:servers?|hosts?|devices?)?\\b", RegexOption.IGNORE_CASE).containsMatchIn(norm) ||
+            Regex("\\b(wifi|wi-fi)\\s+(?:se\\s+)?(?:phone\\s+)?(?:connect|pair|scan|discover)\\b", RegexOption.IGNORE_CASE).containsMatchIn(norm)
+        ) {
+            return JarvisDeviceCommand(
+                intent = JarvisDeviceIntent.SCAN_WIFI_SERVERS,
+                rawText = raw,
+                normalizedText = norm,
+                displayName = "Wi-Fi LAN Discovery",
+                spokenReply = bilingualConfirmation(raw, "Scanning Wi-Fi network for AM AI servers, Sir.", "वाइ-फ़ाई नेटवर्क पर एएम एआई सर्वर स्कैन कर रही हूँ, सर।", uiLanguage)
+            )
+        }
+
+        // 3c. Scan nearby Bluetooth devices
+        if (Regex("\\b(scan|search|find|discover)\\s+(?:nearby\\s+)?bluetooth(?:\\s+devices?)?\\b", RegexOption.IGNORE_CASE).containsMatchIn(norm) ||
+            Regex("\\bbluetooth\\s+(?:devices?\\s+)?(?:scan|search|dhundo)\\b", RegexOption.IGNORE_CASE).containsMatchIn(norm)
+        ) {
+            return JarvisDeviceCommand(
+                intent = JarvisDeviceIntent.PHONE_BLUETOOTH_SCAN,
+                rawText = raw,
+                normalizedText = norm,
+                displayName = "Bluetooth Scanner",
+                spokenReply = bilingualConfirmation(raw, "Scanning nearby Bluetooth devices, Sir.", "आसपास के ब्लूटूथ डिवाइस स्कैन कर रही हूँ, सर।", uiLanguage)
+            )
+        }
+
+        // 3d. Open Wi-Fi / Bluetooth controls on phone
+        if (Regex("\\b(open|show|enable|turn\\s+on|toggle)\\s+(?:phone\\s+)?(?:wi-fi|wifi)(?:\\s+(?:settings|panel))?\\b", RegexOption.IGNORE_CASE).containsMatchIn(norm) ||
+            Regex("\\b(?:wifi|wi-fi)\\s+(?:settings|panel|kholo|chalao|on\\s+karo)\\b", RegexOption.IGNORE_CASE).containsMatchIn(norm)
+        ) {
+            return JarvisDeviceCommand(
+                intent = JarvisDeviceIntent.PHONE_WIFI_CONTROL,
+                rawText = raw,
+                normalizedText = norm,
+                displayName = "Wi-Fi Controls",
+                spokenReply = bilingualConfirmation(raw, "Opening Wi-Fi controls, Sir.", "वाइ-फ़ाई कंट्रोल खोल रही हूँ, सर।", uiLanguage)
+            )
+        }
+
+        if (Regex("\\b(open|show|enable|turn\\s+on|toggle)\\s+(?:phone\\s+)?bluetooth(?:\\s+(?:settings|panel))?\\b", RegexOption.IGNORE_CASE).containsMatchIn(norm) ||
+            Regex("\\bbluetooth\\s+(?:settings|panel|kholo|chalao|on\\s+karo)\\b", RegexOption.IGNORE_CASE).containsMatchIn(norm)
+        ) {
+            return JarvisDeviceCommand(
+                intent = JarvisDeviceIntent.PHONE_BLUETOOTH_CONTROL,
+                rawText = raw,
+                normalizedText = norm,
+                displayName = "Bluetooth Controls",
+                spokenReply = bilingualConfirmation(raw, "Opening Bluetooth controls, Sir.", "ब्लूटूथ कंट्रोल खोल रही हूँ, सर।", uiLanguage)
             )
         }
 

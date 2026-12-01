@@ -376,6 +376,116 @@ export function parseJarvisDeviceCommand(rawText, uiLanguage = 'EN') {
     };
   }
 
+  // 3a. Connect Phone via Bluetooth (EN / Hinglish)
+  if (
+    /\b(connect|pair|link)\s+(?:my\s+)?(?:android\s+)?phone\s+(?:via|over|with|using|on)\s+bluetooth\b/i.test(norm) ||
+    /\bbluetooth\s+(?:se\s+)?(?:phone\s+)?(?:connect|pair|link)\b/i.test(norm) ||
+    /\bconnect\s+(?:via\s+)?bluetooth\b/i.test(norm)
+  ) {
+    return {
+      intent: 'CONNECT_PHONE_BLUETOOTH',
+      rawText: raw,
+      normalizedText: norm,
+      entity: 'bluetooth_bridge',
+      displayName: 'Bluetooth Phone Bridge',
+      confidence: 0.97,
+      requiresPhoneBridge: false,
+      spokenReply: buildBilingualConfirmation(
+        raw,
+        'Starting Web Bluetooth phone connection, Sir.',
+        'ब्लूटूथ से फ़ोन कनेक्ट शुरू कर रही हूँ, सर।',
+        uiLanguage
+      ),
+    };
+  }
+
+  // 3b. Scan Wi-Fi / LAN AM AI servers
+  if (
+    /\b(scan|find|search|discover)\s+(?:for\s+)?(?:local\s+)?(?:wifi|wi-fi|lan)\s*(?:servers?|hosts?|devices?)?\b/i.test(norm) ||
+    /\b(wifi|wi-fi)\s+(?:se\s+)?(?:phone\s+)?(?:connect|pair|scan|discover)\b/i.test(norm)
+  ) {
+    return {
+      intent: 'SCAN_WIFI_SERVERS',
+      rawText: raw,
+      normalizedText: norm,
+      entity: 'wifi_lan_discovery',
+      displayName: 'Wi-Fi LAN Discovery',
+      confidence: 0.96,
+      requiresPhoneBridge: false,
+      spokenReply: buildBilingualConfirmation(
+        raw,
+        'Scanning same-Wi-Fi LAN for AM AI servers, Sir.',
+        'वाइ-फ़ाई नेटवर्क पर एएम एआई सर्वर स्कैन कर रही हूँ, सर।',
+        uiLanguage
+      ),
+    };
+  }
+
+  // 3c. Scan nearby Bluetooth devices on Phone
+  if (
+    /\b(scan|search|find|discover)\s+(?:nearby\s+)?bluetooth(?:\s+devices?)?\b/i.test(norm) ||
+    /\bbluetooth\s+(?:devices?\s+)?(?:scan|search|dhundo)\b/i.test(norm)
+  ) {
+    return {
+      intent: 'PHONE_BLUETOOTH_SCAN',
+      rawText: raw,
+      normalizedText: norm,
+      entity: 'bluetooth_scan',
+      displayName: 'Bluetooth Scanner',
+      confidence: 0.96,
+      requiresPhoneBridge: true,
+      spokenReply: buildBilingualConfirmation(
+        raw,
+        'Scanning nearby Bluetooth devices on your phone, Sir.',
+        'आसपास के ब्लूटूथ डिवाइस स्कैन कर रही हूँ, सर।',
+        uiLanguage
+      ),
+    };
+  }
+
+  // 3d. Open / Control Wi-Fi & Bluetooth panels on Phone
+  if (
+    /\b(open|show|enable|turn\s+on|toggle)\s+(?:phone\s+)?(?:wi-fi|wifi)(?:\s+(?:settings|panel))?\b/i.test(norm) ||
+    /\b(?:wifi|wi-fi)\s+(?:settings|panel|kholo|chalao|on\s+karo)\b/i.test(norm)
+  ) {
+    return {
+      intent: 'PHONE_WIFI_CONTROL',
+      rawText: raw,
+      normalizedText: norm,
+      entity: 'wifi_panel',
+      displayName: 'Wi-Fi Settings',
+      confidence: 0.96,
+      requiresPhoneBridge: true,
+      spokenReply: buildBilingualConfirmation(
+        raw,
+        'Opening Wi-Fi controls on your phone, Sir.',
+        'फ़ोन पर वाइ-फ़ाई कंट्रोल खोल रही हूँ, सर।',
+        uiLanguage
+      ),
+    };
+  }
+
+  if (
+    /\b(open|show|enable|turn\s+on|toggle)\s+(?:phone\s+)?bluetooth(?:\s+(?:settings|panel))?\b/i.test(norm) ||
+    /\bbluetooth\s+(?:settings|panel|kholo|chalao|on\s+karo)\b/i.test(norm)
+  ) {
+    return {
+      intent: 'PHONE_BLUETOOTH_CONTROL',
+      rawText: raw,
+      normalizedText: norm,
+      entity: 'bluetooth_panel',
+      displayName: 'Bluetooth Controls',
+      confidence: 0.96,
+      requiresPhoneBridge: true,
+      spokenReply: buildBilingualConfirmation(
+        raw,
+        'Opening Bluetooth controls on your phone, Sir.',
+        'फ़ोन पर ब्लूटूथ कंट्रोल खोल रही हूँ, सर।',
+        uiLanguage
+      ),
+    };
+  }
+
   // 3. Connect / Pair / Disconnect Phone
   if (
     /\b(connect|pair|link)\s+(?:my\s+)?(?:android\s+)?phone\b/i.test(norm) ||

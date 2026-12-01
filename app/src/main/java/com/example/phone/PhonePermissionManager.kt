@@ -15,7 +15,11 @@ data class PhonePermissionStatus(
     val contacts: Boolean,
     val phone: Boolean,
     val sms: Boolean,
-    val notifications: Boolean
+    val notifications: Boolean,
+    val bluetoothScan: Boolean = false,
+    val bluetoothConnect: Boolean = false,
+    val bluetoothAdvertise: Boolean = false,
+    val nearbyWifi: Boolean = false
 )
 
 object PhonePermissionManager {
@@ -31,19 +35,105 @@ object PhonePermissionManager {
             true
         }
 
+        val hasBtScan = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            ContextCompat.checkSelfPermission(context, Manifest.permission.BLUETOOTH_SCAN) == PackageManager.PERMISSION_GRANTED
+        } else {
+            ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+        }
+        val hasBtConnect = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            ContextCompat.checkSelfPermission(context, Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED
+        } else {
+            true
+        }
+        val hasBtAdvertise = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            ContextCompat.checkSelfPermission(context, Manifest.permission.BLUETOOTH_ADVERTISE) == PackageManager.PERMISSION_GRANTED
+        } else {
+            true
+        }
+        val hasNearbyWifi = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            ContextCompat.checkSelfPermission(context, Manifest.permission.NEARBY_WIFI_DEVICES) == PackageManager.PERMISSION_GRANTED
+        } else {
+            ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_WIFI_STATE) == PackageManager.PERMISSION_GRANTED
+        }
+
         return PhonePermissionStatus(
             accessibility = AMAccessibilityService.isEnabled(context),
             camera = hasCamera,
             contacts = hasContacts,
             phone = hasPhone,
             sms = hasSms,
-            notifications = hasNotifications
+            notifications = hasNotifications,
+            bluetoothScan = hasBtScan,
+            bluetoothConnect = hasBtConnect,
+            bluetoothAdvertise = hasBtAdvertise,
+            nearbyWifi = hasNearbyWifi
         )
+    }
+
+    fun requiredBluetoothPermissions(): Array<String> {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            arrayOf(
+                Manifest.permission.BLUETOOTH_SCAN,
+                Manifest.permission.BLUETOOTH_CONNECT,
+                Manifest.permission.BLUETOOTH_ADVERTISE
+            )
+        } else {
+            arrayOf(Manifest.permission.ACCESS_FINE_LOCATION)
+        }
+    }
+
+    fun requiredWifiDiscoveryPermissions(): Array<String> {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            arrayOf(Manifest.permission.NEARBY_WIFI_DEVICES)
+        } else {
+            emptyArray()
+        }
+    }
+
+    fun requiredConnectivityPermissions(): Array<String> {
+        return (requiredBluetoothPermissions().toList() + requiredWifiDiscoveryPermissions().toList())
+            .distinct()
+            .toTypedArray()
     }
 
     fun openAccessibilitySettings(context: Context): Boolean {
         return try {
             val intent = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(intent)
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    fun openWifiPanel(context: Context): Boolean {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            try {
+                val panelIntent = Intent(Settings.Panel.ACTION_WIFI).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                context.startActivity(panelIntent)
+                return true
+            } catch (_: Exception) {
+                // fallback to full Wi-Fi settings
+            }
+        }
+        return try {
+            val intent = Intent(Settings.ACTION_WIFI_SETTINGS).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(intent)
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    fun openBluetoothSettings(context: Context): Boolean {
+        return try {
+            val intent = Intent(Settings.ACTION_BLUETOOTH_SETTINGS).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
             context.startActivity(intent)

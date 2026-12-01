@@ -82,9 +82,14 @@ import com.example.openjarvis.OpenJarvisRepository
 import com.example.openjarvis.OpenJarvisRunOutcome
 import com.example.openjarvis.OpenJarvisSearchResult
 import com.example.openjarvis.OpenJarvisUiSnapshot
+import com.example.phone.BluetoothBridgeManager
+import com.example.phone.BluetoothBridgeUiState
 import com.example.phone.PhoneActionExecutor
 import com.example.phone.PhoneBridgeManager
 import com.example.phone.PhoneBridgeUiState
+import com.example.phone.PhonePermissionManager
+import com.example.phone.WifiDiscoveryUiState
+import com.example.phone.WifiLanDiscoveryManager
 import com.example.voice.DashboardReplyDecision
 import com.example.voice.JarvisDeviceCommand
 import com.example.voice.JarvisDeviceCommandRegistry
@@ -309,6 +314,9 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
     private val _isPhoneBridgeDialogOpen = MutableStateFlow(false)
     val isPhoneBridgeDialogOpen: StateFlow<Boolean> = _isPhoneBridgeDialogOpen.asStateFlow()
 
+    private val _phoneBridgeInitialTab = MutableStateFlow(0)
+    val phoneBridgeInitialTab: StateFlow<Int> = _phoneBridgeInitialTab.asStateFlow()
+
     private val _mediaProjectionRequestNonce = MutableStateFlow(0L)
     val mediaProjectionRequestNonce: StateFlow<Long> = _mediaProjectionRequestNonce.asStateFlow()
 
@@ -320,6 +328,30 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
         onOpenDashboardRequested = { openDashboardFromStartup() }
     )
     val phoneBridgeState: StateFlow<PhoneBridgeUiState> = phoneBridgeManager.state
+
+    val wifiLanDiscoveryManager = WifiLanDiscoveryManager(
+        context = application,
+        scope = viewModelScope
+    )
+    val wifiDiscoveryState: StateFlow<WifiDiscoveryUiState> = wifiLanDiscoveryManager.state
+
+    val bluetoothBridgeManager = BluetoothBridgeManager(
+        context = application,
+        scope = viewModelScope,
+        onIncomingBlePairing = { pairingCode, _, baseUrl ->
+            phoneBridgeManager.pairWithCodeOrQr(pairingCode, baseUrl.orEmpty())
+        },
+        onIncomingBleCommand = { intent, rawText, entity ->
+            val res = phoneActionExecutor.executeByRawIntent(intent, entity, rawText)
+            logAutomationAction(
+                action = intent.ifBlank { "BLE_CMD" },
+                target = rawText.ifBlank { "Bluetooth Command" },
+                status = if (res.ok) "Executed" else (res.code ?: "Failed")
+            )
+            res
+        }
+    )
+    val bluetoothBridgeState: StateFlow<BluetoothBridgeUiState> = bluetoothBridgeManager.state
 
     private var startupReplyTimeoutJob: Job? = null
 
@@ -1325,8 +1357,11 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
         _currentScreen.value = ScreenDestination.DASHBOARD
     }
 
-    fun openPhoneBridgeDialog() {
+    fun openPhoneBridgeDialog(initialTab: Int = 0) {
         phoneBridgeManager.refreshAccessibilityStatus()
+        wifiLanDiscoveryManager.refreshWifiStatus()
+        bluetoothBridgeManager.refreshState()
+        _phoneBridgeInitialTab.value = initialTab.coerceIn(0, 2)
         _isPhoneBridgeDialogOpen.value = true
     }
 
@@ -1340,6 +1375,47 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
 
     fun disconnectPhoneBridge() {
         phoneBridgeManager.disconnect()
+    }
+
+    fun startWifiLanScan() {
+        wifiLanDiscoveryManager.startDiscovery()
+    }
+
+    fun stopWifiLanScan() {
+        wifiLanDiscoveryManager.stopDiscovery()
+    }
+
+    fun openAndroidWifiPanel() {
+        PhonePermissionManager.openWifiPanel(getApplication())
+    }
+
+    fun startBluetoothScan() {
+        bluetoothBridgeManager.startNearbyScan()
+    }
+
+    fun stopBluetoothScan() {
+        bluetoothBridgeManager.stopNearbyScan()
+    }
+
+    fun pairOrConnectBluetoothDevice(address: String) {
+        bluetoothBridgeManager.pairOrConnectDevice(address)
+    }
+
+    fun disconnectBluetoothDevice(address: String) {
+        bluetoothBridgeManager.disconnectDevice(address)
+    }
+
+    fun setBleDiscoverable(enabled: Boolean) {
+        bluetoothBridgeManager.setBleDiscoverable(enabled)
+    }
+
+    fun openAndroidBluetoothSettings() {
+        PhonePermissionManager.openBluetoothSettings(getApplication())
+    }
+
+    fun refreshConnectivityStates() {
+        wifiLanDiscoveryManager.refreshWifiStatus()
+        bluetoothBridgeManager.refreshState()
     }
 
     fun requestMediaProjectionCapture() {
@@ -2548,6 +2624,27 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
         consecutiveSilenceRetries = 0
         _voiceErrorMessage.value = null
 
+        // Pending phone confirmation handling (Call / SMS explicit YES / NO gate)
+        if (phoneActionExecutor.getPendingConfirmation() != null) {
+            val confirmDecision = JarvisDeviceCommandRegistry.parseDashboardPermissionReply(cleaned)
+            if (confirmDecision == DashboardReplyDecision.YES) {
+                val res = phoneActionExecutor.confirmPendingAction(true)
+                logAutomationAction(
+                    action = "CONFIRM_PHONE_ACTION",
+                    target = res.message.take(60),
+                    status = if (res.ok) "Confirmed" else (res.code ?: "Failed")
+                )
+                _lastVoiceCommandFeedback.value = res.message
+                speakCommandAck(res.message)
+                return
+            } else if (confirmDecision == DashboardReplyDecision.NO) {
+                val res = phoneActionExecutor.confirmPendingAction(false)
+                _lastVoiceCommandFeedback.value = res.message
+                speakCommandAck(res.message)
+                return
+            }
+        }
+
         // Startup permission reply handling (EN / HI / Hinglish) when on Reactor startup screen
         if (_currentScreen.value == ScreenDestination.OPENING) {
             val replyDecision = JarvisDeviceCommandRegistry.parseDashboardPermissionReply(cleaned)
@@ -2650,12 +2747,30 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
                 speakCommandAck(cmd.spokenReply)
             }
             JarvisDeviceIntent.CONNECT_PHONE -> {
-                openPhoneBridgeDialog()
+                openPhoneBridgeDialog(initialTab = 0)
                 _lastVoiceCommandFeedback.value = cmd.spokenReply
                 speakCommandAck(cmd.spokenReply)
             }
             JarvisDeviceIntent.DISCONNECT_PHONE -> {
                 disconnectPhoneBridge()
+                _lastVoiceCommandFeedback.value = cmd.spokenReply
+                speakCommandAck(cmd.spokenReply)
+            }
+            JarvisDeviceIntent.CONNECT_PHONE_BLUETOOTH -> {
+                openPhoneBridgeDialog(initialTab = 2)
+                bluetoothBridgeManager.setBleDiscoverable(true)
+                _lastVoiceCommandFeedback.value = cmd.spokenReply
+                speakCommandAck(cmd.spokenReply)
+            }
+            JarvisDeviceIntent.SCAN_WIFI_SERVERS -> {
+                openPhoneBridgeDialog(initialTab = 1)
+                wifiLanDiscoveryManager.startDiscovery()
+                _lastVoiceCommandFeedback.value = cmd.spokenReply
+                speakCommandAck(cmd.spokenReply)
+            }
+            JarvisDeviceIntent.PHONE_BLUETOOTH_SCAN -> {
+                openPhoneBridgeDialog(initialTab = 2)
+                bluetoothBridgeManager.startNearbyScan()
                 _lastVoiceCommandFeedback.value = cmd.spokenReply
                 speakCommandAck(cmd.spokenReply)
             }
@@ -2674,7 +2789,21 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
             JarvisDeviceIntent.GO_BACK,
             JarvisDeviceIntent.GO_HOME,
             JarvisDeviceIntent.OPEN_RECENTS,
-            JarvisDeviceIntent.CONTROL_MEDIA -> {
+            JarvisDeviceIntent.CONTROL_MEDIA,
+            JarvisDeviceIntent.PHONE_TAP_ELEMENT,
+            JarvisDeviceIntent.PHONE_SCROLL,
+            JarvisDeviceIntent.PHONE_TYPE_TEXT,
+            JarvisDeviceIntent.PHONE_SWIPE,
+            JarvisDeviceIntent.PHONE_VOLUME_CONTROL,
+            JarvisDeviceIntent.PHONE_FLASHLIGHT,
+            JarvisDeviceIntent.PHONE_BATTERY_STATUS,
+            JarvisDeviceIntent.PHONE_SETTINGS_CONTROL,
+            JarvisDeviceIntent.PHONE_WIFI_CONTROL,
+            JarvisDeviceIntent.PHONE_BLUETOOTH_CONTROL,
+            JarvisDeviceIntent.PHONE_CALL,
+            JarvisDeviceIntent.PHONE_SMS,
+            JarvisDeviceIntent.PHONE_OPEN_NOTIFICATIONS,
+            JarvisDeviceIntent.PHONE_OPEN_QUICK_SETTINGS -> {
                 val execResult = phoneActionExecutor.execute(cmd)
                 logAutomationAction(
                     action = cmd.intent.name,
@@ -2683,7 +2812,16 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
                 )
                 if (execResult.ok) {
                     _lastVoiceCommandFeedback.value = execResult.message
-                    speakCommandAck(cmd.spokenReply)
+                    val replyToSpeak = if (execResult.requiresConfirmation ||
+                        cmd.intent == JarvisDeviceIntent.PHONE_BATTERY_STATUS ||
+                        cmd.intent == JarvisDeviceIntent.PHONE_CALL ||
+                        cmd.intent == JarvisDeviceIntent.PHONE_SMS
+                    ) {
+                        execResult.message
+                    } else {
+                        cmd.spokenReply
+                    }
+                    speakCommandAck(replyToSpeak)
                 } else {
                     _lastVoiceCommandFeedback.value = execResult.message
                     speakCommandAck(execResult.message)
@@ -4145,6 +4283,8 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
         activeChatJob?.cancel()
         musicStudioRepository.stopAudio()
         networkStateManager.release()
+        wifiLanDiscoveryManager.release()
+        bluetoothBridgeManager.release()
         voiceManager.release()
         CoroutineScope(Dispatchers.IO).launch {
             liteRtLmManager.release()

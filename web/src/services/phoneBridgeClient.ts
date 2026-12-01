@@ -36,7 +36,26 @@ export interface PhoneCommandResult {
   message: string;
   missingPermission?: string | null;
   code?: string | null;
+  requiresConfirmation?: boolean;
+  confirmationPrompt?: string | null;
   ts: number;
+}
+
+export interface PhoneNetworkAddress {
+  interfaceName: string;
+  address: string;
+  url: string;
+}
+
+export interface PhoneNetworkInfoResponse {
+  ok: boolean;
+  hostname: string;
+  mdnsHost: string;
+  serviceType: string;
+  port: number;
+  addresses: PhoneNetworkAddress[];
+  primaryUrl: string | null;
+  mdnsActive: boolean;
 }
 
 export interface MirrorFramePayload {
@@ -72,19 +91,75 @@ export class PhoneBridgeClient {
   private reconnectAttempt = 0;
   private destroyed = false;
   private pendingCommandResolvers = new Map<string, (res: PhoneCommandResult) => void>();
+  private broadcastChannel: BroadcastChannel | null = null;
+  private storageListener: ((ev: StorageEvent) => void) | null = null;
 
   constructor(private callbacks: PhoneBridgeCallbacks = {}) {
     this.restoreFromSessionStorage();
+    this.setupCrossTabSync();
   }
 
   private getApiBase(): string {
     return '';
   }
 
+  private setupCrossTabSync(): void {
+    if (typeof window === 'undefined') return;
+    try {
+      if (typeof BroadcastChannel !== 'undefined') {
+        this.broadcastChannel = new BroadcastChannel('am_ai_phone_bridge_sync_v1');
+        this.broadcastChannel.onmessage = (ev: MessageEvent) => {
+          const data = ev.data as { type?: string; sessionId?: string | null; hostToken?: string | null } | null;
+          if (!data || this.destroyed) return;
+          if (data.type === 'session_updated' && data.sessionId && data.hostToken) {
+            if (this.sessionId !== data.sessionId || this.hostToken !== data.hostToken) {
+              this.sessionId = data.sessionId;
+              this.hostToken = data.hostToken;
+              void this.resumeIfAvailable();
+            }
+          } else if (data.type === 'session_cleared') {
+            if (this.sessionId || this.hostToken) {
+              this.closeStreams();
+              this.sessionId = null;
+              this.hostToken = null;
+              this.callbacks.onSessionUpdate?.(null);
+              this.callbacks.onConnectionStatusChange?.('disconnected');
+            }
+          }
+        };
+      }
+      this.storageListener = (ev: StorageEvent) => {
+        if (ev.key !== STORAGE_KEY || this.destroyed) return;
+        if (!ev.newValue) {
+          this.closeStreams();
+          this.sessionId = null;
+          this.hostToken = null;
+          this.callbacks.onSessionUpdate?.(null);
+          this.callbacks.onConnectionStatusChange?.('disconnected');
+        } else {
+          try {
+            const parsed = JSON.parse(ev.newValue) as { sessionId?: string; hostToken?: string };
+            if (parsed.sessionId && parsed.hostToken && parsed.sessionId !== this.sessionId) {
+              this.sessionId = parsed.sessionId;
+              this.hostToken = parsed.hostToken;
+              void this.resumeIfAvailable();
+            }
+          } catch {
+            // ignore
+          }
+        }
+      };
+      window.addEventListener('storage', this.storageListener);
+    } catch {
+      // Ignore cross-tab setup errors
+    }
+  }
+
   private restoreFromSessionStorage(): void {
     if (typeof window === 'undefined') return;
     try {
-      const raw = window.sessionStorage.getItem(STORAGE_KEY);
+      const raw =
+        window.localStorage.getItem(STORAGE_KEY) || window.sessionStorage.getItem(STORAGE_KEY);
       if (!raw) return;
       const parsed = JSON.parse(raw) as { sessionId?: string; hostToken?: string };
       if (parsed.sessionId && parsed.hostToken) {
@@ -100,9 +175,14 @@ export class PhoneBridgeClient {
     if (typeof window === 'undefined') return;
     try {
       if (sessionId && hostToken) {
-        window.sessionStorage.setItem(STORAGE_KEY, JSON.stringify({ sessionId, hostToken }));
+        const serialized = JSON.stringify({ sessionId, hostToken });
+        window.localStorage.setItem(STORAGE_KEY, serialized);
+        window.sessionStorage.setItem(STORAGE_KEY, serialized);
+        this.broadcastChannel?.postMessage({ type: 'session_updated', sessionId, hostToken });
       } else {
+        window.localStorage.removeItem(STORAGE_KEY);
         window.sessionStorage.removeItem(STORAGE_KEY);
+        this.broadcastChannel?.postMessage({ type: 'session_cleared' });
       }
     } catch {
       // Ignore storage errors
@@ -136,10 +216,24 @@ export class PhoneBridgeClient {
     }
   }
 
-  public async createPairing(hostLabel = 'AM AI Desktop'): Promise<PairingCreationResponse> {
+  public async fetchNetworkInfo(): Promise<PhoneNetworkInfoResponse | null> {
+    try {
+      const res = await fetch(`${this.getApiBase()}/api/phone/network-info`);
+      if (!res.ok) return null;
+      const json = (await res.json()) as PhoneNetworkInfoResponse;
+      return json.ok ? json : null;
+    } catch {
+      return null;
+    }
+  }
+
+  public async createPairing(
+    hostLabel = 'AM AI Desktop',
+    overrideBaseUrl?: string
+  ): Promise<PairingCreationResponse> {
     this.closeStreams();
     const baseUrl =
-      typeof window !== 'undefined' ? window.location.origin : '';
+      overrideBaseUrl?.trim() || (typeof window !== 'undefined' ? window.location.origin : '');
 
     const res = await fetch(`${this.getApiBase()}/api/phone/pair/create`, {
       method: 'POST',
@@ -163,7 +257,8 @@ export class PhoneBridgeClient {
 
   public async connectWithCode(
     codeOrQr: string,
-    hostLabel = 'AM AI Web Command Center'
+    hostLabel = 'AM AI Web Command Center',
+    overrideBaseUrl?: string
   ): Promise<PairingCreationResponse & { mode?: string }> {
     const raw = String(codeOrQr || '').trim();
     if (!raw) {
@@ -195,7 +290,7 @@ export class PhoneBridgeClient {
 
     this.closeStreams();
     const baseUrl =
-      typeof window !== 'undefined' ? window.location.origin : '';
+      overrideBaseUrl?.trim() || (typeof window !== 'undefined' ? window.location.origin : '');
 
     const headers: Record<string, string> = {
       'Content-Type': 'application/json',
@@ -400,6 +495,7 @@ export class PhoneBridgeClient {
     entity?: unknown;
     displayName?: string;
     rawText: string;
+    confirmed?: boolean;
     timeoutMs?: number;
   }): Promise<PhoneCommandResult> {
     if (!this.sessionId || !this.hostToken) {
@@ -452,6 +548,7 @@ export class PhoneBridgeClient {
             entity: params.entity,
             displayName: params.displayName,
             rawText: params.rawText,
+            ...(typeof params.confirmed === 'boolean' ? { confirmed: params.confirmed } : {}),
           }),
         }
       );
@@ -534,6 +631,12 @@ export class PhoneBridgeClient {
 
   public destroy(): void {
     this.destroyed = true;
+    if (typeof window !== 'undefined' && this.storageListener) {
+      window.removeEventListener('storage', this.storageListener);
+      this.storageListener = null;
+    }
+    this.broadcastChannel?.close();
+    this.broadcastChannel = null;
     this.closeStreams();
   }
 }

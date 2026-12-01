@@ -101,7 +101,13 @@ import {
   PhoneBridgeClient,
   PhoneBridgeSessionSummary,
   PhoneCommandResult,
+  PhoneNetworkInfoResponse,
 } from './services/phoneBridgeClient';
+import {
+  isWebBluetoothSupported,
+  WebBluetoothBridge,
+  WebBluetoothBridgeState,
+} from './services/webBluetoothBridge';
 import {
   discoverOpenJarvisEngines,
   runOpenJarvisAgent,
@@ -670,7 +676,23 @@ export const App: React.FC = () => {
   const [creatingPhonePairing, setCreatingPhonePairing] = useState(false);
   const [connectingPhoneWithCode, setConnectingPhoneWithCode] = useState(false);
   const [phoneCodeError, setPhoneCodeError] = useState<string | null>(null);
+  const [phoneNetworkInfo, setPhoneNetworkInfo] = useState<PhoneNetworkInfoResponse | null>(null);
+  const [selectedLanBaseUrl, setSelectedLanBaseUrl] = useState<string>('');
+  const [webBluetoothState, setWebBluetoothState] = useState<WebBluetoothBridgeState>(() => ({
+    supported: isWebBluetoothSupported(),
+    status: isWebBluetoothSupported() ? 'idle' : 'unsupported',
+    device: null,
+    error: null,
+  }));
   const [startupCommandFeedback, setStartupCommandFeedback] = useState<string | null>(null);
+  const pendingPhoneConfirmationRef = useRef<string | null>(null);
+
+  const webBluetoothRef = useRef<WebBluetoothBridge | null>(null);
+  if (!webBluetoothRef.current) {
+    webBluetoothRef.current = new WebBluetoothBridge((nextState) => {
+      setWebBluetoothState(nextState);
+    });
+  }
 
   const phoneBridgeRef = useRef<PhoneBridgeClient | null>(null);
   if (!phoneBridgeRef.current) {
@@ -679,34 +701,56 @@ export const App: React.FC = () => {
       onConnectionStatusChange: (status) => setPhoneConnectionStatus(status),
       onRemoteStream: (stream) => setPhoneRemoteStream(stream),
       onMirrorFrame: (frame) => setPhoneLatestFrame(frame),
-      onCommandResult: (res) => setPhoneLastCmdResult(res),
+      onCommandResult: (res) => {
+        setPhoneLastCmdResult(res);
+        if (res.requiresConfirmation) {
+          pendingPhoneConfirmationRef.current = res.confirmationPrompt || res.message || 'Confirm phone action?';
+        }
+      },
       onError: (msg) => setStartupCommandFeedback(msg),
     });
   }
 
-  useEffect(() => {
-    void phoneBridgeRef.current?.resumeIfAvailable();
-    return () => {
-      phoneBridgeRef.current?.destroy();
-    };
+  const refreshPhoneNetworkInfo = useCallback(async () => {
+    const info = await phoneBridgeRef.current?.fetchNetworkInfo();
+    if (info) {
+      setPhoneNetworkInfo(info);
+      setSelectedLanBaseUrl((prev) => prev || info.primaryUrl || '');
+    }
+    return info ?? null;
   }, []);
 
-  const handleCreatePhonePairing = useCallback(async () => {
-    const client = phoneBridgeRef.current;
-    if (!client) return;
-    setCreatingPhonePairing(true);
-    setPhoneCodeError(null);
-    try {
-      const created = await client.createPairing('AM AI Web Command Center');
-      setPhonePairingInfo(created);
-    } catch (err) {
-      setStartupCommandFeedback(
-        err instanceof Error ? err.message : 'Unable to start phone pairing.'
-      );
-    } finally {
-      setCreatingPhonePairing(false);
-    }
-  }, []);
+  useEffect(() => {
+    void phoneBridgeRef.current?.resumeIfAvailable();
+    void refreshPhoneNetworkInfo();
+    return () => {
+      phoneBridgeRef.current?.destroy();
+      webBluetoothRef.current?.disconnect();
+    };
+  }, [refreshPhoneNetworkInfo]);
+
+  const handleCreatePhonePairing = useCallback(
+    async (overrideUrl?: string) => {
+      const client = phoneBridgeRef.current;
+      if (!client) return null;
+      setCreatingPhonePairing(true);
+      setPhoneCodeError(null);
+      try {
+        const chosenUrl = (overrideUrl ?? selectedLanBaseUrl).trim() || undefined;
+        const created = await client.createPairing('AM AI Web Command Center', chosenUrl);
+        setPhonePairingInfo(created);
+        return created;
+      } catch (err) {
+        setStartupCommandFeedback(
+          err instanceof Error ? err.message : 'Unable to start phone pairing.'
+        );
+        return null;
+      } finally {
+        setCreatingPhonePairing(false);
+      }
+    },
+    [selectedLanBaseUrl]
+  );
 
   const handleConnectPhoneWithCode = useCallback(
     async (codeOrQr: string, deviceNickname?: string) => {
@@ -718,7 +762,11 @@ export const App: React.FC = () => {
         const hostLabel = deviceNickname?.trim()
           ? `AM AI Web (${deviceNickname.trim()})`
           : 'AM AI Web Command Center';
-        const connected = await client.connectWithCode(codeOrQr, hostLabel);
+        const connected = await client.connectWithCode(
+          codeOrQr,
+          hostLabel,
+          selectedLanBaseUrl.trim() || undefined
+        );
         setPhonePairingInfo(connected);
         setStartupCommandFeedback(
           connected.mode === 'connected_existing_phone'
@@ -733,15 +781,48 @@ export const App: React.FC = () => {
         setConnectingPhoneWithCode(false);
       }
     },
-    []
+    [selectedLanBaseUrl]
   );
+
+  const handleConnectPhoneViaBluetooth = useCallback(async () => {
+    const bt = webBluetoothRef.current;
+    if (!bt) return;
+    try {
+      let activePair = phonePairingInfo;
+      if (!activePair?.pairingCode) {
+        activePair = await handleCreatePhonePairing();
+      }
+      const targetUrl =
+        selectedLanBaseUrl.trim() ||
+        phoneNetworkInfo?.primaryUrl ||
+        (typeof window !== 'undefined' ? window.location.origin : '');
+      const device = await bt.connectAndPair({
+        pairingCode: activePair?.pairingCode || '000000',
+        sessionId: activePair?.sessionId,
+        baseUrl: targetUrl,
+      });
+      setStartupCommandFeedback(
+        `Bluetooth linked with ${device.name}. Sent Wi-Fi pairing handshake automatically.`
+      );
+    } catch (err) {
+      setStartupCommandFeedback(
+        err instanceof Error ? err.message : 'Bluetooth pairing cancelled or failed.'
+      );
+    }
+  }, [phonePairingInfo, handleCreatePhonePairing, selectedLanBaseUrl, phoneNetworkInfo]);
+
+  const handleDisconnectBluetooth = useCallback(() => {
+    webBluetoothRef.current?.disconnect();
+    setStartupCommandFeedback('Bluetooth link disconnected.');
+  }, []);
 
   const handleOpenPhonePanel = useCallback(() => {
     setIsPhonePanelOpen(true);
+    void refreshPhoneNetworkInfo();
     if (!phoneSession?.claimed && !phonePairingInfo) {
       void handleCreatePhonePairing();
     }
-  }, [phoneSession?.claimed, phonePairingInfo, handleCreatePhonePairing]);
+  }, [phoneSession?.claimed, phonePairingInfo, handleCreatePhonePairing, refreshPhoneNetworkInfo]);
   const [chatMediaStageRect, setChatMediaStageRect] = useState<MediaStageRect | null>(null);
   const [ytSearchResults, setYtSearchResults] = useState<YouTubeSearchResponse | null>(null);
   const [isSearchingYouTube, setIsSearchingYouTube] = useState(false);
@@ -3365,6 +3446,31 @@ export const App: React.FC = () => {
 
       setIsExecutingCommand(true);
       try {
+        // Priority Stage -1: Handle explicit YES/NO reply for a pending sensitive phone action (Call / SMS)
+        if (pendingPhoneConfirmationRef.current && phoneSession?.claimed && phoneSession?.connected && phoneBridgeRef.current) {
+          const confirmDecision = parseDashboardPermissionReply(rawText);
+          if (confirmDecision === 'YES' || confirmDecision === 'NO') {
+            const confirmed = confirmDecision === 'YES';
+            pendingPhoneConfirmationRef.current = null;
+            const confirmResult = await phoneBridgeRef.current.sendCommand({
+              intent: 'CONFIRM_ACTION',
+              confirmed,
+              rawText: confirmed ? 'yes' : 'no',
+            });
+            const confirmMsg = confirmResult.message || (confirmed ? 'Confirmed.' : 'Cancelled.');
+            setStartupCommandFeedback(confirmMsg);
+            if (settings.voiceModeEnabled && !settings.voiceMuted) {
+              speakText(confirmMsg);
+            }
+            return {
+              handled: true,
+              intent: 'UNKNOWN_COMMAND',
+              status: confirmResult.ok ? 'success' : 'error',
+              spokenReply: confirmMsg,
+            };
+          }
+        }
+
         // Priority Stage 0: Real JARVIS Device, App, Mirror & Dashboard Commands (EN / HI / Hinglish)
         const jarvisDeviceCmd = parseJarvisDeviceCommand(rawText, language);
         if (jarvisDeviceCmd) {
@@ -3410,11 +3516,48 @@ export const App: React.FC = () => {
             };
           }
 
+          if (jarvisDeviceCmd.intent === 'CONNECT_PHONE_BLUETOOTH') {
+            if (activeScreen === 'opening') {
+              handleOpenPhonePanel();
+            } else {
+              navigateTo('phone_bridge', { navKey: 'phone_bridge' });
+            }
+            void handleConnectPhoneViaBluetooth();
+            if (settings.voiceModeEnabled && !settings.voiceMuted) {
+              speakText(jarvisDeviceCmd.spokenReply);
+            }
+            return {
+              handled: true,
+              intent: 'UNKNOWN_COMMAND',
+              status: 'success',
+              spokenReply: jarvisDeviceCmd.spokenReply,
+            };
+          }
+
+          if (jarvisDeviceCmd.intent === 'SCAN_WIFI_SERVERS') {
+            if (activeScreen === 'opening') {
+              handleOpenPhonePanel();
+            } else {
+              navigateTo('phone_bridge', { navKey: 'phone_bridge' });
+            }
+            void refreshPhoneNetworkInfo();
+            if (settings.voiceModeEnabled && !settings.voiceMuted) {
+              speakText(jarvisDeviceCmd.spokenReply);
+            }
+            return {
+              handled: true,
+              intent: 'UNKNOWN_COMMAND',
+              status: 'success',
+              spokenReply: jarvisDeviceCmd.spokenReply,
+            };
+          }
+
           if (jarvisDeviceCmd.intent === 'CONNECT_PHONE') {
             if (activeScreen === 'opening') {
               handleOpenPhonePanel();
             } else {
               navigateTo('phone_bridge', { navKey: 'phone_bridge' });
+              void refreshPhoneNetworkInfo();
             }
             if (settings.voiceModeEnabled && !settings.voiceMuted) {
               speakText(jarvisDeviceCmd.spokenReply);
@@ -3429,6 +3572,7 @@ export const App: React.FC = () => {
 
           if (jarvisDeviceCmd.intent === 'DISCONNECT_PHONE') {
             await phoneBridgeRef.current?.disconnect();
+            webBluetoothRef.current?.disconnect();
             setPhonePairingInfo(null);
             setPhoneRemoteStream(null);
             setPhoneLatestFrame(null);
@@ -3459,7 +3603,12 @@ export const App: React.FC = () => {
                 displayName: jarvisDeviceCmd.displayName,
                 rawText,
               });
-              const feedbackMsg = result.message || jarvisDeviceCmd.spokenReply;
+              if (result.requiresConfirmation) {
+                pendingPhoneConfirmationRef.current = result.confirmationPrompt || result.message || 'Confirm phone action?';
+              } else {
+                pendingPhoneConfirmationRef.current = null;
+              }
+              const feedbackMsg = result.confirmationPrompt || result.message || jarvisDeviceCmd.spokenReply;
               setStartupCommandFeedback(feedbackMsg);
               if (settings.voiceModeEnabled && !settings.voiceMuted) {
                 speakText(feedbackMsg);
@@ -3470,6 +3619,29 @@ export const App: React.FC = () => {
                 status: result.ok ? 'success' : 'error',
                 spokenReply: feedbackMsg,
               };
+            }
+
+            if (webBluetoothState.status === 'connected' && webBluetoothRef.current) {
+              const sentViaBle = await webBluetoothRef.current
+                .sendCommandOverBluetooth({
+                  intent: jarvisDeviceCmd.intent,
+                  entity: jarvisDeviceCmd.entity,
+                  rawText,
+                })
+                .catch(() => false);
+              if (sentViaBle) {
+                const bleFeedback = `${jarvisDeviceCmd.spokenReply} (via Bluetooth)`;
+                setStartupCommandFeedback(bleFeedback);
+                if (settings.voiceModeEnabled && !settings.voiceMuted) {
+                  speakText(jarvisDeviceCmd.spokenReply);
+                }
+                return {
+                  handled: true,
+                  intent: 'UNKNOWN_COMMAND',
+                  status: 'success',
+                  spokenReply: bleFeedback,
+                };
+              }
             }
 
             // If YouTube was requested without explicit "on my phone", let Web YouTube launcher handle it cleanly
@@ -5339,6 +5511,18 @@ export const App: React.FC = () => {
               creatingPairing={creatingPhonePairing}
               connectingWithCode={connectingPhoneWithCode}
               codeError={phoneCodeError}
+              networkInfo={phoneNetworkInfo}
+              selectedBaseUrl={selectedLanBaseUrl}
+              onSelectBaseUrl={(url) => {
+                setSelectedLanBaseUrl(url);
+                if (phonePairingInfo && !phoneSession?.claimed) {
+                  void handleCreatePhonePairing(url);
+                }
+              }}
+              onRefreshNetworkInfo={() => void refreshPhoneNetworkInfo()}
+              bluetoothState={webBluetoothState}
+              onConnectBluetooth={handleConnectPhoneViaBluetooth}
+              onDisconnectBluetooth={handleDisconnectBluetooth}
               onCreatePairing={() => void handleCreatePhonePairing()}
               onResetPairing={async (preserveConnected = false) => {
                 await phoneBridgeRef.current?.resetPairing(preserveConnected);
@@ -5353,11 +5537,19 @@ export const App: React.FC = () => {
                 setPhoneCodeError(null);
               }}
               onSendPhoneCommand={(intent, rawText, entity) => {
-                void phoneBridgeRef.current
-                  ?.sendCommand({ intent, rawText, entity })
-                  .then((res) => {
-                    if (res.message) setStartupCommandFeedback(res.message);
-                  });
+                if (phoneSession?.claimed && phoneSession?.connected && phoneBridgeRef.current) {
+                  void phoneBridgeRef.current
+                    .sendCommand({ intent, rawText, entity })
+                    .then((res) => {
+                      if (res.message) setStartupCommandFeedback(res.message);
+                    });
+                } else if (webBluetoothState.status === 'connected' && webBluetoothRef.current) {
+                  void webBluetoothRef.current
+                    .sendCommandOverBluetooth({ intent, rawText, entity })
+                    .then((ok) => {
+                      if (ok) setStartupCommandFeedback(`Sent ${intent} via Bluetooth.`);
+                    });
+                }
               }}
               onBackToDashboard={() => navigateTo('dashboard', { navKey: 'home' })}
             />

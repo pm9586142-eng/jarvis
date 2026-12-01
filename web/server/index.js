@@ -71,6 +71,7 @@ import {
 } from './mediaActionGuard.js';
 import { createTtsService } from './ttsService.js';
 import { createPhoneBridgeStore } from './phoneBridge.js';
+import { createLocalMdnsAdvertiser, getLocalNetworkInfo } from './localDiscovery.js';
 import {
   getSanitizedConfig,
   listConfigHistory,
@@ -4061,6 +4062,7 @@ expressApp.post('/api/music/generate', async (req, res) => {
       displayName: req.body?.displayName,
       rawText: req.body?.rawText,
       requestId: req.body?.requestId,
+      confirmed: req.body?.confirmed,
     });
     if (!result.ok) return res.status(result.status || 400).json(result);
     return res.status(200).json(result);
@@ -4078,6 +4080,8 @@ expressApp.post('/api/music/generate', async (req, res) => {
       message: req.body?.message,
       missingPermission: req.body?.missingPermission,
       code: req.body?.code,
+      requiresConfirmation: req.body?.requiresConfirmation,
+      confirmationPrompt: req.body?.confirmationPrompt,
     });
     return res.status(200).json(result);
   });
@@ -4116,6 +4120,15 @@ expressApp.post('/api/music/generate', async (req, res) => {
     if (!auth.ok) return res.status(auth.status).json({ ok: false, error: auth.error });
     const out = phoneBridge.disconnectSession(auth.session, auth.role);
     return res.status(200).json(out);
+  });
+
+  expressApp.get('/api/phone/network-info', (_req, res) => {
+    const netInfo = getLocalNetworkInfo({ port: PORT });
+    return res.status(200).json({
+      ok: true,
+      ...netInfo,
+      mdnsActive: Boolean(activeMdnsAdvertiser?.isActive()),
+    });
   });
 
   // Avoid 404 console noise for browser default /favicon.ico requests
@@ -4206,15 +4219,23 @@ if (typeof process.argv[1] === 'string') {
 }
 
 let activeServer = null;
+let activeMdnsAdvertiser = null;
 let isShuttingDown = false;
 
 function startServerOnce() {
   if (activeServer) return activeServer;
 
+  activeMdnsAdvertiser = createLocalMdnsAdvertiser({
+    port: PORT,
+    enabled: process.env.DISABLE_MDNS !== 'true',
+  });
+  activeMdnsAdvertiser.start();
+
   const server = app.listen(PORT, HOST, () => {
     const distReady = fs.existsSync(path.join(distDir, 'index.html'));
+    const netInfo = getLocalNetworkInfo({ port: PORT });
     console.log(
-      `JARVIS Cosmic Server listening on http://${HOST}:${PORT} (PID ${process.pid}, SPA bundle: ${distReady ? 'ready' : 'api-only'})`
+      `JARVIS Cosmic Server listening on http://${HOST}:${PORT} (PID ${process.pid}, SPA bundle: ${distReady ? 'ready' : 'api-only'}, LAN: ${netInfo.primaryUrl || 'none'}, mDNS: ${activeMdnsAdvertiser?.isActive() ? 'active' : 'standby'})`
     );
   });
 
@@ -4236,6 +4257,7 @@ function startServerOnce() {
     if (isShuttingDown) return;
     isShuttingDown = true;
     console.log(`[JARVIS Server] Received ${signal}. Closing HTTP server gracefully...`);
+    activeMdnsAdvertiser?.stop();
     const forceTimer = setTimeout(() => {
       console.warn('[JARVIS Server] Forced exit after graceful shutdown timeout.');
       process.exit(0);

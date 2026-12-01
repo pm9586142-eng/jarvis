@@ -407,7 +407,11 @@ class PhoneBridgeManager(
                         PhoneExecutionResult(true, "Opened AM AI Dashboard on phone.")
                     }
                     "CONFIRM_ACTION", "CONFIRM_PHONE_ACTION" -> {
-                        val confirmed = payload.optBoolean("confirmed", true)
+                        val confirmed = if (payload.has("confirmed")) {
+                            payload.optBoolean("confirmed", false)
+                        } else {
+                            !rawText.equals("no", ignoreCase = true) && !rawText.equals("nahi", ignoreCase = true)
+                        }
                         actionExecutor.confirmPendingAction(confirmed)
                     }
                     else -> {
