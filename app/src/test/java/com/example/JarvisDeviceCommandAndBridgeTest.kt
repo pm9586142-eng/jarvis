@@ -19,7 +19,7 @@ import com.example.phone.WifiLanDiscoveryManager
 import com.example.ui.JarvisViewModel
 import com.example.ui.ScreenDestination
 import com.example.ui.components.CinematicOpeningScreen
-import com.example.ui.components.PhoneBridgeDialog
+import com.example.ui.components.PhoneBridgeDialogSurface
 import com.example.ui.theme.JarvisTheme
 import com.example.voice.AppLaunchEntity
 import com.example.voice.DashboardReplyDecision
@@ -308,9 +308,10 @@ class JarvisDeviceCommandAndBridgeTest {
         var wifiScanClicked = false
         var bleToggleValue: Boolean? = null
 
+        composeTestRule.mainClock.autoAdvance = false
         composeTestRule.setContent {
             JarvisTheme {
-                PhoneBridgeDialog(
+                PhoneBridgeDialogSurface(
                     bridgeState = PhoneBridgeUiState(),
                     defaultServerUrl = "http://192.168.1.10:8787",
                     wifiState = WifiDiscoveryUiState(
@@ -351,14 +352,17 @@ class JarvisDeviceCommandAndBridgeTest {
                 )
             }
         }
+        composeTestRule.mainClock.advanceTimeBy(200)
 
         composeTestRule.onNodeWithTag("phone_bridge_tab_pairing").assertExists()
         composeTestRule.onNodeWithTag("phone_bridge_tab_wifi").performClick()
+        composeTestRule.mainClock.advanceTimeBy(100)
         composeTestRule.onNodeWithTag("wifi_scan_btn").performClick()
         assertTrue(wifiScanClicked)
         composeTestRule.onNodeWithTag("wifi_discovered_server_item").assertExists()
 
         composeTestRule.onNodeWithTag("phone_bridge_tab_bluetooth").performClick()
+        composeTestRule.mainClock.advanceTimeBy(100)
         composeTestRule.onNodeWithTag("ble_discoverable_btn").performClick()
         assertEquals(true, bleToggleValue)
         composeTestRule.onNodeWithTag("bt_scan_nearby_btn").assertExists()

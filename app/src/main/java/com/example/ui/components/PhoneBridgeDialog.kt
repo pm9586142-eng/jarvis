@@ -96,6 +96,57 @@ fun PhoneBridgeDialog(
     onOpenBluetoothSettings: () -> Unit = {},
     onPermissionsUpdated: () -> Unit = {}
 ) {
+    Dialog(onDismissRequest = onDismiss) {
+        PhoneBridgeDialogSurface(
+            bridgeState = bridgeState,
+            defaultServerUrl = defaultServerUrl,
+            wifiState = wifiState,
+            bluetoothState = bluetoothState,
+            initialTab = initialTab,
+            onDismiss = onDismiss,
+            onPair = onPair,
+            onDisconnect = onDisconnect,
+            onRequestScreenMirror = onRequestScreenMirror,
+            onStopScreenMirror = onStopScreenMirror,
+            onOpenAccessibilitySettings = onOpenAccessibilitySettings,
+            onStartWifiScan = onStartWifiScan,
+            onStopWifiScan = onStopWifiScan,
+            onOpenWifiPanel = onOpenWifiPanel,
+            onStartBluetoothScan = onStartBluetoothScan,
+            onStopBluetoothScan = onStopBluetoothScan,
+            onPairOrConnectBluetooth = onPairOrConnectBluetooth,
+            onDisconnectBluetooth = onDisconnectBluetooth,
+            onToggleBleDiscoverable = onToggleBleDiscoverable,
+            onOpenBluetoothSettings = onOpenBluetoothSettings,
+            onPermissionsUpdated = onPermissionsUpdated
+        )
+    }
+}
+
+@Composable
+fun PhoneBridgeDialogSurface(
+    bridgeState: PhoneBridgeUiState,
+    defaultServerUrl: String,
+    wifiState: WifiDiscoveryUiState = WifiDiscoveryUiState(),
+    bluetoothState: BluetoothBridgeUiState = BluetoothBridgeUiState(),
+    initialTab: Int = 0,
+    onDismiss: () -> Unit,
+    onPair: (codeOrQr: String, serverUrl: String) -> Unit,
+    onDisconnect: () -> Unit,
+    onRequestScreenMirror: () -> Unit,
+    onStopScreenMirror: () -> Unit,
+    onOpenAccessibilitySettings: () -> Unit,
+    onStartWifiScan: () -> Unit = {},
+    onStopWifiScan: () -> Unit = {},
+    onOpenWifiPanel: () -> Unit = {},
+    onStartBluetoothScan: () -> Unit = {},
+    onStopBluetoothScan: () -> Unit = {},
+    onPairOrConnectBluetooth: (address: String) -> Unit = {},
+    onDisconnectBluetooth: (address: String) -> Unit = {},
+    onToggleBleDiscoverable: (Boolean) -> Unit = {},
+    onOpenBluetoothSettings: () -> Unit = {},
+    onPermissionsUpdated: () -> Unit = {}
+) {
     var selectedTab by remember(initialTab) { mutableIntStateOf(initialTab.coerceIn(0, 2)) }
     var serverUrlInput by remember(bridgeState.serverUrl, defaultServerUrl) {
         mutableStateOf(bridgeState.serverUrl.ifBlank { defaultServerUrl })
@@ -114,15 +165,14 @@ fun PhoneBridgeDialog(
         onPermissionsUpdated()
     }
 
-    Dialog(onDismissRequest = onDismiss) {
-        Surface(
-            shape = RoundedCornerShape(20.dp),
-            color = Color(0xFF0A0A0C),
-            border = BorderStroke(1.dp, GoldAccent.copy(alpha = 0.45f)),
-            modifier = Modifier
-                .fillMaxWidth()
-                .testTag("android_phone_bridge_dialog")
-        ) {
+    Surface(
+        shape = RoundedCornerShape(20.dp),
+        color = Color(0xFF0A0A0C),
+        border = BorderStroke(1.dp, GoldAccent.copy(alpha = 0.45f)),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("android_phone_bridge_dialog")
+    ) {
             Column(
                 modifier = Modifier
                     .verticalScroll(rememberScrollState())
@@ -243,7 +293,6 @@ fun PhoneBridgeDialog(
                         onDisconnectDevice = onDisconnectBluetooth,
                         onOpenBluetoothSettings = onOpenBluetoothSettings
                     )
-                }
             }
         }
     }
