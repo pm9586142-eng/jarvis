@@ -98,6 +98,36 @@ jobs:
           printf '%s' "$RELEASE_KEYSTORE_BASE64" | base64 -d > "$KEYSTORE_FILE"
           echo "KEYSTORE_PATH=$KEYSTORE_FILE" >> "$GITHUB_ENV"
 
+      - name: Restore & Verify google-services.json (Web OAuth client_type 3)
+        id: google_services
+        if: steps.check_secrets.outputs.ready == 'true'
+        env:
+          GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
+        run: |
+          set -euo pipefail
+          umask 077
+          if [ -n "$GOOGLE_SERVICES_JSON_BASE64" ]; then
+            printf '%s' "$GOOGLE_SERVICES_JSON_BASE64" | base64 -d > app/google-services.json
+            echo "from_secret=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "from_secret=false" >> "$GITHUB_OUTPUT"
+          fi
+          if [ ! -s app/google-services.json ]; then
+            echo "::error::app/google-services.json is missing. Commit app/google-services.json or set GOOGLE_SERVICES_JSON_BASE64 in GitHub Actions Secrets."
+            exit 1
+          fi
+          python3 -c '
+          import json, sys
+          data = json.load(open("app/google-services.json", "r", encoding="utf-8"))
+          clients = data.get("client", [])
+          has_pkg = any(c.get("client_info", {}).get("android_client_info", {}).get("package_name") == "com.aistudio.jarvis.hqyztx" for c in clients)
+          has_web = any(o.get("client_type") == 3 and str(o.get("client_id", "")).endswith(".apps.googleusercontent.com") for c in clients for o in c.get("oauth_client", []))
+          if not has_pkg or not has_web:
+              print("ERROR: app/google-services.json must match package com.aistudio.jarvis.hqyztx and include an OAuth Web Client (client_type: 3).", file=sys.stderr)
+              sys.exit(1)
+          print("Verified app/google-services.json package and client_type 3 Web OAuth client.")
+          '
+
       - name: Configure BuildConfig environment from GitHub Secrets
         if: steps.check_secrets.outputs.ready == 'true'
         env:
@@ -107,6 +137,7 @@ jobs:
           CFG_APP_ACCESS_TOKEN: ${{ secrets.APP_ACCESS_TOKEN }}
           CFG_GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
           CFG_OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          CFG_GOOGLE_WEB_CLIENT_ID: ${{ secrets.GOOGLE_WEB_CLIENT_ID }}
         run: |
           umask 077
           rm -f .env
@@ -116,7 +147,8 @@ jobs:
             "BACKEND_URL=$CFG_BACKEND_URL" \
             "APP_ACCESS_TOKEN=$CFG_APP_ACCESS_TOKEN" \
             "GROQ_API_KEY=$CFG_GROQ_API_KEY" \
-            "OPENROUTER_API_KEY=$CFG_OPENROUTER_API_KEY"; do
+            "OPENROUTER_API_KEY=$CFG_OPENROUTER_API_KEY" \
+            "GOOGLE_WEB_CLIENT_ID=$CFG_GOOGLE_WEB_CLIENT_ID"; do
             key="${kv%%=*}"
             val="${kv#*=}"
             if [ -n "$val" ]; then
@@ -131,12 +163,15 @@ jobs:
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           chmod +x gradlew
-          ./gradlew :app:assembleRelease --no-daemon --stacktrace
+          ./gradlew :app:processReleaseGoogleServices :app:assembleRelease --no-daemon --stacktrace
 
       - name: Clean up temporary secret env file and keystore
         if: always()
         run: |
           rm -f .env "${{ runner.temp }}/am-ai-release.jks"
+          if [ "${{ steps.google_services.outputs.from_secret }}" = "true" ]; then
+            rm -f app/google-services.json
+          fi
 
       - name: Verify APK Signature, Non-Debuggable Manifest & SHA-256
         if: steps.check_secrets.outputs.ready == 'true'
@@ -230,10 +265,43 @@ jobs:
             fi
           fi
 
+      - name: Restore & Verify google-services.json (Web OAuth client_type 3)
+        id: google_services_debug
+        env:
+          GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
+        run: |
+          set -euo pipefail
+          umask 077
+          if [ -n "$GOOGLE_SERVICES_JSON_BASE64" ]; then
+            printf '%s' "$GOOGLE_SERVICES_JSON_BASE64" | base64 -d > app/google-services.json
+            echo "from_secret=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "from_secret=false" >> "$GITHUB_OUTPUT"
+          fi
+          if [ ! -s app/google-services.json ]; then
+            echo "::error::app/google-services.json is missing. Commit app/google-services.json or set GOOGLE_SERVICES_JSON_BASE64 in GitHub Actions Secrets."
+            exit 1
+          fi
+          python3 -c '
+          import json, sys
+          data = json.load(open("app/google-services.json", "r", encoding="utf-8"))
+          clients = data.get("client", [])
+          has_pkg = any(c.get("client_info", {}).get("android_client_info", {}).get("package_name") == "com.aistudio.jarvis.hqyztx" for c in clients)
+          has_web = any(o.get("client_type") == 3 and str(o.get("client_id", "")).endswith(".apps.googleusercontent.com") for c in clients for o in c.get("oauth_client", []))
+          if not has_pkg or not has_web:
+              print("ERROR: app/google-services.json must match package com.aistudio.jarvis.hqyztx and include an OAuth Web Client (client_type: 3).", file=sys.stderr)
+              sys.exit(1)
+          print("Verified app/google-services.json package and client_type 3 Web OAuth client.")
+          '
+
       - name: Build Debug APK
         run: |
           chmod +x gradlew
-          ./gradlew :app:assembleDebug :app:testDebugUnitTest --no-daemon --stacktrace
+          ./gradlew :app:processDebugGoogleServices :app:assembleDebug :app:testDebugUnitTest --no-daemon --stacktrace
+
+      - name: Clean up secret google-services.json if decoded from Secrets
+        if: always() && steps.google_services_debug.outputs.from_secret == 'true'
+        run: rm -f app/google-services.json
 
       - name: Upload Debug CI APK (Internal Testing Only)
         uses: actions/upload-artifact@v4

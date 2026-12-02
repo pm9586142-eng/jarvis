@@ -60,7 +60,17 @@ class AuthAndProfileTest {
     }
 
     @Test
-    fun authRepository_usesCredentialManagerAndExplicitFirestoreDatabaseWithoutAnonymousAuth() {
+    fun authRepository_resolvesGeneratedWebClientIdAndEnforcesSafeFirebaseAuth() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val resolvedClientId = AuthRepository.resolveDefaultWebClientId(context)
+        assertTrue(
+            "Expected generated default_web_client_id from google-services.json",
+            !resolvedClientId.isNullOrBlank() && resolvedClientId.endsWith(".apps.googleusercontent.com")
+        )
+        assertFalse(AuthRepository.isValidGoogleWebClientId("UNSET"))
+        assertFalse(AuthRepository.isValidGoogleWebClientId("MY_CLIENT_ID"))
+        assertFalse(AuthRepository.isValidGoogleWebClientId(""))
+
         val authRepoFile = File("app/src/main/java/com/example/auth/AuthRepository.kt")
             .takeIf { it.exists() }
             ?: File("src/main/java/com/example/auth/AuthRepository.kt")
@@ -68,10 +78,14 @@ class AuthAndProfileTest {
 
         assertTrue(content.contains("GetSignInWithGoogleOption"))
         assertTrue(content.contains("GetGoogleIdOption"))
-        assertTrue(content.contains("R.string.default_web_client_id"))
+        assertTrue(content.contains("default_web_client_id"))
         assertTrue(content.contains("R.string.firestore_database_id"))
         assertTrue(content.contains("GetCredentialCancellationException"))
 
+        assertFalse(
+            "Must never hardcode OAuth client ID in source",
+            Regex("""\d+-[a-z0-9]+\.apps\.googleusercontent\.com""").containsMatchIn(content)
+        )
         assertFalse("Anonymous Firebase Auth is prohibited", content.contains("signInAnonymously"))
         assertFalse("Firebase signInWithEmailAndPassword must not be used directly", content.contains("signInWithEmailAndPassword"))
     }
