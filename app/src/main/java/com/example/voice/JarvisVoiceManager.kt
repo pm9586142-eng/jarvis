@@ -28,6 +28,7 @@ import okhttp3.Call
 import okhttp3.Callback
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
+import com.example.security.NetworkPolicyGuard.withNetworkPolicyGuard
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
@@ -58,6 +59,7 @@ class JarvisVoiceManager(
 
     // OkHttp + MediaPlayer for primary ElevenLabs Monika Sogam TTS via AM AI backend
     private val neuralTtsClient = OkHttpClient.Builder()
+        .withNetworkPolicyGuard()
         .connectTimeout(3, TimeUnit.SECONDS)
         .readTimeout(7, TimeUnit.SECONDS)
         .writeTimeout(3, TimeUnit.SECONDS)

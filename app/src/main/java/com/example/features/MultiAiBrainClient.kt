@@ -8,6 +8,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
+import com.example.security.NetworkPolicyGuard.withNetworkPolicyGuard
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
@@ -86,6 +87,7 @@ class MultiAiBrainClient(
     private val aiRepository: AiRepository
 ) {
     private val http = OkHttpClient.Builder()
+        .withNetworkPolicyGuard()
         .connectTimeout(10, TimeUnit.SECONDS)
         .readTimeout(35, TimeUnit.SECONDS)
         .writeTimeout(15, TimeUnit.SECONDS)

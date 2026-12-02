@@ -5,6 +5,7 @@ import android.os.Handler
 import android.os.Looper
 import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
+import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -67,9 +68,29 @@ fun YouTubeIFrameWebView(
                 settings.javaScriptEnabled = true
                 settings.domStorageEnabled = true
                 settings.mediaPlaybackRequiresUserGesture = false
-                settings.mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+                settings.allowFileAccess = false
+                settings.allowContentAccess = false
+                settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
                 webChromeClient = WebChromeClient()
-                webViewClient = WebViewClient()
+                webViewClient = object : WebViewClient() {
+                    override fun shouldOverrideUrlLoading(
+                        view: WebView?,
+                        request: WebResourceRequest?
+                    ): Boolean {
+                        val uri = request?.url ?: return true
+                        val scheme = uri.scheme?.lowercase().orEmpty()
+                        val host = uri.host?.lowercase().orEmpty()
+                        val allowedYtHosts = setOf(
+                            "www.youtube-nocookie.com",
+                            "youtube-nocookie.com",
+                            "www.youtube.com",
+                            "youtube.com",
+                            "m.youtube.com",
+                            "youtu.be"
+                        )
+                        return !(scheme == "https" && host in allowedYtHosts)
+                    }
+                }
                 addJavascriptInterface(playerBridge, "JarvisAndroidYT")
 
                 val safeInitial = (initialVideoId ?: "").replace(Regex("[^A-Za-z0-9_-]"), "")

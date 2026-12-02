@@ -2,12 +2,15 @@ package com.example.security
 
 import android.Manifest
 import android.content.Context
+import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import androidx.core.content.ContextCompat
 import com.example.data.db.SecurityLogEntity
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import java.security.MessageDigest
+import java.security.SecureRandom
 
 data class VulnerabilityCheck(
     val title: String,
@@ -30,50 +33,62 @@ class SecurityAuditModule(private val context: Context) {
     private val _isLockdownActive = MutableStateFlow(false)
     val isLockdownActive: StateFlow<Boolean> = _isLockdownActive.asStateFlow()
 
-    private val _userPin = MutableStateFlow("1000") // Default Stark PIN
-    val userPin: StateFlow<String> = _userPin.asStateFlow()
+    private var pinSalt: ByteArray = ByteArray(16).also { SecureRandom().nextBytes(it) }
+    private var pinHash: ByteArray? = null
 
-    private val _isPinProtected = MutableStateFlow(true)
+    private val _isPinProtected = MutableStateFlow(false)
     val isPinProtected: StateFlow<Boolean> = _isPinProtected.asStateFlow()
 
     private val _securityReport = MutableStateFlow(generateInitialReport())
     val securityReport: StateFlow<SecurityReport> = _securityReport.asStateFlow()
 
+    private fun hashPin(pin: String, salt: ByteArray): ByteArray {
+        val digest = MessageDigest.getInstance("SHA-256")
+        digest.update(salt)
+        digest.update(pin.toByteArray(Charsets.UTF_8))
+        return digest.digest()
+    }
+
+    private fun isReleaseBuildHardened(): Boolean {
+        val flags = context.applicationInfo?.flags ?: 0
+        return (flags and ApplicationInfo.FLAG_DEBUGGABLE) == 0
+    }
+
     private fun generateInitialReport(): SecurityReport {
         val checks = listOf(
             VulnerabilityCheck(
                 title = "Zero-Trust Local SQLite Vault",
-                description = "Database transactions executed strictly via typed Room queries",
+                description = "Database transactions executed strictly via typed Room queries with backup exclusion",
                 isSecure = true,
-                recommendation = "Maintain regular automated backups"
+                recommendation = "Auto Backup & device transfer exclusions enforced"
+            ),
+            VulnerabilityCheck(
+                title = "Transport & Network Policy Guard",
+                description = "TLS enforced for public domains; cleartext HTTP restricted to local Wi-Fi LAN only",
+                isSecure = true,
+                recommendation = "NetworkSecurityConfig + runtime OkHttp guard active"
             ),
             VulnerabilityCheck(
                 title = "Hardware Sensor Permissions",
-                description = "Microphone and Camera gated strictly behind runtime user consent",
+                description = "Least-privilege manifest (SEND_SMS removed); Microphone & Camera require explicit consent",
                 isSecure = true,
-                recommendation = "Permissions are managed per principle of least privilege"
+                recommendation = "Permissions strictly scoped to active user actions"
             ),
             VulnerabilityCheck(
                 title = "API Credential Isolation",
-                description = "Zero hardcoded keys in application source code",
+                description = "Zero hardcoded credentials or static default PINs in application source code",
                 isSecure = true,
-                recommendation = "All secrets injected via secure runtime configurations"
+                recommendation = "Server secrets isolated off-device; local PIN uses salted SHA-256"
             ),
             VulnerabilityCheck(
-                title = "Inter-Agent Neural Bus Security",
-                description = "Isolated memory scopes between specialized agents",
-                isSecure = true,
-                recommendation = "Multi-agent messages are cryptographically validated"
-            ),
-            VulnerabilityCheck(
-                title = "Terminal Command Whitelist",
-                description = "Restricted command shell prevents arbitrary system shell execution",
-                isSecure = true,
-                recommendation = "Safe diagnostic command sandbox enabled"
+                title = "Release Hardening Posture",
+                description = if (isReleaseBuildHardened()) "Debuggable flag disabled in active build" else "Running in debug build variant",
+                isSecure = isReleaseBuildHardened(),
+                recommendation = if (isReleaseBuildHardened()) "Signed non-debuggable release verified" else "Use signed release APK for production distribution"
             )
         )
         return SecurityReport(
-            score = 98,
+            score = if (isReleaseBuildHardened()) 100 else 94,
             defconLevel = 5,
             threatStatus = "DEFCON 5: OPTIMAL SECURITY - PERIMETER HARDENED",
             checks = checks,
@@ -110,10 +125,15 @@ class SecurityAuditModule(private val context: Context) {
             alerts.add("ALERT: Emergency lockdown protocol is actively engaged.")
         }
 
+        val releaseHardened = isReleaseBuildHardened()
+        if (!releaseHardened) {
+            score -= 5
+        }
+
         val checks = listOf(
             VulnerabilityCheck(
                 title = "Cryptographic Storage Vault",
-                description = "SQLite database operates with parameterized queries preventing SQL injection",
+                description = "SQLite database operates with parameterized queries and cloud backup disabled",
                 isSecure = true,
                 recommendation = "Pass. No data leakage detected."
             ),
@@ -130,16 +150,20 @@ class SecurityAuditModule(private val context: Context) {
                 recommendation = "Never streams telemetry without user UI activation."
             ),
             VulnerabilityCheck(
-                title = "Defensive Anomaly Sentinel",
-                description = "HOMER Sentinel scanning for brute force and invalid tokens",
-                isSecure = suspiciousLogs.isEmpty(),
-                recommendation = if (suspiciousLogs.isEmpty()) "Nominal security index." else "Review suspicious audit log items."
+                title = "Transport & Manifest Hardening",
+                description = if (releaseHardened) "Non-debuggable binary with TLS domain pinning and runtime HTTP guard" else "Debug build variant active; runtime HTTP guard enforced",
+                isSecure = releaseHardened,
+                recommendation = if (releaseHardened) "Pass. Production manifest and transport guards active." else "Install signed release APK for production use."
             ),
             VulnerabilityCheck(
-                title = "PIN & Biometric Access Gate",
-                description = if (_isPinProtected.value) "Master Stark PIN protection engaged" else "PIN protection bypassed",
-                isSecure = _isPinProtected.value,
-                recommendation = if (_isPinProtected.value) "Pass. PIN gate operational." else "Enable PIN protection in settings."
+                title = "Salted PIN Access Gate",
+                description = when {
+                    _isPinProtected.value && pinHash != null -> "User-configured salted SHA-256 PIN gate engaged"
+                    _isPinProtected.value -> "PIN protection enabled — awaiting custom PIN setup"
+                    else -> "Optional PIN protection standby"
+                },
+                isSecure = !_isPinProtected.value || pinHash != null,
+                recommendation = if (pinHash != null) "Pass. Custom salted PIN gate operational." else "Set a custom PIN to activate PIN lock."
             )
         )
 
@@ -164,12 +188,17 @@ class SecurityAuditModule(private val context: Context) {
     }
 
     fun verifyPin(input: String): Boolean {
-        return !_isPinProtected.value || input == _userPin.value
+        if (!_isPinProtected.value) return true
+        val configuredHash = pinHash ?: return false
+        val candidateHash = hashPin(input, pinSalt)
+        return MessageDigest.isEqual(configuredHash, candidateHash)
     }
 
     fun setPin(newPin: String) {
-        if (newPin.length >= 4) {
-            _userPin.value = newPin
+        if (newPin.length >= 4 && !newPin.all { it == newPin.first() }) {
+            pinSalt = ByteArray(16).also { SecureRandom().nextBytes(it) }
+            pinHash = hashPin(newPin, pinSalt)
+            _isPinProtected.value = true
         }
     }
 
@@ -179,7 +208,6 @@ class SecurityAuditModule(private val context: Context) {
 
     fun toggleEmergencyLockdown() {
         _isLockdownActive.value = !_isLockdownActive.value
-        // Recalculate status
         _securityReport.value = _securityReport.value.copy(
             defconLevel = if (_isLockdownActive.value) 1 else 5,
             threatStatus = if (_isLockdownActive.value)

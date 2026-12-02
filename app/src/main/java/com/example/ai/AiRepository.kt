@@ -27,6 +27,7 @@ import kotlinx.coroutines.withContext
 import okhttp3.Call
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
+import com.example.security.NetworkPolicyGuard.withNetworkPolicyGuard
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
@@ -95,6 +96,7 @@ class AiRepository(
     private val TAG = "AiRepository"
 
     private val client = OkHttpClient.Builder()
+        .withNetworkPolicyGuard()
         .connectTimeout(4, TimeUnit.SECONDS)
         .readTimeout(15, TimeUnit.SECONDS)
         .writeTimeout(10, TimeUnit.SECONDS)
@@ -102,6 +104,7 @@ class AiRepository(
         .build()
 
     private val backendFastClient = OkHttpClient.Builder()
+        .withNetworkPolicyGuard()
         .connectTimeout(3, TimeUnit.SECONDS)
         .readTimeout(15, TimeUnit.SECONDS)
         .writeTimeout(8, TimeUnit.SECONDS)
@@ -109,12 +112,14 @@ class AiRepository(
         .build()
 
     private val backendHealthClient = OkHttpClient.Builder()
+        .withNetworkPolicyGuard()
         .connectTimeout(3, TimeUnit.SECONDS)
         .readTimeout(4, TimeUnit.SECONDS)
         .writeTimeout(3, TimeUnit.SECONDS)
         .build()
 
     private val discoveryClient = OkHttpClient.Builder()
+        .withNetworkPolicyGuard()
         .connectTimeout(3, TimeUnit.SECONDS)
         .readTimeout(3, TimeUnit.SECONDS)
         .writeTimeout(3, TimeUnit.SECONDS)

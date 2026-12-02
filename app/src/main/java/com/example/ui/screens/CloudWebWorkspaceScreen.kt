@@ -81,6 +81,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import com.example.R
 import com.example.bridge.AMNativeBridge
+import com.example.security.NetworkPolicyGuard
 import com.example.ui.JarvisViewModel
 import com.example.ui.ScreenDestination
 import com.example.ui.theme.IceBlue
@@ -199,12 +200,18 @@ fun CloudWebWorkspaceScreen(viewModel: JarvisViewModel) {
     }
 
     val triggerForceReload = {
-        loadErrorMessage = null
-        isPageLoading = true
-        webViewRef?.let { wv ->
-            wv.settings.cacheMode = if (isOnline) WebSettings.LOAD_DEFAULT else WebSettings.LOAD_CACHE_ELSE_NETWORK
-            wv.clearCache(false)
-            wv.loadUrl(targetUrl)
+        val (safeUrl, reason) = NetworkPolicyGuard.validateRawUrl(targetUrl)
+        if (!safeUrl) {
+            isPageLoading = false
+            loadErrorMessage = reason
+        } else {
+            loadErrorMessage = null
+            isPageLoading = true
+            webViewRef?.let { wv ->
+                wv.settings.cacheMode = if (isOnline) WebSettings.LOAD_DEFAULT else WebSettings.LOAD_CACHE_ELSE_NETWORK
+                wv.clearCache(false)
+                wv.loadUrl(targetUrl)
+            }
         }
     }
 
@@ -227,6 +234,12 @@ fun CloudWebWorkspaceScreen(viewModel: JarvisViewModel) {
     LaunchedEffect(targetUrl, reloadNonce) {
         val wv = webViewRef ?: return@LaunchedEffect
         if (targetUrl.isNotBlank() && (targetUrl != lastLoadedUrl || reloadNonce > 0L)) {
+            val (safeUrl, reason) = NetworkPolicyGuard.validateRawUrl(targetUrl)
+            if (!safeUrl) {
+                isPageLoading = false
+                loadErrorMessage = reason
+                return@LaunchedEffect
+            }
             loadErrorMessage = null
             isPageLoading = true
             wv.settings.cacheMode =
@@ -447,13 +460,13 @@ fun CloudWebWorkspaceScreen(viewModel: JarvisViewModel) {
                                 settings.databaseEnabled = true
                                 settings.mediaPlaybackRequiresUserGesture = false
                                 settings.allowFileAccess = false
-                                settings.allowContentAccess = true
+                                settings.allowContentAccess = false
                                 settings.useWideViewPort = true
                                 settings.loadWithOverviewMode = true
                                 settings.setSupportMultipleWindows(false)
                                 settings.cacheMode =
                                     if (isOnline) WebSettings.LOAD_DEFAULT else WebSettings.LOAD_CACHE_ELSE_NETWORK
-                                settings.mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+                                settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
 
                                 addJavascriptInterface(nativeBridge, "AMNativeBridge")
 
@@ -490,6 +503,20 @@ fun CloudWebWorkspaceScreen(viewModel: JarvisViewModel) {
                                         val reqUri = request?.url ?: return false
                                         val scheme = reqUri.scheme?.lowercase().orEmpty()
                                         if (scheme !in listOf("http", "https")) {
+                                            return true
+                                        }
+                                        val reqHost = reqUri.host?.lowercase().orEmpty()
+                                        val allowedHost = runCatching {
+                                            Uri.parse(targetUrl).host?.lowercase().orEmpty()
+                                        }.getOrDefault("")
+                                        val transportSafe = scheme == "https" ||
+                                            NetworkPolicyGuard.isPrivateLanOrLocalHost(reqHost)
+                                        val stayInApp = transportSafe &&
+                                            allowedHost.isNotBlank() &&
+                                            reqHost == allowedHost
+                                        if (stayInApp) return false
+
+                                        if (transportSafe) {
                                             runCatching {
                                                 ctx.startActivity(
                                                     Intent(Intent.ACTION_VIEW, reqUri).apply {
@@ -497,25 +524,6 @@ fun CloudWebWorkspaceScreen(viewModel: JarvisViewModel) {
                                                     }
                                                 )
                                             }
-                                            return true
-                                        }
-                                        val reqHost = reqUri.host?.lowercase().orEmpty()
-                                        val allowedHost = runCatching {
-                                            Uri.parse(targetUrl).host?.lowercase().orEmpty()
-                                        }.getOrDefault("")
-                                        val stayInApp = reqHost == allowedHost ||
-                                            reqHost.endsWith(".run.app") ||
-                                            reqHost.endsWith(".vercel.app") ||
-                                            reqHost.contains("youtube.com") ||
-                                            reqHost.contains("youtu.be")
-                                        if (stayInApp) return false
-
-                                        runCatching {
-                                            ctx.startActivity(
-                                                Intent(Intent.ACTION_VIEW, reqUri).apply {
-                                                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                                }
-                                            )
                                         }
                                         return true
                                     }
@@ -622,7 +630,13 @@ fun CloudWebWorkspaceScreen(viewModel: JarvisViewModel) {
                                 webViewRef = this
                                 lastLoadedUrl = targetUrl
                                 if (targetUrl.isNotBlank()) {
-                                    loadUrl(targetUrl)
+                                    val (safeUrl, reason) = NetworkPolicyGuard.validateRawUrl(targetUrl)
+                                    if (safeUrl) {
+                                        loadUrl(targetUrl)
+                                    } else {
+                                        isPageLoading = false
+                                        loadErrorMessage = reason
+                                    }
                                 }
                             }
                         }

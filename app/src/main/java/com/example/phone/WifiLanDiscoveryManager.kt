@@ -20,6 +20,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import okhttp3.OkHttpClient
+import com.example.security.NetworkPolicyGuard.withNetworkPolicyGuard
 import okhttp3.Request
 import org.json.JSONObject
 import java.net.Inet4Address
@@ -57,6 +58,7 @@ class WifiLanDiscoveryManager(
     val state: StateFlow<WifiDiscoveryUiState> = _state.asStateFlow()
 
     private val probeClient = OkHttpClient.Builder()
+        .withNetworkPolicyGuard()
         .connectTimeout(420, TimeUnit.MILLISECONDS)
         .readTimeout(650, TimeUnit.MILLISECONDS)
         .build()

@@ -12,6 +12,7 @@ import {
   ChevronDown,
   ChevronUp,
   Copy,
+  Download,
   Flashlight,
   Home,
   Instagram,
@@ -43,6 +44,23 @@ import {
   PhoneNetworkInfoResponse,
 } from '../services/phoneBridgeClient';
 import { WebBluetoothBridgeState } from '../services/webBluetoothBridge';
+
+interface ReleaseApkInfo {
+  ok: boolean;
+  configured: boolean;
+  available: boolean;
+  mode: string;
+  packageId: string;
+  version: string;
+  filename: string;
+  mimeType: string;
+  sha256: string | null;
+  certSha256: string | null;
+  sizeBytes: number | null;
+  debuggable: boolean;
+  downloadPath?: string;
+  error?: string;
+}
 
 interface PhoneConnectViewProps {
   pairingInfo: PairingCreationResponse | null;
@@ -140,6 +158,20 @@ export const PhoneConnectView: React.FC<PhoneConnectViewProps> = ({
   const [tapTextInput, setTapTextInput] = useState('');
   const [typeTextInput, setTypeTextInput] = useState('');
   const [nowMs, setNowMs] = useState(() => Date.now());
+  const [apkInfo, setApkInfo] = useState<ReleaseApkInfo | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    fetch('/api/apk/info')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: ReleaseApkInfo | null) => {
+        if (active && data) setApkInfo(data);
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const expiresAtMs = pairingInfo?.expiresAt || session?.expiresAt || 0;
   useEffect(() => {
@@ -997,6 +1029,57 @@ export const PhoneConnectView: React.FC<PhoneConnectViewProps> = ({
                   </button>
                 )}
               </div>
+            )}
+          </div>
+
+          {/* Verified Signed Release APK Card */}
+          <div
+            data-testid="android-release-apk-card"
+            className="glass-panel rounded-2xl border border-emerald-500/35 bg-[#060E1F]/90 p-4 space-y-2.5"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Download className="w-4 h-4 text-emerald-300" />
+                <h3 className="font-mono-hud text-xs font-bold tracking-wider text-emerald-200 uppercase">
+                  AM AI ANDROID RELEASE APK
+                </h3>
+              </div>
+              <span className="font-mono-hud text-[10px] px-2 py-0.5 rounded-full border bg-emerald-500/15 border-emerald-400/40 text-emerald-300">
+                {apkInfo?.available ? `v${apkInfo.version} SIGNED` : 'RELEASE CHANNEL'}
+              </span>
+            </div>
+
+            {apkInfo?.available && apkInfo.downloadPath ? (
+              <div className="space-y-2">
+                <p className="text-xs text-slate-300 leading-relaxed">
+                  Package <code className="text-emerald-200">{apkInfo.packageId}</code> • Non-debuggable release build.
+                  {apkInfo.sizeBytes ? ` (${(apkInfo.sizeBytes / (1024 * 1024)).toFixed(1)} MB)` : ''}
+                </p>
+                {apkInfo.sha256 && (
+                  <p className="font-mono-hud text-[10px] text-slate-400 break-all">
+                    SHA-256: <span className="text-slate-200">{apkInfo.sha256}</span>
+                  </p>
+                )}
+                {apkInfo.certSha256 && (
+                  <p className="font-mono-hud text-[10px] text-slate-400 break-all">
+                    CERT FINGERPRINT: <span className="text-slate-200">{apkInfo.certSha256}</span>
+                  </p>
+                )}
+                <a
+                  href={apkInfo.downloadPath}
+                  download={apkInfo.filename}
+                  data-testid="download-release-apk-btn"
+                  className="w-full min-h-[44px] rounded-xl bg-emerald-500/20 border border-emerald-400/50 text-emerald-100 hover:bg-emerald-500/30 font-display text-xs font-bold tracking-[0.12em] flex items-center justify-center gap-2"
+                >
+                  <Download className="w-4 h-4" />
+                  <span>DOWNLOAD SIGNED APK</span>
+                </a>
+              </div>
+            ) : (
+              <p className="font-mono-hud text-[11px] text-slate-400">
+                {apkInfo?.error ||
+                  'Release APK hosting not configured yet (set AM_AI_APK_URL to a verified HTTPS signed release asset).'}
+              </p>
             )}
           </div>
 

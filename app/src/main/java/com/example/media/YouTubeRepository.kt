@@ -7,6 +7,7 @@ import com.squareup.moshi.JsonClass
 import com.squareup.moshi.Moshi
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
+import com.example.security.NetworkPolicyGuard.withNetworkPolicyGuard
 import okhttp3.Request
 import java.net.URLEncoder
 import java.util.Locale
@@ -52,6 +53,7 @@ class YouTubeRepository(
     private val accessTokenProvider: () -> String = { resolveConfiguredAccessToken() }
 ) {
     private val client = OkHttpClient.Builder()
+        .withNetworkPolicyGuard()
         .connectTimeout(12, TimeUnit.SECONDS)
         .readTimeout(15, TimeUnit.SECONDS)
         .writeTimeout(12, TimeUnit.SECONDS)

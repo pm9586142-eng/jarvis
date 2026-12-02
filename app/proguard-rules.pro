@@ -1,21 +1,43 @@
-# Add project specific ProGuard rules here.
-# You can control the set of applied configuration files using the
-# proguardFiles setting in build.gradle.
-#
-# For more details, see
-#   http://developer.android.com/guide/developing/tools/proguard.html
+# Keep @JavascriptInterface bridges intact for WebView JS <-> Kotlin calls
+-keepattributes JavascriptInterface
+-keepclassmembers class com.example.bridge.AMNativeBridge {
+    @android.webkit.JavascriptInterface <methods>;
+}
+-keepclassmembers class com.example.ui.components.YouTubePlayerBridge {
+    @android.webkit.JavascriptInterface <methods>;
+}
 
-# If your project uses WebView with JS, uncomment the following
-# and specify the fully qualified class name to the JavaScript interface
-# class:
-#-keepclassmembers class fqcn.of.javascript.interface.for.webview {
-#   public *;
-#}
+# Preserve Kotlin metadata & annotations for Moshi / Retrofit / Compose / WorkManager
+-keepattributes RuntimeVisibleAnnotations,AnnotationDefault,Signature,InnerClasses,EnclosingMethod
 
-# Uncomment this to preserve the line number information for
-# debugging stack traces.
-#-keepattributes SourceFile,LineNumberTable
+# Keep Moshi KSP-generated JsonAdapters & DTOs
+-keep @com.squareup.moshi.JsonClass class *
+-keepclassmembers @com.squareup.moshi.JsonClass class * {
+    <fields>;
+    <init>(...);
+}
+-keep class * extends com.squareup.moshi.JsonAdapter {
+    public <init>(com.squareup.moshi.Moshi);
+}
+-keep class com.example.media.*Dto { *; }
+-keep class com.example.media.*JsonAdapter { *; }
 
-# If you keep the line number information, uncomment this to
-# hide the original source file name.
-#-renamesourcefileattribute SourceFile
+# Keep Room database, entities, and DAOs
+-keep class com.example.data.db.** { *; }
+
+# Keep WorkManager worker and Android components declared in Manifest
+-keep class com.example.data.sync.DeferredSyncWorker { *; }
+-keep class com.example.phone.ScreenMirrorService { *; }
+-keep class com.example.phone.AMAccessibilityService { *; }
+-keep class com.example.productivity.ReminderBroadcastReceiver { *; }
+
+# Keep LiteRT-LM JNI bindings
+-keep class com.google.ai.edge.litertlm.** { *; }
+-dontwarn com.google.ai.edge.litertlm.**
+
+# OkHttp / Conscrypt optional platform classes
+-dontwarn okhttp3.**
+-dontwarn okio.**
+-dontwarn org.conscrypt.**
+-dontwarn org.bouncycastle.**
+-dontwarn org.openjsse.**

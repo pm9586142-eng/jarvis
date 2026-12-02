@@ -1552,12 +1552,35 @@ private fun SafeWebBrowserSection(
                                 WebView(ctx).apply {
                                     settings.javaScriptEnabled = true
                                     settings.domStorageEnabled = true
-                                    webViewClient = WebViewClient()
-                                    loadUrl(activePreviewUrl)
+                                    settings.allowFileAccess = false
+                                    settings.allowContentAccess = false
+                                    settings.mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_NEVER_ALLOW
+                                    val expectedHost = runCatching {
+                                        android.net.Uri.parse(activePreviewUrl).host?.lowercase().orEmpty()
+                                    }.getOrDefault("")
+                                    webViewClient = object : android.webkit.WebViewClient() {
+                                        override fun shouldOverrideUrlLoading(
+                                            view: WebView?,
+                                            request: android.webkit.WebResourceRequest?
+                                        ): Boolean {
+                                            val uri = request?.url ?: return true
+                                            val scheme = uri.scheme?.lowercase().orEmpty()
+                                            val host = uri.host?.lowercase().orEmpty()
+                                            if (scheme != "https") return true
+                                            return expectedHost.isNotBlank() &&
+                                                host != expectedHost &&
+                                                !host.endsWith(".$expectedHost")
+                                        }
+                                    }
+                                    if (activePreviewUrl.startsWith("https://")) {
+                                        loadUrl(activePreviewUrl)
+                                    }
                                 }
                             },
                             update = { wv ->
-                                if (wv.url != activePreviewUrl) wv.loadUrl(activePreviewUrl)
+                                if (activePreviewUrl.startsWith("https://") && wv.url != activePreviewUrl) {
+                                    wv.loadUrl(activePreviewUrl)
+                                }
                             }
                         )
                     }

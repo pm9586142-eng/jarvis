@@ -16,6 +16,7 @@ import com.example.data.db.TaskSyncStatus
 import kotlinx.coroutines.flow.first
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
+import com.example.security.NetworkPolicyGuard.withNetworkPolicyGuard
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
@@ -28,6 +29,7 @@ class DeferredSyncWorker(
 ) : CoroutineWorker(appContext, workerParams) {
 
     private val client = OkHttpClient.Builder()
+        .withNetworkPolicyGuard()
         .connectTimeout(10, TimeUnit.SECONDS)
         .readTimeout(20, TimeUnit.SECONDS)
         .writeTimeout(15, TimeUnit.SECONDS)

@@ -2,10 +2,18 @@ name: Build JARVIS Android APK
 
 on:
   workflow_dispatch:
+    inputs:
+      require_release_signing:
+        description: 'Fail if release keystore secrets are not configured'
+        required: false
+        default: 'true'
+        type: boolean
   push:
     branches:
       - main
       - master
+    tags:
+      - 'v*'
     paths:
       - 'app/**'
       - 'gradle/**'
@@ -19,15 +27,162 @@ on:
       - '.github/workflows/android-apk.yml'
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: android-apk-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
-  build-apk:
-    name: Build Debug APK
+  build-release-apk:
+    name: Build & Verify Signed Release APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Check Release Signing Secrets
+        id: check_secrets
+        env:
+          HAS_KEYSTORE: ${{ secrets.RELEASE_KEYSTORE_BASE64 != '' }}
+          HAS_STORE_PW: ${{ secrets.STORE_PASSWORD != '' }}
+          HAS_KEY_PW: ${{ secrets.KEY_PASSWORD != '' }}
+        run: |
+          if [ "$HAS_KEYSTORE" = "true" ] && [ "$HAS_STORE_PW" = "true" ] && [ "$HAS_KEY_PW" = "true" ]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "WARNING: RELEASE_KEYSTORE_BASE64, STORE_PASSWORD, or KEY_PASSWORD GitHub Secret missing."
+            if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.require_release_signing }}" = "true" ]; then
+              echo "ERROR: Release signing secrets are required for manual release builds."
+              exit 1
+            fi
+          fi
+
+      - name: Checkout repository
+        if: steps.check_secrets.outputs.ready == 'true'
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21 (Temurin)
+        if: steps.check_secrets.outputs.ready == 'true'
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Set up Android SDK 36.1
+        if: steps.check_secrets.outputs.ready == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" -maxdepth 3 -type f -name sdkmanager | sort -V | tail -n 1 || true)"
+          set +o pipefail
+          yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses >/dev/null 2>&1 || true
+          yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --install "platform-tools" "platforms;android-36.1" "build-tools;36.0.0"
+          set -o pipefail
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "$SDK_ROOT/build-tools/36.0.0" >> "$GITHUB_PATH"
+
+      - name: Set up Gradle caching
+        if: steps.check_secrets.outputs.ready == 'true'
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Decode Release Keystore to Runner Temp
+        if: steps.check_secrets.outputs.ready == 'true'
+        env:
+          RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+        run: |
+          umask 077
+          KEYSTORE_FILE="${{ runner.temp }}/am-ai-release.jks"
+          printf '%s' "$RELEASE_KEYSTORE_BASE64" | base64 -d > "$KEYSTORE_FILE"
+          echo "KEYSTORE_PATH=$KEYSTORE_FILE" >> "$GITHUB_ENV"
+
+      - name: Configure BuildConfig environment from GitHub Secrets
+        if: steps.check_secrets.outputs.ready == 'true'
+        env:
+          CFG_GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          CFG_GEMINI_MODEL: ${{ secrets.GEMINI_MODEL }}
+          CFG_BACKEND_URL: ${{ secrets.BACKEND_URL }}
+          CFG_APP_ACCESS_TOKEN: ${{ secrets.APP_ACCESS_TOKEN }}
+          CFG_GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          CFG_OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+        run: |
+          umask 077
+          rm -f .env
+          for kv in \
+            "GEMINI_API_KEY=$CFG_GEMINI_API_KEY" \
+            "GEMINI_MODEL=$CFG_GEMINI_MODEL" \
+            "BACKEND_URL=$CFG_BACKEND_URL" \
+            "APP_ACCESS_TOKEN=$CFG_APP_ACCESS_TOKEN" \
+            "GROQ_API_KEY=$CFG_GROQ_API_KEY" \
+            "OPENROUTER_API_KEY=$CFG_OPENROUTER_API_KEY"; do
+            key="${kv%%=*}"
+            val="${kv#*=}"
+            if [ -n "$val" ]; then
+              printf '%s=%s\n' "$key" "$val" >> .env
+            fi
+          done
+
+      - name: Build Signed Release APK
+        if: steps.check_secrets.outputs.ready == 'true'
+        env:
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          chmod +x gradlew
+          ./gradlew :app:assembleRelease --no-daemon --stacktrace
+
+      - name: Clean up temporary secret env file and keystore
+        if: always()
+        run: |
+          rm -f .env "${{ runner.temp }}/am-ai-release.jks"
+
+      - name: Verify APK Signature, Non-Debuggable Manifest & SHA-256
+        if: steps.check_secrets.outputs.ready == 'true'
+        run: |
+          set -euo pipefail
+          APK_PATH="app/build/outputs/apk/release/app-release.apk"
+          if [ ! -s "$APK_PATH" ]; then
+            echo "ERROR: Release APK not found at $APK_PATH"
+            exit 1
+          fi
+          apksigner verify --verbose --print-certs "$APK_PATH"
+          if aapt2 dump badging "$APK_PATH" | grep -q "application-debuggable"; then
+            echo "ERROR: Release APK unexpectedly has application-debuggable set!"
+            exit 1
+          fi
+          cp "$APK_PATH" am-ai-release.apk
+          sha256sum am-ai-release.apk > am-ai-release.apk.sha256
+          cat am-ai-release.apk.sha256
+
+      - name: Upload Signed Release APK Artifact
+        if: steps.check_secrets.outputs.ready == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: am-ai-release-apk
+          path: |
+            am-ai-release.apk
+            am-ai-release.apk.sha256
+          if-no-files-found: error
+          retention-days: 90
+
+      - name: Publish Signed Release APK to GitHub Release (on v* tag)
+        if: steps.check_secrets.outputs.ready == 'true' && startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG_NAME="${GITHUB_REF_NAME}"
+          if gh release view "$TAG_NAME" >/dev/null 2>&1; then
+            gh release upload "$TAG_NAME" am-ai-release.apk am-ai-release.apk.sha256 --clobber
+          else
+            gh release create "$TAG_NAME" am-ai-release.apk am-ai-release.apk.sha256 \
+              --title "AM AI Android Release $TAG_NAME" \
+              --notes "Verified non-debuggable signed release APK with SHA-256 checksum."
+          fi
+
+  build-debug-apk:
+    name: Build Debug CI Check APK
     runs-on: ubuntu-latest
     timeout-minutes: 25
 
@@ -41,53 +196,18 @@ jobs:
           distribution: temurin
           java-version: '21'
 
-      - name: Set up Android SDK 36.1 (cmdline-tools, platform-tools, build-tools)
+      - name: Set up Android SDK 36.1
         shell: bash
         run: |
           set -euo pipefail
           SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
-          if [ ! -d "$SDK_ROOT" ]; then
-            echo "ERROR: Android SDK root not found at $SDK_ROOT"
-            exit 1
-          fi
-
-          if [ -x "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" ]; then
-            SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
-          else
-            SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" -maxdepth 3 -type f -name sdkmanager | sort -V | tail -n 1 || true)"
-          fi
-
-          if [ -z "$SDKMANAGER" ] || [ ! -x "$SDKMANAGER" ]; then
-            echo "ERROR: Android cmdline-tools sdkmanager not found under $SDK_ROOT/cmdline-tools"
-            exit 1
-          fi
-
+          SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" -maxdepth 3 -type f -name sdkmanager | sort -V | tail -n 1 || true)"
           set +o pipefail
           yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses >/dev/null 2>&1 || true
-
-          if [ ! -x "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" ]; then
-            yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --install "cmdline-tools;latest"
-            if [ -x "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" ]; then
-              SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
-            fi
-          fi
-
-          yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --install \
-            "platform-tools" \
-            "platforms;android-36.1" \
-            "build-tools;36.0.0"
+          yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --install "platform-tools" "platforms;android-36.1" "build-tools;36.0.0"
           set -o pipefail
-
-          if [ ! -d "$SDK_ROOT/platforms/android-36.1" ] || [ ! -d "$SDK_ROOT/build-tools/36.0.0" ]; then
-            echo "ERROR: Required Android SDK 36.1 platform or build-tools 36.0.0 missing."
-            exit 1
-          fi
-
           echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
           echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
-          echo "$(dirname "$SDKMANAGER")" >> "$GITHUB_PATH"
-          echo "$SDK_ROOT/platform-tools" >> "$GITHUB_PATH"
-          echo "Android SDK ready at $SDK_ROOT (cmdline-tools, platform-tools, android-36.1, build-tools 36.0.0)."
 
       - name: Set up Gradle caching
         uses: gradle/actions/setup-gradle@v4
@@ -97,7 +217,6 @@ jobs:
           if [ ! -f debug.keystore ]; then
             if [ -f debug.keystore.base64 ]; then
               base64 -d debug.keystore.base64 > debug.keystore
-              echo "Restored debug.keystore from debug.keystore.base64."
             else
               keytool -genkeypair -v \
                 -keystore debug.keystore \
@@ -108,67 +227,18 @@ jobs:
                 -keysize 2048 \
                 -validity 10000 \
                 -dname "CN=Android Debug,O=Android,C=US" >/dev/null 2>&1
-              echo "Generated fresh Android debug.keystore."
             fi
           fi
-
-      - name: Configure optional BuildConfig environment from GitHub Secrets
-        env:
-          CFG_GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-          CFG_GEMINI_MODEL: ${{ secrets.GEMINI_MODEL }}
-          CFG_BACKEND_URL: ${{ secrets.BACKEND_URL }}
-          CFG_APP_ACCESS_TOKEN: ${{ secrets.APP_ACCESS_TOKEN }}
-          CFG_GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
-          CFG_OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
-        run: |
-          umask 077
-          rm -f .env
-          configured_count=0
-          write_secret() {
-            local key_name="$1"
-            local key_value="$2"
-            if [ -n "$key_value" ]; then
-              printf '%s=%s\n' "$key_name" "$key_value" >> .env
-              configured_count=$((configured_count + 1))
-            fi
-          }
-          write_secret "GEMINI_API_KEY" "$CFG_GEMINI_API_KEY"
-          write_secret "GEMINI_MODEL" "$CFG_GEMINI_MODEL"
-          write_secret "BACKEND_URL" "$CFG_BACKEND_URL"
-          write_secret "APP_ACCESS_TOKEN" "$CFG_APP_ACCESS_TOKEN"
-          write_secret "GROQ_API_KEY" "$CFG_GROQ_API_KEY"
-          write_secret "OPENROUTER_API_KEY" "$CFG_OPENROUTER_API_KEY"
-          if [ "$configured_count" -gt 0 ]; then
-            echo "Injected $configured_count GitHub Secret override(s) into BuildConfig (values redacted)."
-          else
-            echo "No optional GitHub Secrets configured; using .env.example defaults."
-          fi
-
-      - name: Verify Gradle Wrapper
-        run: |
-          chmod +x gradlew
-          ./gradlew --version
 
       - name: Build Debug APK
-        run: ./gradlew :app:assembleDebug --no-daemon --stacktrace
-
-      - name: Clean up temporary secret env file
-        if: always()
-        run: rm -f .env
-
-      - name: Verify APK output
         run: |
-          APK_PATH="app/build/outputs/apk/debug/app-debug.apk"
-          if [ ! -s "$APK_PATH" ]; then
-            echo "ERROR: Expected APK not found at $APK_PATH"
-            exit 1
-          fi
-          ls -lh "$APK_PATH"
+          chmod +x gradlew
+          ./gradlew :app:assembleDebug :app:testDebugUnitTest --no-daemon --stacktrace
 
-      - name: Upload JARVIS Android Debug APK
+      - name: Upload Debug CI APK (Internal Testing Only)
         uses: actions/upload-artifact@v4
         with:
           name: jarvis-android-debug-apk
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 14

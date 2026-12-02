@@ -20,6 +20,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
+import com.example.security.NetworkPolicyGuard.withNetworkPolicyGuard
 import okhttp3.Request
 import java.io.File
 import java.io.FileOutputStream
@@ -46,6 +47,7 @@ class LiteRtLmManager(private val context: Context) {
     private var loadedModelId: String? = null
 
     private val downloadClient = OkHttpClient.Builder()
+        .withNetworkPolicyGuard()
         .connectTimeout(20, TimeUnit.SECONDS)
         .readTimeout(120, TimeUnit.SECONDS)
         .build()

@@ -5,6 +5,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
+import com.example.security.NetworkPolicyGuard
+import com.example.security.NetworkPolicyGuard.withNetworkPolicyGuard
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
@@ -124,6 +126,7 @@ class OpenJarvisRepository(
     private val defaultBackendUrlProvider: () -> String = { normalizeBackendUrl(BuildConfig.BACKEND_URL) }
 ) {
     private val httpClient = OkHttpClient.Builder()
+        .withNetworkPolicyGuard()
         .connectTimeout(12, TimeUnit.SECONDS)
         .readTimeout(45, TimeUnit.SECONDS)
         .writeTimeout(15, TimeUnit.SECONDS)
@@ -377,11 +380,10 @@ class OpenJarvisRepository(
                 if (scheme != "http" && scheme != "https") {
                     return false to "Only http:// (local LAN/loopback) or https:// URLs are permitted."
                 }
-                if (host in setOf("169.254.169.254", "metadata.google.internal", "0.0.0.0") || host.startsWith("169.254.")) {
+                if (NetworkPolicyGuard.isBlockedMetadataHost(host)) {
                     return false to "Blocked unsafe cloud metadata host."
                 }
-                val isLocal = host == "localhost" || host == "127.0.0.1" || host.startsWith("192.168.") || host.startsWith("10.")
-                if (scheme == "http" && !isLocal) {
+                if (scheme == "http" && !NetworkPolicyGuard.isPrivateLanOrLocalHost(host)) {
                     return false to "Remote hosts must use https:// for security."
                 }
                 true to cleaned.trimEnd('/')

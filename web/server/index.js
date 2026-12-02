@@ -72,6 +72,7 @@ import {
 import { createTtsService } from './ttsService.js';
 import { createPhoneBridgeStore } from './phoneBridge.js';
 import { createLocalMdnsAdvertiser, getLocalNetworkInfo } from './localDiscovery.js';
+import { createApkDistributionService } from './apkDistribution.js';
 import {
   getSanitizedConfig,
   listConfigHistory,
@@ -4130,6 +4131,31 @@ expressApp.post('/api/music/generate', async (req, res) => {
       mdnsActive: Boolean(activeMdnsAdvertiser?.isActive()),
     });
   });
+
+  // =========================================================================
+  // Verified Signed Release APK Distribution (HTTPS-enforced, never debug APK)
+  // =========================================================================
+  const apkDistribution = createApkDistributionService({
+    webRootDir,
+    apkUrl: options.apkUrl,
+    apkFilePath: options.apkFilePath,
+    apkSha256: options.apkSha256,
+    apkCertSha256: options.apkCertSha256,
+    apkVersion: options.apkVersion,
+    apkAllowedHosts: options.apkAllowedHosts,
+    fetchImpl: options.apkFetchImpl,
+  });
+
+  expressApp.get('/api/apk/info', (_req, res) => {
+    const info = apkDistribution.getApkInfo();
+    res.setHeader('Cache-Control', 'no-store');
+    return res.status(info.ok ? 200 : 400).json(info);
+  });
+
+  expressApp.get('/api/apk/download', (req, res) => apkDistribution.handleDownload(req, res));
+  expressApp.head('/api/apk/download', (req, res) => apkDistribution.handleDownload(req, res));
+  expressApp.get('/downloads/am-ai-release.apk', (req, res) => apkDistribution.handleDownload(req, res));
+  expressApp.head('/downloads/am-ai-release.apk', (req, res) => apkDistribution.handleDownload(req, res));
 
   // Avoid 404 console noise for browser default /favicon.ico requests
   expressApp.get('/favicon.ico', (_req, res) => {
