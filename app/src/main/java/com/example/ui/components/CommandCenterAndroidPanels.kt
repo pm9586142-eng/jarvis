@@ -46,6 +46,7 @@ import androidx.compose.material.icons.filled.LibraryMusic
 import androidx.compose.material.icons.filled.ManageSearch
 import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.RadioButtonUnchecked
@@ -138,6 +139,7 @@ fun CommandCenterDrawerContent(
             CommandDrawerEntry("Browser", Icons.Default.Public, ScreenDestination.AUTOMATION_HUB, "drawer_automation"),
             CommandDrawerEntry("Memory", Icons.Default.Memory, ScreenDestination.MEMORY_VAULT, "drawer_memory"),
             CommandDrawerEntry("Tasks & Notes", Icons.Default.TaskAlt, ScreenDestination.PRODUCTIVITY, "drawer_tasks"),
+            CommandDrawerEntry("User Profile", Icons.Default.Person, ScreenDestination.PROFILE, "drawer_user_profile"),
             CommandDrawerEntry("Settings", Icons.Default.Settings, ScreenDestination.SETTINGS, "drawer_settings")
         )
     }

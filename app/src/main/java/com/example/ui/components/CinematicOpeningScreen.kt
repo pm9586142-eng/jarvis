@@ -24,6 +24,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MicOff
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Smartphone
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -73,11 +74,15 @@ fun CinematicOpeningScreen(
     transcript: String?,
     lastCommandFeedback: String?,
     bridgeState: PhoneBridgeUiState,
+    userDisplayName: String? = null,
+    personalizedGreeting: String = STARTUP_DASHBOARD_GREETING,
     onSpeakStartupGreeting: (text: String, onDone: () -> Unit) -> Unit,
     onStartSingleReplyListen: (onSilenceTimeout: () -> Unit) -> Unit,
     onActivateVoiceCommand: () -> Unit,
     onStopVoiceCommand: () -> Unit,
     onOpenPhoneBridgeDialog: () -> Unit,
+    onOpenAuthScreen: (() -> Unit)? = null,
+    onOpenProfileScreen: (() -> Unit)? = null,
     onInitializeJarvis: () -> Unit,
     onStayIdle: () -> Unit
 ) {
@@ -91,7 +96,8 @@ fun CinematicOpeningScreen(
         hasRunStartup = true
         delay(650L)
         phase = StartupPhase.SPEAKING_GREETING
-        onSpeakStartupGreeting(STARTUP_DASHBOARD_GREETING) {
+        val greetingToSpeak = personalizedGreeting.ifBlank { STARTUP_DASHBOARD_GREETING }
+        onSpeakStartupGreeting(greetingToSpeak) {
             phase = StartupPhase.AWAITING_SINGLE_REPLY
             onStartSingleReplyListen {
                 // Silence / timeout: DO NOT open dashboard, DO NOT repeat, remain in calm idle
@@ -203,6 +209,40 @@ fun CinematicOpeningScreen(
                     )
                 }
 
+                if (onOpenAuthScreen != null || onOpenProfileScreen != null) {
+                    val isSignedIn = !userDisplayName.isNullOrBlank()
+                    Row(
+                        modifier = Modifier
+                            .background(EmberGold.copy(alpha = 0.12f), RoundedCornerShape(50))
+                            .border(1.dp, EmberGold.copy(alpha = 0.40f), RoundedCornerShape(50))
+                            .clickable {
+                                if (isSignedIn) {
+                                    onOpenProfileScreen?.invoke() ?: onOpenAuthScreen?.invoke()
+                                } else {
+                                    onOpenAuthScreen?.invoke() ?: onOpenProfileScreen?.invoke()
+                                }
+                            }
+                            .padding(horizontal = 10.dp, vertical = 8.dp)
+                            .testTag("startup_auth_profile_btn"),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Person,
+                            contentDescription = if (isSignedIn) "User Info" else "Sign In",
+                            tint = EmberGold,
+                            modifier = Modifier.size(15.dp)
+                        )
+                        Text(
+                            text = if (isSignedIn) userDisplayName!!.substringBefore(' ').take(10) else "Sign In",
+                            color = EmberGold,
+                            fontSize = 11.sp,
+                            fontFamily = FontFamily.Monospace,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+
                 IconButton(
                     onClick = onInitializeJarvis,
                     modifier = Modifier
@@ -252,7 +292,7 @@ fun CinematicOpeningScreen(
                             .testTag("dashboard_permission_prompt")
                     ) {
                         Text(
-                            text = "\"$STARTUP_DASHBOARD_GREETING\"",
+                            text = "\"${personalizedGreeting.ifBlank { STARTUP_DASHBOARD_GREETING }}\"",
                             color = Color(0xFFFEF3C7),
                             fontSize = 14.sp,
                             textAlign = TextAlign.Center,

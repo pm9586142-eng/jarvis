@@ -73,6 +73,7 @@ import { createTtsService } from './ttsService.js';
 import { createPhoneBridgeStore } from './phoneBridge.js';
 import { createLocalMdnsAdvertiser, getLocalNetworkInfo } from './localDiscovery.js';
 import { createApkDistributionService } from './apkDistribution.js';
+import { createAuthService } from './authService.js';
 import {
   getSanitizedConfig,
   listConfigHistory,
@@ -724,7 +725,7 @@ export function createApp(options = {}) {
     cors({
       origin: allowedOrigin === '*' ? '*' : allowedOrigin.split(',').map((o) => o.trim()),
       methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-      allowedHeaders: ['Content-Type', 'Authorization', 'X-Jarvis-User-Id'],
+      allowedHeaders: ['Content-Type', 'Authorization', 'X-Jarvis-User-Id', 'X-AM-Auth-Token'],
     })
   );
 
@@ -4156,6 +4157,142 @@ expressApp.post('/api/music/generate', async (req, res) => {
   expressApp.head('/api/apk/download', (req, res) => apkDistribution.handleDownload(req, res));
   expressApp.get('/downloads/am-ai-release.apk', (req, res) => apkDistribution.handleDownload(req, res));
   expressApp.head('/downloads/am-ai-release.apk', (req, res) => apkDistribution.handleDownload(req, res));
+
+  // =========================================================================
+  // Unified AM AI Authentication & User Info Profile API
+  // =========================================================================
+  const authService = createAuthService({
+    baseDir: webRootDir,
+    filePath: options.authFile || null,
+    sessionSecret: options.authSessionSecret,
+    googleClientId: options.googleClientId,
+    verifyGoogleIdTokenFn: options.verifyGoogleIdTokenFn,
+    fetchImpl: options.authFetchImpl || options.fetchImpl,
+    resendApiKey: options.resendApiKey,
+    mailerWebhookUrl: options.mailerWebhookUrl,
+    nowFn: options.nowFn,
+  });
+
+  const authAttemptLimiter = rateLimit({
+    windowMs: 60 * 1000,
+    max: Number(options.authRateLimitMax) || 25,
+    standardHeaders: true,
+    legacyHeaders: false,
+    handler: (_req, res) => {
+      res.status(429).json({
+        ok: false,
+        code: 'AUTH_RATE_LIMITED',
+        error: 'Too many authentication attempts. Please wait a minute and try again.',
+      });
+    },
+  });
+
+  const extractUserSessionToken = (req) => {
+    const customHeader = String(req.headers['x-am-auth-token'] || '').trim();
+    if (customHeader) {
+      const m = customHeader.match(/^Bearer\s+(.+)$/i);
+      return m ? m[1].trim() : customHeader;
+    }
+    const authHeader = String(req.headers.authorization || '').trim();
+    const bearer = authHeader.match(/^Bearer\s+(.+)$/i);
+    if (bearer && !getAccessToken()) {
+      return bearer[1].trim();
+    }
+    return '';
+  };
+
+  expressApp.get('/api/auth/config', (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    return res.status(200).json(authService.getPublicConfig());
+  });
+
+  expressApp.post('/api/auth/register', authAttemptLimiter, async (req, res) => {
+    const out = await authService.registerWithEmail(req.body || {});
+    return res.status(out.status || (out.ok ? 201 : 400)).json(out);
+  });
+
+  expressApp.post('/api/auth/resend-verification', authAttemptLimiter, async (req, res) => {
+    const out = await authService.resendVerification(req.body || {});
+    return res.status(out.status || (out.ok ? 200 : 400)).json(out);
+  });
+
+  expressApp.post('/api/auth/verify-email', authAttemptLimiter, (req, res) => {
+    const out = authService.verifyEmailCode(req.body || {});
+    return res.status(out.status || (out.ok ? 200 : 400)).json(out);
+  });
+
+  expressApp.post('/api/auth/login', authAttemptLimiter, async (req, res) => {
+    const out = await authService.loginWithEmail(req.body || {});
+    return res.status(out.status || (out.ok ? 200 : 400)).json(out);
+  });
+
+  expressApp.post('/api/auth/forgot-password', authAttemptLimiter, async (req, res) => {
+    const out = await authService.forgotPassword(req.body || {});
+    return res.status(out.status || (out.ok ? 200 : 400)).json(out);
+  });
+
+  expressApp.post('/api/auth/reset-password', authAttemptLimiter, async (req, res) => {
+    const out = await authService.resetPassword(req.body || {});
+    return res.status(out.status || (out.ok ? 200 : 400)).json(out);
+  });
+
+  expressApp.post('/api/auth/google', authAttemptLimiter, async (req, res) => {
+    const out = await authService.signInWithGoogle(req.body || {});
+    return res.status(out.status || (out.ok ? 200 : 401)).json(out);
+  });
+
+  expressApp.get('/api/auth/me', (req, res) => {
+    const out = authService.authenticateToken(extractUserSessionToken(req));
+    if (!out.ok) {
+      return res.status(out.status || 401).json({ ok: false, error: out.error });
+    }
+    return res.status(200).json({ ok: true, user: out.user ? {
+      id: out.user.id,
+      fullName: out.user.fullName,
+      displayName: out.user.fullName,
+      email: out.user.email,
+      age: out.user.age ?? null,
+      avatarUrl: out.user.avatarUrl || '',
+      phoneNumber: out.user.phoneNumber || '',
+      dateOfBirth: out.user.dateOfBirth || '',
+      gender: out.user.gender || '',
+      emailVerified: Boolean(out.user.emailVerified),
+      googleLinked: Boolean(out.user.googleSub),
+      hasPassword: Boolean(out.user.passwordHash),
+      authProviders: Array.isArray(out.user.authProviders) ? out.user.authProviders : ['email'],
+      primaryProvider: out.user.primaryProvider || (out.user.googleSub ? 'google' : 'email'),
+      createdAt: out.user.createdAt,
+      joinedAt: out.user.createdAt,
+      updatedAt: out.user.updatedAt || out.user.createdAt,
+      lastLoginAt: out.user.lastLoginAt || out.user.createdAt,
+      loginCount: Number(out.user.loginCount) || 1,
+    } : null });
+  });
+
+  expressApp.patch('/api/auth/profile', (req, res) => {
+    const out = authService.updateProfile(extractUserSessionToken(req), req.body || {});
+    return res.status(out.status || (out.ok ? 200 : 400)).json(out);
+  });
+
+  expressApp.post('/api/auth/link/google', authAttemptLimiter, async (req, res) => {
+    const out = await authService.linkGoogleAccount(extractUserSessionToken(req), req.body || {});
+    return res.status(out.status || (out.ok ? 200 : 400)).json(out);
+  });
+
+  expressApp.post('/api/auth/link/email', authAttemptLimiter, async (req, res) => {
+    const out = await authService.linkEmailPassword(extractUserSessionToken(req), req.body || {});
+    return res.status(out.status || (out.ok ? 200 : 400)).json(out);
+  });
+
+  expressApp.post('/api/auth/logout', (req, res) => {
+    const out = authService.logoutSession(extractUserSessionToken(req));
+    return res.status(200).json(out);
+  });
+
+  expressApp.delete('/api/auth/account', authAttemptLimiter, async (req, res) => {
+    const out = await authService.deleteAccount(extractUserSessionToken(req), req.body || {});
+    return res.status(out.status || (out.ok ? 200 : 400)).json(out);
+  });
 
   // Avoid 404 console noise for browser default /favicon.ico requests
   expressApp.get('/favicon.ico', (_req, res) => {

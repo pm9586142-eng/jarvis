@@ -1,5 +1,6 @@
 import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AlarmClock, Brain, Check, Clock, Lock, RotateCcw, X } from 'lucide-react';
+import { AuthScreen } from './components/AuthScreen';
 import { BackupImportModal } from './components/BackupImportModal';
 import { DashboardLayoutMode, HeaderHud } from './components/HeaderHud';
 import { LiveSubtitlesHud } from './components/LiveSubtitlesHud';
@@ -8,6 +9,12 @@ import { OpeningScreen } from './components/OpeningScreen';
 import { PhoneMirrorPanel } from './components/PhoneMirrorPanel';
 import { NavCommandAction, SidebarNav } from './components/SidebarNav';
 import { SyncConflictModal } from './components/SyncConflictModal';
+import {
+  buildPersonalizedGreeting,
+  fetchCurrentUser,
+  loadStoredAuthSession,
+  logoutUserSession,
+} from './services/authClient';
 import { SharedAiStateProvider } from './context/SharedAiStateContext';
 import { HUD_THEME_PRESETS } from './services/sharedAiState.js';
 import {
@@ -123,6 +130,7 @@ import {
   ActiveEngineAttribution,
   AgentCollaborationLog,
   AgentId,
+  AmAiUserProfile,
   AutomationHistoryItem,
   BackendHealth,
   BrowserTelemetry,
@@ -180,6 +188,7 @@ const OrbitalGameView = React.lazy(() =>
 import { PhoneConnectView } from './views/PhoneConnectView';
 import { PluginsView } from './views/PluginsView';
 import { ProductivityView } from './views/ProductivityView';
+import { ProfileView } from './views/ProfileView';
 const ResearchStudioView = React.lazy(() =>
   import('./views/ResearchStudioView').then((m) => ({ default: m.ResearchStudioView }))
 );
@@ -249,6 +258,10 @@ const SCREEN_META: Record<Exclude<ScreenId, 'opening'>, { title: string; subtitl
     title: 'CONNECT ANDROID PHONE',
     subtitle: 'Fill 6-Digit Code or Scan QR • Live Screen Mirror & Remote Device Actions',
   },
+  profile: {
+    title: 'USER INFO • PROFILE',
+    subtitle: 'Display Name, Email, Joined Date, Linked Accounts & Security',
+  },
   settings: { title: 'SYSTEM SETTINGS', subtitle: 'AM AI Voice, Multi-AI Brain, Dual Theme, Sync & Security PIN' },
 };
 
@@ -275,6 +288,7 @@ const VALID_SCREENS = new Set<ScreenId>([
   'ultron',
   'openjarvis',
   'phone_bridge',
+  'profile',
   'settings',
 ]);
 
@@ -470,6 +484,15 @@ export const App: React.FC = () => {
   );
   const [devices, setDevices] = useState<SmartDevice[]>(() => jarvisStore.getDevices());
   const [settings, setSettings] = useState<JarvisSettings>(() => jarvisStore.getSettings());
+  const [currentUser, setCurrentUser] = useState<AmAiUserProfile | null>(
+    () => loadStoredAuthSession()?.user || null
+  );
+  const [showAuthModal, setShowAuthModal] = useState(false);
+  const [authModalMode, setAuthModalMode] = useState<'welcome' | 'login' | 'signup'>('welcome');
+  const [personalizedGreeting, setPersonalizedGreeting] = useState<string | null>(() => {
+    const cached = loadStoredAuthSession()?.user;
+    return cached ? buildPersonalizedGreeting(cached, false) : null;
+  });
   const [isTemporaryChat, setIsTemporaryChat] = useState(false);
   const [resolvedTheme, setResolvedTheme] = useState<'dark' | 'light'>(() => {
     const mode = jarvisStore.getSettings().themeMode || 'dark';
@@ -531,6 +554,27 @@ export const App: React.FC = () => {
   const [welcomeStepLabel, setWelcomeStepLabel] = useState<string | null>(null);
   const hasAttemptedSessionWelcomeRef = useRef(false);
   const welcomeWatchdogTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    const cached = loadStoredAuthSession();
+    if (!cached?.token) return;
+    setActiveUserNamespace(cached.user.id);
+    let active = true;
+    void fetchCurrentUser().then((res) => {
+      if (!active) return;
+      if (res.ok && res.user) {
+        setCurrentUser(res.user);
+        setPersonalizedGreeting(buildPersonalizedGreeting(res.user, false));
+        setActiveUserNamespace(res.user.id);
+      } else if (res.error && /expired|invalid|signed out|no longer exists/i.test(res.error)) {
+        setCurrentUser(null);
+        setPersonalizedGreeting(null);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   // Chat streaming, offline AI, Cosmic overlays & sync conflict state
   const [streamingText, setStreamingText] = useState('');
@@ -4259,6 +4303,12 @@ export const App: React.FC = () => {
           lastCommandFeedback={startupCommandFeedback}
           phoneSession={phoneSession}
           phoneConnectionStatus={phoneConnectionStatus}
+          currentUser={currentUser}
+          personalizedGreeting={personalizedGreeting}
+          onOpenAuthModal={() => {
+            setAuthModalMode('welcome');
+            setShowAuthModal(true);
+          }}
           onSpeakStartupGreeting={(text, onDone) => {
             if (settings.voiceMuted || !isSpeechSynthesisSupported()) {
               onDone(false);
@@ -4679,6 +4729,7 @@ export const App: React.FC = () => {
                 isMediaPlaying={mediaState.status === 'playing'}
                 isWakeWordActive={isWakeWordActive}
                 reactorState={reactorState}
+                currentUser={currentUser}
               />
             )}
 
@@ -4696,6 +4747,16 @@ export const App: React.FC = () => {
               connectionState={connectionState}
               layoutMode={layoutMode}
               classicMode={effectiveClassicMode}
+              currentUser={currentUser}
+              onOpenAuthModal={() => {
+                setAuthModalMode('welcome');
+                setShowAuthModal(true);
+              }}
+              onLogout={async () => {
+                await logoutUserSession();
+                setCurrentUser(null);
+                setPersonalizedGreeting(null);
+              }}
               centerCoreVisualMode={settings.centerCoreVisualMode || 'arc_reactor'}
               onChangeCenterCoreVisualMode={(mode) =>
                 setSettings((prev) => ({ ...prev, centerCoreVisualMode: mode }))
@@ -5555,6 +5616,27 @@ export const App: React.FC = () => {
             />
           )}
 
+          {activeScreen === 'profile' && (
+            <ProfileView
+              user={currentUser}
+              onUserUpdated={(updatedUser) => {
+                setCurrentUser(updatedUser);
+                setPersonalizedGreeting(buildPersonalizedGreeting(updatedUser, false));
+              }}
+              onOpenAuthModal={(mode = 'welcome') => {
+                setAuthModalMode(mode);
+                setShowAuthModal(true);
+              }}
+              onLogout={async () => {
+                await logoutUserSession();
+                setCurrentUser(null);
+                setPersonalizedGreeting(null);
+                setActiveUserNamespace(settings.userNamespace || 'default');
+              }}
+              onBackToDashboard={() => navigateTo('dashboard', { navKey: 'home' })}
+            />
+          )}
+
           {activeScreen === 'settings' && (
             <SettingsView
               settings={settings}
@@ -5965,6 +6047,25 @@ export const App: React.FC = () => {
           });
         }}
       />
+
+      {showAuthModal && (
+        <AuthScreen
+          initialMode={authModalMode}
+          allowDismiss={true}
+          onClose={() => setShowAuthModal(false)}
+          onAuthenticated={({ user, isNewUser }) => {
+            setCurrentUser(user);
+            setShowAuthModal(false);
+            const greeting = buildPersonalizedGreeting(user, isNewUser);
+            setPersonalizedGreeting(greeting);
+            setActiveUserNamespace(user.id);
+            navigateTo('dashboard', { navKey: 'home' });
+            if (!settings.voiceMuted) {
+              speakText(greeting);
+            }
+          }}
+        />
+      )}
     </div>
   );
 };

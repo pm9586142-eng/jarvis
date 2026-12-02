@@ -26,6 +26,7 @@ import { useSharedAiState } from '../context/SharedAiStateContext';
 import { HUD_THEME_PRESET_LIST } from '../services/sharedAiState.js';
 import {
   ActiveEngineAttribution,
+  AmAiUserProfile,
   BrowserTelemetry,
   ChatSession,
   ConnectionState,
@@ -87,6 +88,7 @@ interface HeaderHudProps {
   reactorState?: ReactorHudState;
   phoneSession?: PhoneBridgeSessionSummary | null;
   onOpenPhonePanel?: () => void;
+  currentUser?: AmAiUserProfile | null;
 }
 
 export const HeaderHud: React.FC<HeaderHudProps> = ({
@@ -131,6 +133,7 @@ export const HeaderHud: React.FC<HeaderHudProps> = ({
   reactorState,
   phoneSession = null,
   onOpenPhonePanel,
+  currentUser = null,
 }) => {
   const { aiState, stateLabel, stateDetail, themePreset } = useSharedAiState();
   const [now, setNow] = useState(() => new Date());
@@ -659,13 +662,22 @@ export const HeaderHud: React.FC<HeaderHudProps> = ({
 
           <button
             type="button"
-            onClick={() => onNavigate('settings')}
-            title="AM AI Operator Profile & Security"
+            data-testid="header-user-info-btn"
+            onClick={() => onNavigate('profile')}
+            title={currentUser ? `User Info: ${currentUser.displayName}` : 'User Info & Sign In'}
             className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-gradient-to-r from-[#00E5FF]/15 to-[#2F8BFF]/12 border border-cyan-400/35 hover:border-cyan-300 cursor-pointer"
           >
-            <UserCheck className="w-3.5 h-3.5 text-[#00E5FF]" />
-            <span className="hidden sm:inline font-mono-hud text-[10px] font-bold text-slate-100">
-              AM
+            {currentUser?.avatarUrl ? (
+              <img
+                src={currentUser.avatarUrl}
+                alt={currentUser.displayName}
+                className="w-4 h-4 rounded-full object-cover"
+              />
+            ) : (
+              <UserCheck className="w-3.5 h-3.5 text-[#00E5FF]" />
+            )}
+            <span className="hidden sm:inline font-mono-hud text-[10px] font-bold text-slate-100 max-w-[90px] truncate">
+              {currentUser ? currentUser.displayName.split(' ')[0].toUpperCase() : 'PROFILE'}
             </span>
           </button>
         </div>

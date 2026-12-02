@@ -66,9 +66,13 @@ export function formatTextForSpeech(rawText) {
 
   // Strip emojis, pictographs, dingbats, and variation selectors so they are never read aloud
   try {
-    text = text.replace(/\p{Extended_Pictographic}|[\u2600-\u27BF\uFE0E\uFE0F\u200D]/gu, ' ');
+    text = text.replace(/\p{Extended_Pictographic}|[\u2600-\u27BF]|\uFE0E|\uFE0F|\u200D/gu, ' ');
   } catch {
-    text = text.replace(/[\uD800-\uDBFF][\uDC00-\uDFFF]|[\u2600-\u27BF\uFE0E\uFE0F\u200D]/g, ' ');
+    const legacyEmojiRe = new RegExp(
+      '[\\uD800-\\uDBFF][\\uDC00-\\uDFFF]|[\\u2600-\\u27BF]|\\uFE0E|\\uFE0F|\\u200D',
+      'g',
+    );
+    text = text.replace(legacyEmojiRe, ' ');
   }
 
   // Preserve clear pronunciation of brand name "AM AI" and clean bullet / slash pauses

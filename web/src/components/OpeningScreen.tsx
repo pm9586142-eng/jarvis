@@ -10,9 +10,12 @@ import {
   X,
 } from 'lucide-react';
 import {
+  buildPersonalizedGreeting,
+} from '../services/authClient';
+import {
   parseDashboardPermissionReply,
 } from '../services/jarvisCommandRegistry.js';
-import { BrowserTelemetry, ConnectionState, LanguageCode } from '../types/jarvis';
+import { AmAiUserProfile, BrowserTelemetry, ConnectionState, LanguageCode } from '../types/jarvis';
 import { OrangeGoldenReactor, OrangeReactorState } from './OrangeGoldenReactor';
 import { PhoneBridgeSessionSummary } from '../services/phoneBridgeClient';
 
@@ -44,6 +47,9 @@ interface OpeningScreenProps {
   onOpenPhonePanel: () => void;
   onInitialize: (unlockAudio?: boolean) => void;
   onStayIdle?: () => void;
+  currentUser?: AmAiUserProfile | null;
+  personalizedGreeting?: string | null;
+  onOpenAuthModal?: () => void;
 }
 
 export const OpeningScreen: React.FC<OpeningScreenProps> = ({
@@ -64,7 +70,13 @@ export const OpeningScreen: React.FC<OpeningScreenProps> = ({
   onOpenPhonePanel,
   onInitialize,
   onStayIdle,
+  currentUser = null,
+  personalizedGreeting = null,
+  onOpenAuthModal,
 }) => {
+  const effectiveGreeting =
+    personalizedGreeting ||
+    (currentUser ? buildPersonalizedGreeting(currentUser, false) : STARTUP_DASHBOARD_GREETING);
   const skipBoot = reducedMotion || startupAnimationMode === 'off';
   const [phase, setPhase] = useState<StartupPromptPhase>(() =>
     skipBoot ? 'speaking_greeting' : 'booting'
@@ -107,7 +119,7 @@ export const OpeningScreen: React.FC<OpeningScreenProps> = ({
       hasAttemptedStartupRef.current = true;
       setPhase('speaking_greeting');
 
-      onSpeakStartupGreeting(STARTUP_DASHBOARD_GREETING, (spokenOk) => {
+      onSpeakStartupGreeting(effectiveGreeting, (spokenOk) => {
         if (userDecidedRef.current) return;
         if (!spokenOk) {
           setNeedsAudioTapHint(true);
@@ -134,6 +146,7 @@ export const OpeningScreen: React.FC<OpeningScreenProps> = ({
   }, [
     skipBoot,
     startupAnimationMode,
+    effectiveGreeting,
     onSpeakStartupGreeting,
     onStartSingleReplyListen,
     handleYesOpenDashboard,
@@ -181,7 +194,7 @@ export const OpeningScreen: React.FC<OpeningScreenProps> = ({
   const handleReactorTap = () => {
     if (needsAudioTapHint) {
       setNeedsAudioTapHint(false);
-      onSpeakStartupGreeting(STARTUP_DASHBOARD_GREETING, () => {
+      onSpeakStartupGreeting(effectiveGreeting, () => {
         if (!userDecidedRef.current) {
           setPhase('idle');
         }
@@ -246,6 +259,17 @@ export const OpeningScreen: React.FC<OpeningScreenProps> = ({
             </span>
           </button>
 
+          {onOpenAuthModal && (
+            <button
+              type="button"
+              onClick={onOpenAuthModal}
+              data-testid="startup-auth-btn"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-amber-400/35 bg-black/70 text-amber-200 hover:bg-amber-500/15 font-mono-hud text-[11px] cursor-pointer min-h-[38px]"
+            >
+              <span>{currentUser ? currentUser.displayName.split(' ')[0] : 'Sign In'}</span>
+            </button>
+          )}
+
           <button
             type="button"
             onClick={handleYesOpenDashboard}
@@ -289,7 +313,7 @@ export const OpeningScreen: React.FC<OpeningScreenProps> = ({
             className="w-full max-w-xl flex flex-col items-center text-center gap-4 px-4"
           >
             <p className="font-hud text-sm sm:text-base text-amber-100/95 tracking-wide">
-              &ldquo;{STARTUP_DASHBOARD_GREETING}&rdquo;
+              &ldquo;{effectiveGreeting}&rdquo;
             </p>
 
             <div className="flex flex-wrap items-center justify-center gap-3">

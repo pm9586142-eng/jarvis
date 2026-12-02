@@ -24,6 +24,7 @@ import {
   Smartphone,
   Sparkles,
   StickyNote,
+  UserCheck,
   Wrench,
   X,
   Youtube,
@@ -285,6 +286,26 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
           >
             <Smartphone className="w-4 h-4 shrink-0 text-amber-300" />
             {!collapsed && <span className="font-medium truncate">Connect Phone</span>}
+          </button>
+
+          <button
+            type="button"
+            data-testid="nav-user-profile"
+            onClick={() => {
+              onSelect('profile', undefined, 'profile');
+              onCloseMobile();
+            }}
+            title="User Info & Profile"
+            className={`w-full mt-1.5 min-h-[44px] flex items-center ${
+              collapsed ? 'justify-center px-2' : 'gap-3 px-3.5'
+            } py-2.5 rounded-xl text-[13px] transition-all cursor-pointer ${
+              activeScreen === 'profile'
+                ? 'bg-gradient-to-r from-[#00E5FF]/18 via-[#2F8BFF]/12 to-transparent text-white border border-[#00E5FF]/55 shadow-[0_0_20px_rgba(0,229,255,0.16)]'
+                : 'text-cyan-200/90 hover:text-white hover:bg-[#071326]/80 border border-cyan-500/20'
+            }`}
+          >
+            <UserCheck className="w-4 h-4 shrink-0 text-[#00E5FF]" />
+            {!collapsed && <span className="font-medium truncate">User Profile</span>}
           </button>
         </div>
 

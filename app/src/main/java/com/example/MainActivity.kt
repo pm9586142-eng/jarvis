@@ -58,6 +58,7 @@ import com.example.ui.ScreenDestination
 import com.example.ui.components.CinematicOpeningScreen
 import com.example.ui.components.PhoneBridgeDialog
 import com.example.ui.screens.AiChatScreen
+import com.example.ui.screens.AuthScreen
 import com.example.ui.screens.AutomationScreen
 import com.example.ui.screens.CloudWebWorkspaceScreen
 import com.example.ui.screens.EcosystemDiagnosticsScreen
@@ -71,6 +72,7 @@ import com.example.ui.screens.OpenJarvisScreen
 import com.example.ui.screens.OrbitalGameScreen
 import com.example.ui.screens.PluginsScreen
 import com.example.ui.screens.ProductivityScreen
+import com.example.ui.screens.ProfileScreen
 import com.example.ui.screens.ResearchStudioScreen
 import com.example.ui.screens.SecurityCenterScreen
 import com.example.ui.screens.SettingsScreen
@@ -115,6 +117,13 @@ class MainActivity : ComponentActivity() {
                 val isPhoneBridgeDialogOpen by viewModel.isPhoneBridgeDialogOpen.collectAsState()
                 val phoneBridgeInitialTab by viewModel.phoneBridgeInitialTab.collectAsState()
                 val mediaProjectionRequestNonce by viewModel.mediaProjectionRequestNonce.collectAsState()
+                val authState by viewModel.authState.collectAsState()
+
+                LaunchedEffect(Unit) {
+                    if (authState.user == null) {
+                        viewModel.authRepository.trySilentGoogleSignIn(context)
+                    }
+                }
 
                 val micPermissionLauncher = rememberLauncherForActivityResult(
                     contract = ActivityResultContracts.RequestPermission()
@@ -201,6 +210,11 @@ class MainActivity : ComponentActivity() {
                                         transcript = livePartialTranscript,
                                         lastCommandFeedback = lastVoiceFeedback,
                                         bridgeState = bridgeState,
+                                        userDisplayName = authState.user?.displayName,
+                                        personalizedGreeting = viewModel.authRepository.buildPersonalizedGreeting(
+                                            user = authState.user,
+                                            isFirstRegistration = false
+                                        ),
                                         onSpeakStartupGreeting = { text, onDone ->
                                             viewModel.speakStartupGreeting(text, onDone)
                                         },
@@ -233,9 +247,17 @@ class MainActivity : ComponentActivity() {
                                         onOpenPhoneBridgeDialog = {
                                             viewModel.openPhoneBridgeDialog()
                                         },
+                                        onOpenAuthScreen = {
+                                            viewModel.navigateTo(ScreenDestination.AUTH)
+                                        },
+                                        onOpenProfileScreen = {
+                                            viewModel.navigateTo(ScreenDestination.PROFILE)
+                                        },
                                         onInitializeJarvis = {
                                             viewModel.openDashboardFromStartup()
-                                            viewModel.speakDailySummary(prefix = "Welcome back, Sir.")
+                                            val name = authState.user?.displayName?.takeIf { it.isNotBlank() }
+                                            val prefix = if (name != null) "Welcome back, $name." else "Welcome back, Sir."
+                                            viewModel.speakDailySummary(prefix = prefix)
                                         },
                                         onStayIdle = {
                                             // Calm idle state: keep holographic reactor active with zero interruption
@@ -265,6 +287,8 @@ class MainActivity : ComponentActivity() {
                                 ScreenDestination.ORBITAL_GAME -> OrbitalGameScreen(viewModel)
                                 ScreenDestination.ULTRON_HOLOGRAM -> UltronAssistantScreen(viewModel)
                                 ScreenDestination.ECOSYSTEM_DIAGNOSTICS -> EcosystemDiagnosticsScreen(viewModel)
+                                ScreenDestination.AUTH -> AuthScreen(viewModel)
+                                ScreenDestination.PROFILE -> ProfileScreen(viewModel)
                             }
                         }
 

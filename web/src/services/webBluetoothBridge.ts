@@ -202,7 +202,7 @@ export class WebBluetoothBridge {
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Bluetooth pairing cancelled or failed.';
       this.emit({ status: 'error', error: msg });
-      throw new Error(msg);
+      throw new Error(msg, { cause: err });
     }
   }
 

@@ -46,10 +46,12 @@ import { DashboardLayoutMode } from '../components/HeaderHud';
 import { HologramSphere3D } from '../components/HologramSphere3D';
 import { QuantumCoreCanvas } from '../components/QuantumCoreCanvas';
 import type { PendingChatAttachment } from './ChatView';
+import { formatJoinedDate } from '../services/authClient';
 import {
   ActiveEngineAttribution,
   AgentCollaborationLog,
   AgentId,
+  AmAiUserProfile,
   BrowserTelemetry,
   CenterCoreVisualMode,
   ChatSession,
@@ -161,6 +163,9 @@ interface DashboardViewProps {
   onAddQuickTask: (title: string, priority: TaskItem['priority']) => void;
   onToggleTask: (id: string) => void;
   onRunWorkflow: () => void;
+  currentUser?: AmAiUserProfile | null;
+  onOpenAuthModal?: () => void;
+  onLogout?: () => Promise<void> | void;
 }
 
 export const DashboardView: React.FC<DashboardViewProps> = ({
@@ -216,6 +221,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   onAddQuickTask,
   onToggleTask,
   onRunWorkflow,
+  currentUser = null,
+  onOpenAuthModal,
+  onLogout,
 }) => {
   const [now, setNow] = useState(() => new Date());
   const [localCenterVisual, setLocalCenterVisual] = useState<CenterCoreVisualMode>(centerCoreVisualMode);
@@ -615,11 +623,19 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               type="button"
               data-testid="home-profile-btn"
               onClick={() => setShowProfileModal((v) => !v)}
-              aria-label="Operator Profile & Quick Diagnostics"
-              title="Operator Profile"
-              className="min-w-[44px] min-h-[44px] rounded-full bg-[#071326]/85 border border-cyan-400/40 hover:border-[#00E5FF] text-cyan-200 flex items-center justify-center transition-colors cursor-pointer"
+              aria-label="User Info & Profile"
+              title="User Info"
+              className="min-w-[44px] min-h-[44px] rounded-full bg-[#071326]/85 border border-cyan-400/40 hover:border-[#00E5FF] text-cyan-200 flex items-center justify-center transition-colors cursor-pointer overflow-hidden"
             >
-              <User className="w-4 h-4" />
+              {currentUser?.avatarUrl ? (
+                <img
+                  src={currentUser.avatarUrl}
+                  alt={currentUser.displayName}
+                  className="w-8 h-8 rounded-full object-cover"
+                />
+              ) : (
+                <User className="w-4 h-4" />
+              )}
             </button>
           </div>
         </header>
@@ -942,7 +958,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           </div>
         </footer>
 
-        {/* Compact Profile & Diagnostics Modal */}
+        {/* Compact User Info Modal */}
         {showProfileModal && (
           <div
             className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4"
@@ -953,63 +969,99 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               onClick={(e) => e.stopPropagation()}
             >
               <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2.5">
-                  <div className="w-9 h-9 rounded-full bg-[#00E5FF]/15 border border-[#00E5FF]/50 flex items-center justify-center">
-                    <User className="w-4 h-4 text-[#00E5FF]" />
-                  </div>
-                  <div>
-                    <p className="font-display text-sm font-bold text-white tracking-wider">OPERATOR PROFILE</p>
-                    <p className="font-mono-hud text-[10px] text-cyan-300">AM AI • Cosmic Matrix</p>
+                <div className="flex items-center gap-2.5 min-w-0">
+                  {currentUser?.avatarUrl ? (
+                    <img
+                      src={currentUser.avatarUrl}
+                      alt={currentUser.displayName}
+                      className="w-10 h-10 rounded-full object-cover border border-[#00E5FF]/60 shrink-0"
+                    />
+                  ) : (
+                    <div className="w-10 h-10 rounded-full bg-[#00E5FF]/15 border border-[#00E5FF]/50 flex items-center justify-center shrink-0">
+                      <User className="w-4 h-4 text-[#00E5FF]" />
+                    </div>
+                  )}
+                  <div className="min-w-0">
+                    <p className="font-display text-sm font-bold text-white tracking-wider">USER INFO</p>
+                    <p className="font-mono-hud text-[10px] text-cyan-300 truncate">
+                      {currentUser ? currentUser.displayName : 'AM AI • Guest Session'}
+                    </p>
                   </div>
                 </div>
                 <button
                   type="button"
                   onClick={() => setShowProfileModal(false)}
-                  aria-label="Close profile dialog"
+                  aria-label="Close user info dialog"
                   className="p-1.5 rounded-lg text-slate-400 hover:text-white cursor-pointer"
                 >
                   <X className="w-4 h-4" />
                 </button>
               </div>
 
-              <div className="space-y-2 font-mono-hud text-xs">
-                <div className="flex items-center justify-between px-3 py-2 rounded-xl bg-[#040B17] border border-slate-800">
-                  <span className="text-slate-400">Active Engine</span>
-                  <span className="text-cyan-200 font-semibold">{activeEngine}</span>
+              {currentUser ? (
+                <div className="space-y-2 font-mono-hud text-xs">
+                  <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-[#040B17] border border-slate-800">
+                    <span className="text-slate-400">Display Name</span>
+                    <span className="text-white font-semibold truncate">{currentUser.displayName}</span>
+                  </div>
+                  <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-[#040B17] border border-slate-800">
+                    <span className="text-slate-400">Email</span>
+                    <span className="text-cyan-200 font-semibold truncate">{currentUser.email}</span>
+                  </div>
+                  <div className="flex items-center justify-between px-3 py-2 rounded-xl bg-[#040B17] border border-slate-800">
+                    <span className="text-slate-400">Joined</span>
+                    <span className="text-cyan-200 font-semibold">
+                      {formatJoinedDate(currentUser.joinedAt || currentUser.createdAt)}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between px-3 py-2 rounded-xl bg-[#040B17] border border-slate-800">
+                    <span className="text-slate-400">Account Status</span>
+                    <span className="text-emerald-300 font-semibold">
+                      {currentUser.emailVerified ? 'Verified' : 'Pending'}
+                    </span>
+                  </div>
                 </div>
-                <div className="flex items-center justify-between px-3 py-2 rounded-xl bg-[#040B17] border border-slate-800">
-                  <span className="text-slate-400">Language</span>
-                  <span className="text-cyan-200 font-semibold">{language}</span>
+              ) : (
+                <div className="rounded-xl bg-[#040B17] border border-slate-800 p-3.5 text-xs text-slate-300 space-y-2">
+                  <p>Sign in with Google or Email to personalize AM AI greetings and save your profile.</p>
                 </div>
-                <div className="flex items-center justify-between px-3 py-2 rounded-xl bg-[#040B17] border border-slate-800">
-                  <span className="text-slate-400">Security Posture</span>
-                  <span className="text-emerald-300 font-semibold">
-                    {securityReport.score}% • DEFCON {securityReport.defconLevel}
-                  </span>
-                </div>
-              </div>
+              )}
 
               <div className="grid grid-cols-2 gap-2 pt-1">
                 <button
                   type="button"
+                  data-testid="user-info-open-profile-btn"
                   onClick={() => {
                     setShowProfileModal(false);
-                    onNavigate('telemetry');
+                    onNavigate('profile', { navKey: 'profile' });
                   }}
-                  className="min-h-[42px] rounded-xl bg-[#040B17] border border-cyan-500/35 hover:border-[#00E5FF] text-xs font-medium text-cyan-200 cursor-pointer"
+                  className="min-h-[42px] rounded-xl bg-[#00E5FF] text-[#02050B] font-bold text-xs cursor-pointer"
                 >
-                  Telemetry & CLI
+                  {currentUser ? 'Edit Profile' : 'Open Profile'}
                 </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setShowProfileModal(false);
-                    onNavigate('security');
-                  }}
-                  className="min-h-[42px] rounded-xl bg-[#040B17] border border-cyan-500/35 hover:border-[#00E5FF] text-xs font-medium text-cyan-200 cursor-pointer"
-                >
-                  Security Audit
-                </button>
+                {currentUser ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowProfileModal(false);
+                      void onLogout?.();
+                    }}
+                    className="min-h-[42px] rounded-xl bg-[#040B17] border border-amber-400/40 hover:border-amber-300 text-xs font-medium text-amber-200 cursor-pointer"
+                  >
+                    Log Out
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowProfileModal(false);
+                      onOpenAuthModal?.();
+                    }}
+                    className="min-h-[42px] rounded-xl bg-[#040B17] border border-cyan-500/35 hover:border-[#00E5FF] text-xs font-medium text-cyan-200 cursor-pointer"
+                  >
+                    Sign In
+                  </button>
+                )}
               </div>
 
               <div className="flex items-center justify-between gap-2 pt-1">
@@ -1031,7 +1083,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                     setShowProfileModal(false);
                     onNavigate('settings');
                   }}
-                  className="ml-auto px-3.5 py-2 rounded-xl bg-[#00E5FF] text-[#02050B] font-bold text-xs cursor-pointer"
+                  className="ml-auto px-3 py-1.5 rounded-lg border border-slate-700 text-[11px] font-mono-hud text-slate-300 hover:text-white cursor-pointer"
                 >
                   Settings
                 </button>

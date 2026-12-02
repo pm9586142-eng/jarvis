@@ -184,6 +184,8 @@ fun MainDashboardScreen(viewModel: JarvisViewModel) {
     val pendingAttachment by viewModel.pendingAttachment.collectAsState()
     val attachmentError by viewModel.attachmentError.collectAsState()
     val youTubeState by viewModel.youTubeState.collectAsState()
+    val authState by viewModel.authState.collectAsState()
+    val signedInUser = authState.user
 
     var chatDraft by remember { mutableStateOf("") }
     var showNewTaskDialog by remember { mutableStateOf(false) }
@@ -393,7 +395,8 @@ fun MainDashboardScreen(viewModel: JarvisViewModel) {
                     sharedAiState = sharedAiState,
                     ecosystemVersion = "v${ecosystemConfig.version}",
                     isSyncingConfig = isSyncingConfig,
-                    greeting = "$sirGreeting Sir.",
+                    greeting = if (signedInUser != null) "$sirGreeting ${signedInUser.displayName}." else "$sirGreeting Sir.",
+                    userInitials = signedInUser?.initials() ?: "AM",
                     handleMicToggle = handleVoiceActivation,
                     onOpenDrawer = { scope.launch { drawerState.open() } },
                     onOpenSearch = { showSearchDialog = true },
@@ -413,6 +416,7 @@ fun MainDashboardScreen(viewModel: JarvisViewModel) {
                     HomeMinimalHeader(
                         isConnected = telemetry.isConnected,
                         isAiReady = viewModel.isGeminiReady,
+                        userInitials = signedInUser?.initials() ?: "AM",
                         onOpenDrawer = { scope.launch { drawerState.open() } },
                         onOpenPhoneBridge = { viewModel.openPhoneBridgeDialog() },
                         onOpenSettings = { viewModel.navigateTo(ScreenDestination.SETTINGS) },
@@ -754,32 +758,46 @@ fun MainDashboardScreen(viewModel: JarvisViewModel) {
             containerColor = tokens.surfaceBg,
             title = {
                 Text(
-                    "Operator Profile • AM AI",
+                    "USER INFO • AM AI",
                     color = tokens.accentBright,
                     fontFamily = FontFamily.Monospace
                 )
             },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (signedInUser != null) {
+                        Text(
+                            "Name: ${signedInUser.displayName}",
+                            color = tokens.textPrimary,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            "Email: ${signedInUser.email.ifBlank { "Not linked" }}",
+                            color = tokens.accentBright,
+                            fontSize = 12.sp
+                        )
+                        Text(
+                            "Joined: ${signedInUser.formattedJoinedDate()}",
+                            color = tokens.textMuted,
+                            fontSize = 12.sp
+                        )
+                        Text(
+                            "Account Status: ${if (signedInUser.emailVerified) "Verified" else "Pending"} (${signedInUser.authProviders.joinToString(", ").uppercase()})",
+                            color = SentinelEmerald,
+                            fontSize = 12.sp
+                        )
+                    } else {
+                        Text(
+                            "Sign in with Google or Email to sync your AM AI profile, personalized greetings, and joined date.",
+                            color = tokens.textPrimary,
+                            fontSize = 13.sp
+                        )
+                    }
                     Text(
-                        "Active Orchestrator: ${activeAgent.codename}",
-                        color = tokens.textPrimary,
-                        fontSize = 13.sp
-                    )
-                    Text(
-                        "Ecosystem Config: v${ecosystemConfig.version} (${ecosystemConfig.activeProvider})",
-                        color = tokens.accentBright,
-                        fontSize = 12.sp
-                    )
-                    Text(
-                        "Security Clearance: DEFCON ${securityReport.defconLevel} (${securityReport.score}/100)",
-                        color = SentinelEmerald,
-                        fontSize = 12.sp
-                    )
-                    Text(
-                        "AI Failover Pool: ${if (viewModel.isGeminiReady) "Connected" else "Standby"}",
+                        "Orchestrator: ${activeAgent.codename} • Security DEFCON ${securityReport.defconLevel}",
                         color = tokens.textMuted,
-                        fontSize = 12.sp
+                        fontSize = 11.sp
                     )
                 }
             },
@@ -787,17 +805,34 @@ fun MainDashboardScreen(viewModel: JarvisViewModel) {
                 Button(
                     onClick = {
                         showProfileDialog = false
-                        viewModel.navigateTo(ScreenDestination.ECOSYSTEM_DIAGNOSTICS)
+                        viewModel.navigateTo(ScreenDestination.PROFILE)
                     }
-                ) { Text("Sync & Diagnostics") }
+                ) { Text("Open Profile") }
             },
             dismissButton = {
-                TextButton(
-                    onClick = {
-                        showProfileDialog = false
-                        viewModel.navigateTo(ScreenDestination.OPENING)
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    TextButton(
+                        onClick = {
+                            showProfileDialog = false
+                            viewModel.navigateTo(ScreenDestination.ECOSYSTEM_DIAGNOSTICS)
+                        }
+                    ) { Text("Diagnostics", color = tokens.textMuted) }
+                    TextButton(
+                        onClick = {
+                            showProfileDialog = false
+                            if (signedInUser != null) {
+                                viewModel.logoutUser()
+                            } else {
+                                viewModel.navigateTo(ScreenDestination.AUTH)
+                            }
+                        }
+                    ) {
+                        Text(
+                            if (signedInUser != null) "Log Out" else "Sign In",
+                            color = QuantumGold
+                        )
                     }
-                ) { Text("Lock Gate", color = QuantumGold) }
+                }
             }
         )
     }
@@ -807,6 +842,7 @@ fun MainDashboardScreen(viewModel: JarvisViewModel) {
 private fun HomeMinimalHeader(
     isConnected: Boolean,
     isAiReady: Boolean,
+    userInitials: String = "AM",
     onOpenDrawer: () -> Unit,
     onOpenPhoneBridge: () -> Unit,
     onOpenSettings: () -> Unit,
@@ -943,12 +979,22 @@ private fun HomeMinimalHeader(
                     .border(1.dp, tokens.accentBright.copy(alpha = 0.45f), CircleShape)
                     .testTag("home_profile_btn")
             ) {
-                Icon(
-                    imageVector = Icons.Default.Person,
-                    contentDescription = "Operator profile",
-                    tint = tokens.accentBright,
-                    modifier = Modifier.size(20.dp)
-                )
+                if (userInitials != "AM") {
+                    Text(
+                        text = userInitials,
+                        color = tokens.accentBright,
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 12.sp
+                    )
+                } else {
+                    Icon(
+                        imageVector = Icons.Default.Person,
+                        contentDescription = "User Info",
+                        tint = tokens.accentBright,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
             }
         }
     }
@@ -1453,6 +1499,7 @@ private fun ClassicDashboardLayout(
     ecosystemVersion: String,
     isSyncingConfig: Boolean,
     greeting: String,
+    userInitials: String = "AM",
     handleMicToggle: () -> Unit,
     onOpenDrawer: () -> Unit,
     onOpenSearch: () -> Unit,
@@ -1476,6 +1523,7 @@ private fun ClassicDashboardLayout(
             onOpenSearch = onOpenSearch,
             unreadNotificationCount = pendingTasks.size + criticalLogsCount,
             onOpenNotifications = onOpenNotifications,
+            userInitials = userInitials,
             onOpenProfile = onOpenProfile
         )
 

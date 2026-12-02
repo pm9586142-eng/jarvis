@@ -31,6 +31,7 @@ import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.material.icons.filled.Psychology
 import androidx.compose.material.icons.filled.Search
@@ -386,6 +387,17 @@ fun ChatSidebarContent(
                     isSelected = false,
                     tag = "sidebar_brain_btn",
                     onClick = { onNavigate(ScreenDestination.MULTI_AI_CENTER) }
+                )
+            }
+            item(key = "nav_user_profile") {
+                SidebarNavButton(
+                    icon = Icons.Default.Person,
+                    label = "User Profile",
+                    subtitle = "User Info & Account",
+                    accent = IceBlueBright,
+                    isSelected = false,
+                    tag = "sidebar_profile_btn",
+                    onClick = { onNavigate(ScreenDestination.PROFILE) }
                 )
             }
         }

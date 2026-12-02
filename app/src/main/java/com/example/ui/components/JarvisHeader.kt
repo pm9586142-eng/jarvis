@@ -75,6 +75,7 @@ fun JarvisHeader(
     onOpenSearch: (() -> Unit)? = null,
     unreadNotificationCount: Int = 0,
     onOpenNotifications: (() -> Unit)? = null,
+    userInitials: String = "AM",
     onOpenProfile: (() -> Unit)? = null
 ) {
     var showLangMenu by remember { mutableStateOf(false) }
@@ -380,13 +381,13 @@ fun JarvisHeader(
                                 ) {
                                     Icon(
                                         imageVector = Icons.Default.Person,
-                                        contentDescription = "Operator Profile",
+                                        contentDescription = "User Info",
                                         tint = accentBright,
                                         modifier = Modifier.size(13.dp)
                                     )
                                     Spacer(modifier = Modifier.width(4.dp))
                                     Text(
-                                        text = "AM",
+                                        text = userInitials,
                                         color = accentBright,
                                         fontSize = 10.5.sp,
                                         fontWeight = FontWeight.Bold,

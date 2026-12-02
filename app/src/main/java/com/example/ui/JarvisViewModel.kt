@@ -23,6 +23,8 @@ import com.example.ai.JarvisBrainEngine
 import com.example.ai.LiteRtLmManager
 import com.example.ai.RequestTelemetrySummary
 import com.example.ai.WeatherCityResult
+import com.example.auth.AuthRepository
+import com.example.auth.AuthUiState
 import com.example.data.backup.BackupImportPreview
 import com.example.data.backup.JarvisBackupManager
 import com.example.data.db.ChatSessionEntity
@@ -154,7 +156,9 @@ enum class ScreenDestination {
     MUSIC_STUDIO,
     ORBITAL_GAME,
     ULTRON_HOLOGRAM,
-    ECOSYSTEM_DIAGNOSTICS
+    ECOSYSTEM_DIAGNOSTICS,
+    AUTH,
+    PROFILE
 }
 
 enum class StartupBriefingSpeechState {
@@ -254,6 +258,9 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
         }
         return DEFAULT_CLOUD_APP_URL
     }
+
+    val authRepository = AuthRepository(application) { resolveEffectiveBackendUrl() }
+    val authState: StateFlow<AuthUiState> = authRepository.state
 
     val voiceManager = JarvisVoiceManager(
         context = application,
@@ -652,6 +659,9 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
                     hasAppliedInitialDefaultAgent = true
                 }
             }
+        }
+        viewModelScope.launch {
+            authRepository.attemptSilentRestore()
         }
         viewModelScope.launch {
             if (aiRepository.usesBackendProxy) {
@@ -4276,6 +4286,137 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
         val clean = text.trim()
         if (clean.isEmpty() || !userPreferences.value.voiceModeEnabled) return
         voiceManager.speak(clean.take(700))
+    }
+
+    fun clearAuthNotices() {
+        authRepository.clearNotices()
+    }
+
+    fun signInWithGoogle(activityContext: Context, rememberMe: Boolean = true) {
+        viewModelScope.launch {
+            val ok = authRepository.signInWithGoogle(activityContext, rememberMe)
+            if (ok) {
+                val greeting = authRepository.consumePendingGreeting()
+                if (!greeting.isNullOrBlank() && userPreferences.value.voiceModeEnabled) {
+                    voiceManager.speak(greeting)
+                }
+                openDashboardFromStartup()
+            }
+        }
+    }
+
+    fun registerWithEmail(
+        fullName: String,
+        email: String,
+        age: Int,
+        password: String,
+        confirmPassword: String,
+        avatarUrl: String = "",
+        phoneNumber: String = "",
+        dateOfBirth: String = "",
+        gender: String = ""
+    ) {
+        viewModelScope.launch {
+            authRepository.registerWithEmail(
+                fullName = fullName,
+                email = email,
+                age = age,
+                password = password,
+                confirmPassword = confirmPassword,
+                avatarUrl = avatarUrl,
+                phoneNumber = phoneNumber,
+                dateOfBirth = dateOfBirth,
+                gender = gender
+            )
+        }
+    }
+
+    fun verifyEmailCode(email: String, code: String, rememberMe: Boolean = true) {
+        viewModelScope.launch {
+            val ok = authRepository.verifyEmailCode(email, code, rememberMe)
+            if (ok) {
+                val greeting = authRepository.consumePendingGreeting()
+                if (!greeting.isNullOrBlank() && userPreferences.value.voiceModeEnabled) {
+                    voiceManager.speak(greeting)
+                }
+                openDashboardFromStartup()
+            }
+        }
+    }
+
+    fun resendEmailVerification(email: String) {
+        viewModelScope.launch {
+            authRepository.resendVerification(email)
+        }
+    }
+
+    fun loginWithEmail(email: String, password: String, rememberMe: Boolean = true) {
+        viewModelScope.launch {
+            val ok = authRepository.loginWithEmail(email, password, rememberMe)
+            if (ok) {
+                val greeting = authRepository.consumePendingGreeting()
+                if (!greeting.isNullOrBlank() && userPreferences.value.voiceModeEnabled) {
+                    voiceManager.speak(greeting)
+                }
+                openDashboardFromStartup()
+            }
+        }
+    }
+
+    fun forgotPassword(email: String, onResult: (Boolean) -> Unit = {}) {
+        viewModelScope.launch {
+            val ok = authRepository.forgotPassword(email)
+            onResult(ok)
+        }
+    }
+
+    fun resetPassword(
+        email: String,
+        code: String,
+        newPassword: String,
+        confirmPassword: String,
+        onResult: (Boolean) -> Unit = {}
+    ) {
+        viewModelScope.launch {
+            val ok = authRepository.resetPassword(email, code, newPassword, confirmPassword)
+            onResult(ok)
+        }
+    }
+
+    fun updateUserProfile(
+        displayName: String,
+        age: Int? = null,
+        avatarUrl: String? = null,
+        phoneNumber: String? = null,
+        dateOfBirth: String? = null,
+        gender: String? = null
+    ) {
+        viewModelScope.launch {
+            authRepository.updateProfile(
+                displayName = displayName,
+                age = age,
+                avatarUrl = avatarUrl,
+                phoneNumber = phoneNumber,
+                dateOfBirth = dateOfBirth,
+                gender = gender
+            )
+        }
+    }
+
+    fun logoutUser() {
+        viewModelScope.launch {
+            authRepository.logout()
+            navigateTo(ScreenDestination.AUTH)
+        }
+    }
+
+    fun deleteUserAccount(password: String = "") {
+        viewModelScope.launch {
+            val deleted = authRepository.deleteAccount(password)
+            if (deleted) {
+                navigateTo(ScreenDestination.AUTH)
+            }
+        }
     }
 
     override fun onCleared() {

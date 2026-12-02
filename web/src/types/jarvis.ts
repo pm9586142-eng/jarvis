@@ -25,6 +25,7 @@ export type ScreenId =
   | 'ultron'
   | 'openjarvis'
   | 'phone_bridge'
+  | 'profile'
   | 'settings';
 
 export type ThemeMode = 'dark' | 'light' | 'system';
@@ -932,3 +933,33 @@ export interface UltronChatTurn {
   provider?: string;
   model?: string;
 }
+
+export interface AmAiUserProfile {
+  id: string;
+  fullName: string;
+  displayName: string;
+  email: string;
+  age: number | null;
+  avatarUrl: string;
+  phoneNumber: string;
+  dateOfBirth: string;
+  gender: string;
+  emailVerified: boolean;
+  googleLinked: boolean;
+  hasPassword: boolean;
+  authProviders: Array<'google' | 'email'>;
+  primaryProvider: 'google' | 'email';
+  createdAt: string;
+  joinedAt: string;
+  updatedAt: string;
+  lastLoginAt: string;
+  loginCount: number;
+}
+
+export interface AuthPublicConfig {
+  ok: boolean;
+  googleClientId: string;
+  googleConfigured: boolean;
+  mailerConfigured: boolean;
+}
+
