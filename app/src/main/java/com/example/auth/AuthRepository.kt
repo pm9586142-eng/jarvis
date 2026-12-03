@@ -1,6 +1,5 @@
 package com.example.auth
 
-import android.annotation.SuppressLint
 import android.content.Context
 import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
@@ -8,7 +7,6 @@ import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
 import androidx.credentials.exceptions.GetCredentialException
 import androidx.credentials.exceptions.NoCredentialException
-import com.example.BuildConfig
 import com.example.R
 import com.example.security.NetworkPolicyGuard.withNetworkPolicyGuard
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
@@ -173,7 +171,7 @@ class AuthRepository(
     suspend fun trySilentGoogleSignIn(activityContext: Context): Boolean {
         if (_state.value.user != null) return true
         return try {
-            val webClientId = resolveDefaultWebClientId(activityContext) ?: return false
+            val webClientId = resolveGoogleWebClientId(activityContext) ?: return false
             val credentialManager = CredentialManager.create(activityContext)
             val googleIdOption = GetGoogleIdOption.Builder()
                 .setFilterByAuthorizedAccounts(true)
@@ -197,11 +195,11 @@ class AuthRepository(
     suspend fun signInWithGoogle(activityContext: Context, rememberMe: Boolean = true): Boolean {
         _state.value = _state.value.copy(isLoading = true, errorMessage = null, infoMessage = null)
         return try {
-            val webClientId = resolveDefaultWebClientId(activityContext)
+            val webClientId = resolveGoogleWebClientId(activityContext)
             if (webClientId == null) {
                 _state.value = _state.value.copy(
                     isLoading = false,
-                    errorMessage = "Google Sign-In is not configured: missing Web OAuth Client ID (default_web_client_id) in google-services.json."
+                    errorMessage = "Google Sign-In is not configured: missing google_web_client_id in auth_config.xml."
                 )
                 return false
             }
@@ -819,24 +817,11 @@ class AuthRepository(
         private const val KEY_SESSION_TOKEN = "session_token"
         private const val KEY_CACHED_PROFILE_JSON = "cached_profile_json"
 
-        @SuppressLint("DiscouragedApi")
-        fun resolveDefaultWebClientId(context: Context): String? {
-            val resId = context.resources.getIdentifier(
-                "default_web_client_id",
-                "string",
-                context.packageName
-            )
-            if (resId != 0) {
-                val generated = runCatching { context.getString(resId).trim() }.getOrNull().orEmpty()
-                if (isValidGoogleWebClientId(generated)) {
-                    return generated
-                }
-            }
-            val configured = BuildConfig.GOOGLE_WEB_CLIENT_ID.trim()
-            if (isValidGoogleWebClientId(configured)) {
-                return configured
-            }
-            return null
+        fun resolveGoogleWebClientId(context: Context): String? {
+            val configured = runCatching {
+                context.getString(R.string.google_web_client_id).trim()
+            }.getOrNull().orEmpty()
+            return configured.takeIf { isValidGoogleWebClientId(it) }
         }
 
         fun isValidGoogleWebClientId(value: String): Boolean {

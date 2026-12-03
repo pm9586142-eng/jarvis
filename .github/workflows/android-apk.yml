@@ -265,7 +265,7 @@ jobs:
             fi
           fi
 
-      - name: Restore & Verify google-services.json (Web OAuth client_type 3)
+      - name: Prepare optional google-services.json for Debug CI
         id: google_services_debug
         env:
           GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
@@ -279,25 +279,29 @@ jobs:
             echo "from_secret=false" >> "$GITHUB_OUTPUT"
           fi
           if [ ! -s app/google-services.json ]; then
-            echo "::error::app/google-services.json is missing. Commit app/google-services.json or set GOOGLE_SERVICES_JSON_BASE64 in GitHub Actions Secrets."
-            exit 1
-          fi
-          python3 -c '
-          import json, sys
-          data = json.load(open("app/google-services.json", "r", encoding="utf-8"))
-          clients = data.get("client", [])
-          has_pkg = any(c.get("client_info", {}).get("android_client_info", {}).get("package_name") == "com.aistudio.jarvis.hqyztx" for c in clients)
-          has_web = any(o.get("client_type") == 3 and str(o.get("client_id", "")).endswith(".apps.googleusercontent.com") for c in clients for o in c.get("oauth_client", []))
-          if not has_pkg or not has_web:
-              print("ERROR: app/google-services.json must match package com.aistudio.jarvis.hqyztx and include an OAuth Web Client (client_type: 3).", file=sys.stderr)
-              sys.exit(1)
-          print("Verified app/google-services.json package and client_type 3 Web OAuth client.")
+            echo "::warning::app/google-services.json is absent; Debug CI will build cleanly using MissingGoogleServicesStrategy.WARN and app-owned auth_config.xml."
+          else
+            python3 -c '
+          import json
+          try:
+              with open("app/google-services.json", "r", encoding="utf-8") as fh:
+                  data = json.load(fh)
+              clients = data.get("client", [])
+              has_pkg = any(c.get("client_info", {}).get("android_client_info", {}).get("package_name") == "com.aistudio.jarvis.hqyztx" for c in clients)
+              has_web = any(o.get("client_type") == 3 and str(o.get("client_id", "")).endswith(".apps.googleusercontent.com") for c in clients for o in c.get("oauth_client", []))
+              if not has_pkg or not has_web:
+                  print("::warning::app/google-services.json appears to be a stub or mismatched package; Debug CI continues using app-owned auth_config.xml.")
+              else:
+                  print("Verified app/google-services.json package and client_type 3 Web OAuth client.")
+          except Exception as exc:
+              print(f"::warning::Could not parse app/google-services.json ({exc}); Debug CI continues using MissingGoogleServicesStrategy.WARN.")
           '
+          fi
 
       - name: Build Debug APK
         run: |
           chmod +x gradlew
-          ./gradlew :app:processDebugGoogleServices :app:assembleDebug :app:testDebugUnitTest --no-daemon --stacktrace
+          ./gradlew :app:processDebugGoogleServices :app:compileDebugKotlin :app:assembleDebug :app:testDebugUnitTest --no-daemon --stacktrace
 
       - name: Clean up secret google-services.json if decoded from Secrets
         if: always() && steps.google_services_debug.outputs.from_secret == 'true'

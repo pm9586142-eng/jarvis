@@ -60,11 +60,11 @@ class AuthAndProfileTest {
     }
 
     @Test
-    fun authRepository_resolvesGeneratedWebClientIdAndEnforcesSafeFirebaseAuth() {
+    fun authRepository_resolvesAppOwnedWebClientIdAndEnforcesSafeFirebaseAuth() {
         val context = ApplicationProvider.getApplicationContext<Context>()
-        val resolvedClientId = AuthRepository.resolveDefaultWebClientId(context)
+        val resolvedClientId = AuthRepository.resolveGoogleWebClientId(context)
         assertTrue(
-            "Expected generated default_web_client_id from google-services.json",
+            "Expected app-owned google_web_client_id from auth_config.xml",
             !resolvedClientId.isNullOrBlank() && resolvedClientId.endsWith(".apps.googleusercontent.com")
         )
         assertFalse(AuthRepository.isValidGoogleWebClientId("UNSET"))
@@ -78,7 +78,8 @@ class AuthAndProfileTest {
 
         assertTrue(content.contains("GetSignInWithGoogleOption"))
         assertTrue(content.contains("GetGoogleIdOption"))
-        assertTrue(content.contains("default_web_client_id"))
+        assertTrue(content.contains("R.string.google_web_client_id"))
+        assertFalse("Must not depend on plugin-generated default_web_client_id", content.contains("default_web_client_id"))
         assertTrue(content.contains("R.string.firestore_database_id"))
         assertTrue(content.contains("GetCredentialCancellationException"))
 
