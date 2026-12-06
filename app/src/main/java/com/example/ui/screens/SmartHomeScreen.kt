@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -58,6 +59,7 @@ fun SmartHomeScreen(viewModel: JarvisViewModel) {
     val telemetry by viewModel.telemetry.collectAsState()
     val language by viewModel.selectedLanguage.collectAsState()
     val devices by viewModel.smartDevices.collectAsState()
+    val activeScene by viewModel.activeSmartHomeScene.collectAsState()
 
     Column(
         modifier = Modifier
@@ -83,13 +85,28 @@ fun SmartHomeScreen(viewModel: JarvisViewModel) {
             // Automation Routines
             NeuralGlassCard(modifier = Modifier.fillMaxWidth()) {
                 Column {
-                    Text(
-                        text = "STARK AUTOMATION SCENES",
-                        color = IceBlueBright,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold,
-                        fontFamily = FontFamily.Monospace
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "STARK AUTOMATION SCENES",
+                            color = IceBlueBright,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            fontFamily = FontFamily.Monospace
+                        )
+                        activeScene?.let { scene ->
+                            Text(
+                                text = if (scene == "LAB_FOCUS") "FOCUS LIGHTS ON" else scene,
+                                color = SentinelEmerald,
+                                fontSize = 10.sp,
+                                fontFamily = FontFamily.Monospace,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -97,30 +114,32 @@ fun SmartHomeScreen(viewModel: JarvisViewModel) {
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Button(
-                            onClick = {
-                                viewModel.sendMessage("Set Stark Lab lighting to optimal 4000K Ice-Blue")
-                            },
+                            onClick = { viewModel.applySmartHomeScene("LAB_FOCUS") },
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = IceBlue,
                                 contentColor = ObsidianBlack
                             ),
                             shape = RoundedCornerShape(10.dp),
-                            modifier = Modifier.weight(1f).testTag("scene_lab_focus_btn")
+                            modifier = Modifier
+                                .weight(1f)
+                                .defaultMinSize(minHeight = 48.dp)
+                                .testTag("scene_lab_focus_btn")
                         ) {
                             Text("LAB FOCUS", fontSize = 11.sp, fontWeight = FontWeight.Bold)
                         }
 
                         Button(
-                            onClick = {
-                                viewModel.sendMessage("Engage Night Owl protocol across all quarters")
-                            },
+                            onClick = { viewModel.applySmartHomeScene("STEALTH") },
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = ObsidianGlass,
                                 contentColor = MetallicSilver
                             ),
                             border = androidx.compose.foundation.BorderStroke(1.dp, ObsidianGlassBorder),
                             shape = RoundedCornerShape(10.dp),
-                            modifier = Modifier.weight(1f)
+                            modifier = Modifier
+                                .weight(1f)
+                                .defaultMinSize(minHeight = 48.dp)
+                                .testTag("scene_night_owl_btn")
                         ) {
                             Text("NIGHT OWL", fontSize = 11.sp, fontWeight = FontWeight.Bold)
                         }

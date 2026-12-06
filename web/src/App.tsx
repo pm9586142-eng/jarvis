@@ -25,10 +25,12 @@ import {
 } from './data/agents';
 import {
   checkBackendHealth,
+  deleteMacroOnServer,
   deleteNoteOnServer,
   deleteTaskOnServer,
   extractMemoriesFromTurn,
   fetchBrainStatus,
+  fetchServerMacros,
   fetchSmartTaskSuggestions,
   parseNaturalReminder,
   recordAutomationOnServer,
@@ -40,9 +42,17 @@ import {
   summarizeConversation,
   syncWorkspaceWithBackend,
   updateBrainRouterPolicy,
+  upsertMacroOnServer,
   upsertNoteOnServer,
   upsertTaskOnServer,
 } from './services/api';
+import { buildAutomationRecord, openApprovedWebsiteSafely } from './services/automation';
+import {
+  MACRO_SCREEN_OPTIONS,
+  MACRO_SMART_HOME_SCENE_OPTIONS,
+  matchMacroByVoiceOrText,
+  mergeMacrosSnapshot,
+} from './services/macros';
 import {
   BackupImportPreview,
   buildBackupJson,
@@ -146,6 +156,7 @@ import {
   HudThemePresetId,
   JarvisSettings,
   LanguageCode,
+  MacroStep,
   MemoryItem,
   NoteItem,
   ScreenId,
@@ -158,6 +169,7 @@ import {
   UltronShapeForm,
   UltronVisualMode,
   UploadedDocumentItem,
+  VoiceMacro,
 } from './types/jarvis';
 import {
   CommandActivityLogEntry,
@@ -391,6 +403,10 @@ export const App: React.FC = () => {
   const [openSessionsSignal, setOpenSessionsSignal] = useState(0);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
+  const isRecordingMacroRef = useRef(false);
+  const isExecutingMacroRef = useRef(false);
+  const captureRecordedMacroStepRef = useRef<(step: Omit<MacroStep, 'id'>) => void>(() => {});
+
   const navigateTo = useCallback(
     (
       nextScreen: ScreenId,
@@ -425,6 +441,22 @@ export const App: React.FC = () => {
       }
       if (options?.openSessionsDrawer) {
         setOpenSessionsSignal((n) => n + 1);
+      }
+      if (
+        isRecordingMacroRef.current &&
+        !isExecutingMacroRef.current &&
+        nextScreen !== 'automation' &&
+        nextScreen !== 'opening'
+      ) {
+        const opt = MACRO_SCREEN_OPTIONS.find((s) => s.value === nextScreen);
+        const label = opt
+          ? `Open ${opt.label}`
+          : `Open ${nextScreen.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase())}`;
+        captureRecordedMacroStepRef.current({
+          type: 'OPEN_SCREEN',
+          label,
+          target: nextScreen,
+        });
       }
       if (typeof window !== 'undefined') {
         try {
@@ -478,6 +510,9 @@ export const App: React.FC = () => {
   const [automations, setAutomations] = useState<AutomationHistoryItem[]>(() =>
     jarvisStore.getAutomations()
   );
+  const [macros, setMacros] = useState<VoiceMacro[]>(() => jarvisStore.getMacros());
+  const [isRecordingMacro, setIsRecordingMacro] = useState(false);
+  const [recordedSteps, setRecordedSteps] = useState<MacroStep[]>([]);
   const [uploadedDocuments, setUploadedDocuments] = useState<UploadedDocumentItem[]>([]);
   const [securityLogs, setSecurityLogs] = useState<SecurityLogItem[]>(() =>
     jarvisStore.getSecurityLogs()
@@ -983,6 +1018,7 @@ export const App: React.FC = () => {
   useEffect(() => jarvisStore.saveTasks(tasks), [tasks]);
   useEffect(() => jarvisStore.saveNotes(notes), [notes]);
   useEffect(() => jarvisStore.saveAutomations(automations), [automations]);
+  useEffect(() => jarvisStore.saveMacros(macros), [macros]);
   useEffect(() => jarvisStore.saveSecurityLogs(securityLogs), [securityLogs]);
   useEffect(() => jarvisStore.saveDevices(devices), [devices]);
   useEffect(() => jarvisStore.saveSettings(settings), [settings]);
@@ -1193,13 +1229,25 @@ export const App: React.FC = () => {
   useEffect(() => {
     automationsRef.current = automations;
   }, [automations]);
+  const macrosRef = useRef(macros);
+  useEffect(() => {
+    macrosRef.current = macros;
+  }, [macros]);
+  useEffect(() => {
+    isRecordingMacroRef.current = isRecordingMacro;
+  }, [isRecordingMacro]);
+  const devicesRef = useRef(devices);
+  useEffect(() => {
+    devicesRef.current = devices;
+  }, [devices]);
 
   const pendingSyncCount = useMemo(() => {
     const taskPending = tasks.filter((t) => t.syncStatus === 'pending_upsert').length;
     const notePending = notes.filter((n) => n.syncStatus === 'pending_upsert').length;
     const memPending = memories.filter((m) => m.syncStatus === 'pending_upsert').length;
-    return taskPending + notePending + memPending;
-  }, [tasks, notes, memories]);
+    const macroPending = macros.filter((m) => m.syncStatus === 'pending_upsert').length;
+    return taskPending + notePending + memPending + macroPending;
+  }, [tasks, notes, memories, macros]);
 
   const handleSyncWorkspaceNow = useCallback(
     async (forceManual = false): Promise<{ ok: boolean; message: string }> => {
@@ -1219,6 +1267,7 @@ export const App: React.FC = () => {
         notes: notesRef.current,
         memories: memoriesRef.current,
         automations: automationsRef.current,
+        macros: macrosRef.current,
       });
       if (!res.ok) {
         addSystemEvent('ERROR', 'Workspace Sync Failed', res.error || 'Sync failed', 'error');
@@ -1240,10 +1289,12 @@ export const App: React.FC = () => {
         localItems: memoriesRef.current,
         cloudItems: res.memories || [],
       });
+      const mergedMacros = mergeMacrosSnapshot(macrosRef.current, res.macros || []);
 
       setTasks(taskMerge.merged);
       setNotes(noteMerge.merged);
       setMemories(memMerge.merged);
+      setMacros(mergedMacros);
       if (res.automations.length > 0) setAutomations(res.automations);
       setBackendMemorySynced(true);
 
@@ -1338,6 +1389,11 @@ export const App: React.FC = () => {
             }
             return next;
           });
+        }
+      });
+      fetchServerMacros().then((srvMacros) => {
+        if (srvMacros.ok && srvMacros.macros.length > 0) {
+          setMacros((prev) => mergeMacrosSnapshot(prev, srvMacros.macros));
         }
       });
       return true;
@@ -2759,6 +2815,218 @@ export const App: React.FC = () => {
     ]
   );
 
+  const captureRecordedMacroStep = useCallback((step: Omit<MacroStep, 'id'>) => {
+    if (!isRecordingMacroRef.current || isExecutingMacroRef.current) return;
+    setRecordedSteps((prev) => {
+      const last = prev[prev.length - 1];
+      if (last && last.type === step.type && last.target === step.target && step.type === 'OPEN_SCREEN') {
+        return prev;
+      }
+      const nextStep: MacroStep = {
+        ...step,
+        id: `step_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      };
+      return [...prev, nextStep];
+    });
+  }, []);
+
+  useEffect(() => {
+    captureRecordedMacroStepRef.current = captureRecordedMacroStep;
+  }, [captureRecordedMacroStep]);
+
+  const applySmartHomeScene = useCallback(
+    (scene: 'LAB_FOCUS' | 'STEALTH' | 'ALL_ACTIVE') => {
+      setDevices((prev) =>
+        prev.map((d) => {
+          if (scene === 'STEALTH') {
+            return d.type === 'SECURITY' ? { ...d, isOn: true } : { ...d, isOn: false };
+          }
+          if (scene === 'LAB_FOCUS') {
+            return { ...d, isOn: d.type !== 'APPLIANCE' || d.room === 'Study' };
+          }
+          return { ...d, isOn: true };
+        })
+      );
+      if (isRecordingMacroRef.current && !isExecutingMacroRef.current) {
+        const sceneOpt = MACRO_SMART_HOME_SCENE_OPTIONS.find((o) => o.value === scene);
+        captureRecordedMacroStep({
+          type: 'SMART_HOME_SCENE',
+          label: sceneOpt?.label || `Smart Home Scene: ${scene}`,
+          target: scene,
+        });
+      }
+    },
+    [captureRecordedMacroStep]
+  );
+
+  const toggleSmartDevice = useCallback(
+    (id: string) => {
+      const targetDevice = devicesRef.current.find((d) => d.id === id);
+      setDevices((prev) => prev.map((d) => (d.id === id ? { ...d, isOn: !d.isOn } : d)));
+      if (isRecordingMacroRef.current && !isExecutingMacroRef.current) {
+        captureRecordedMacroStep({
+          type: 'SMART_HOME_DEVICE',
+          label: targetDevice ? `Toggle ${targetDevice.name}` : `Toggle ${id}`,
+          target: id,
+        });
+      }
+    },
+    [captureRecordedMacroStep]
+  );
+
+  const saveVoiceMacro = useCallback(
+    (input: {
+      id?: string;
+      name: string;
+      triggerKeyword: string;
+      enabled: boolean;
+      steps: MacroStep[];
+    }) => {
+      const now = Date.now();
+      const existing = input.id ? macrosRef.current.find((m) => m.id === input.id) : undefined;
+      const shouldSync = Boolean(telemetry.online);
+      const saved: VoiceMacro = {
+        id: existing?.id || `macro_${now}_${Math.random().toString(36).slice(2, 6)}`,
+        name: input.name.trim(),
+        triggerKeyword: input.triggerKeyword.trim(),
+        enabled: input.enabled,
+        steps: input.steps,
+        createdAt: existing?.createdAt || now,
+        updatedAt: now,
+        runCount: existing?.runCount || 0,
+        lastRunAt: existing?.lastRunAt,
+        syncStatus: shouldSync ? 'synced' : 'pending_upsert',
+        isDeleted: false,
+      };
+      setMacros((prev) => {
+        const filtered = prev.filter((m) => m.id !== saved.id);
+        return [saved, ...filtered];
+      });
+      if (shouldSync) {
+        void upsertMacroOnServer(saved);
+      }
+      addSystemEvent(
+        'COMMAND',
+        existing ? 'Voice Macro Updated' : 'Voice Macro Saved',
+        `"${saved.name}" bound to keyword "${saved.triggerKeyword}" (${saved.steps.length} steps).`,
+        'success'
+      );
+    },
+    [telemetry.online, addSystemEvent]
+  );
+
+  const toggleMacroEnabled = useCallback(
+    (macroId: string) => {
+      const now = Date.now();
+      setMacros((prev) =>
+        prev.map((m) => {
+          if (m.id !== macroId) return m;
+          const updated: VoiceMacro = {
+            ...m,
+            enabled: !m.enabled,
+            updatedAt: now,
+            syncStatus: telemetry.online ? 'synced' : 'pending_upsert',
+          };
+          if (telemetry.online) void upsertMacroOnServer(updated);
+          return updated;
+        })
+      );
+    },
+    [telemetry.online]
+  );
+
+  const deleteVoiceMacro = useCallback(
+    (macroId: string) => {
+      setMacros((prev) => prev.filter((m) => m.id !== macroId));
+      if (telemetry.online) {
+        void deleteMacroOnServer(macroId);
+      }
+    },
+    [telemetry.online]
+  );
+
+  const executeVoiceMacro = useCallback(
+    (macro: VoiceMacro): string => {
+      if (!macro || macro.steps.length === 0) return 'Macro has no steps configured.';
+      isExecutingMacroRef.current = true;
+      let hasExplicitSpeak = false;
+      const executedLabels: string[] = [];
+      try {
+        for (const step of macro.steps) {
+          if (step.type === 'OPEN_SCREEN') {
+            navigateTo(step.target as ScreenId);
+            executedLabels.push(step.label || `Open ${step.target}`);
+          } else if (step.type === 'SMART_HOME_SCENE') {
+            const scene =
+              step.target === 'STEALTH' || step.target === 'ALL_ACTIVE' ? step.target : 'LAB_FOCUS';
+            applySmartHomeScene(scene);
+            executedLabels.push(step.label || `Scene ${scene}`);
+          } else if (step.type === 'SMART_HOME_DEVICE') {
+            toggleSmartDevice(step.target);
+            executedLabels.push(step.label || `Toggle ${step.target}`);
+          } else if (step.type === 'OPEN_WEBSITE') {
+            openApprovedWebsiteSafely(step.target);
+            executedLabels.push(step.label || step.target);
+          } else if (step.type === 'AI_PROMPT') {
+            executedLabels.push(step.label || 'AI Prompt');
+            window.setTimeout(() => {
+              void sendPromptToGeminiRef.current(step.target, false);
+            }, 60);
+          } else if (step.type === 'SPEAK_STATUS') {
+            hasExplicitSpeak = true;
+            speakText(step.target);
+            executedLabels.push(step.label || 'Spoken Reply');
+          }
+        }
+      } finally {
+        isExecutingMacroRef.current = false;
+      }
+
+      const now = Date.now();
+      const updatedMacro: VoiceMacro = {
+        ...macro,
+        runCount: (macro.runCount || 0) + 1,
+        lastRunAt: now,
+        updatedAt: now,
+        syncStatus: telemetry.online ? 'synced' : 'pending_upsert',
+      };
+      setMacros((prev) => prev.map((m) => (m.id === macro.id ? updatedMacro : m)));
+      if (telemetry.online) {
+        void upsertMacroOnServer(updatedMacro);
+      }
+
+      const historyItem = buildAutomationRecord({
+        actionType: 'MACRO_RUN',
+        label: `Macro: ${macro.name}`,
+        target: macro.triggerKeyword,
+        status: 'EXECUTED',
+        confirmedByUser: true,
+        detail: `Executed ${macro.steps.length} step(s): ${executedLabels.join(' → ')}`,
+      });
+      setAutomations((prev) => [historyItem, ...prev.slice(0, 199)]);
+      if (telemetry.online) {
+        void recordAutomationOnServer(historyItem);
+      }
+
+      const summary = `Executed macro ${macro.name}: ${executedLabels.join(', ')}.`;
+      addSystemEvent('COMMAND', `Macro "${macro.name}"`, executedLabels.join(' → '), 'success');
+      if (!hasExplicitSpeak && settings.voiceModeEnabled && !settings.voiceMuted) {
+        speakText(summary);
+      }
+      return summary;
+    },
+    [
+      navigateTo,
+      applySmartHomeScene,
+      toggleSmartDevice,
+      speakText,
+      telemetry.online,
+      addSystemEvent,
+      settings.voiceModeEnabled,
+      settings.voiceMuted,
+    ]
+  );
+
   const sendPromptToGemini = useCallback(
     async (
       rawText: string,
@@ -2826,6 +3094,49 @@ export const App: React.FC = () => {
           };
         })
       );
+
+      // Phase 0: Check recorded custom voice/text macros
+      if (!attachment && !isExecutingMacroRef.current) {
+        const matchedMacro = matchMacroByVoiceOrText(macrosRef.current, effectiveText);
+        if (matchedMacro) {
+          const macroSummary = executeVoiceMacro(matchedMacro);
+          setActiveEngine('Offline Command Engine');
+          const macroReply: ChatMessage = {
+            id: `msg_${Date.now()}_macro`,
+            sessionId: targetSessionId,
+            role: 'jarvis',
+            text: macroSummary,
+            agentCodename: 'AM MACRO',
+            timestamp: Date.now(),
+            brainMeta: {
+              intent: 'VOICE_MACRO',
+              detectedLanguage: language,
+              isFollowUp: false,
+              reasoningMode: 'fast',
+              recommendedAgent: 'AM MACRO',
+              provider: 'offline',
+              providerLabel: 'Voice Macro Runner',
+              model: matchedMacro.name,
+            },
+          };
+          setSessions((prev) =>
+            prev.map((s) =>
+              s.id === targetSessionId
+                ? { ...s, updatedAt: Date.now(), messages: [...s.messages, macroReply] }
+                : s
+            )
+          );
+          isSendingRef.current = false;
+          return;
+        }
+        if (isRecordingMacroRef.current && effectiveText.length <= 240) {
+          captureRecordedMacroStep({
+            type: 'AI_PROMPT',
+            label: `Ask AM AI: ${effectiveText.slice(0, 48)}`,
+            target: effectiveText,
+          });
+        }
+      }
 
       // Phase I: Deterministic Canonical Offline Commands (time, date, tasks, notes, memory, navigation, protocols)
       if (!attachment) {
@@ -3141,6 +3452,14 @@ export const App: React.FC = () => {
 
   const executeLocalVoiceCommand = useCallback(
     (rawText: string): boolean => {
+      if (!isExecutingMacroRef.current) {
+        const matchedMacro = matchMacroByVoiceOrText(macrosRef.current, rawText);
+        if (matchedMacro) {
+          executeVoiceMacro(matchedMacro);
+          return true;
+        }
+      }
+
       const ultronAction = parseUltronVoiceCommand(rawText);
       if (ultronAction) {
         switch (ultronAction.type) {
@@ -3469,6 +3788,7 @@ export const App: React.FC = () => {
       connectionState,
       localModelReady,
       addSystemEvent,
+      executeVoiceMacro,
     ]
   );
 
@@ -4822,9 +5142,7 @@ export const App: React.FC = () => {
                   addSystemEvent('COMMAND', 'Diagnostics Protocol', `Status: ${connectionState.toUpperCase()} • Engine: ${activeEngine}`, 'success');
                   speakText(`Diagnostics complete, Sir. Neural connection is ${connectionState}, active engine is ${activeEngine}.`);
                 } else if (protocol === 'FOCUS') {
-                  setDevices((prev) =>
-                    prev.map((d) => ({ ...d, isOn: d.type !== 'APPLIANCE' || d.room === 'Study' }))
-                  );
+                  applySmartHomeScene('LAB_FOCUS');
                   addSystemEvent('COMMAND', 'Focus Protocol', 'Workspace focus scene applied.', 'success');
                   speakText('Focus protocol activated, Sir.');
                 } else if (protocol === 'MUSIC') {
@@ -5162,6 +5480,22 @@ export const App: React.FC = () => {
             <AutomationView
               history={automations}
               quickActions={settings.quickActions || []}
+              macros={macros}
+              devices={devices}
+              isRecordingMacro={isRecordingMacro}
+              recordedSteps={recordedSteps}
+              onStartRecordingMacro={() => {
+                setRecordedSteps([]);
+                setIsRecordingMacro(true);
+              }}
+              onStopRecordingMacro={() => setIsRecordingMacro(false)}
+              onUpdateRecordedSteps={setRecordedSteps}
+              onSaveMacro={saveVoiceMacro}
+              onRunMacro={(macro) => {
+                executeVoiceMacro(macro);
+              }}
+              onToggleMacroEnabled={toggleMacroEnabled}
+              onDeleteMacro={deleteVoiceMacro}
               onRecordAutomation={(item) => {
                 setAutomations((prev) => [item, ...prev.slice(0, 199)]);
                 void recordAutomationOnServer(item);
@@ -5443,24 +5777,8 @@ export const App: React.FC = () => {
           {activeScreen === 'smart_home' && (
             <SmartHomeView
               devices={devices}
-              onToggleDevice={(id) =>
-                setDevices((prev) =>
-                  prev.map((d) => (d.id === id ? { ...d, isOn: !d.isOn } : d))
-                )
-              }
-              onApplyScene={(scene) =>
-                setDevices((prev) =>
-                  prev.map((d) => {
-                    if (scene === 'STEALTH') {
-                      return d.type === 'SECURITY' ? { ...d, isOn: true } : { ...d, isOn: false };
-                    }
-                    if (scene === 'LAB_FOCUS') {
-                      return { ...d, isOn: d.type !== 'APPLIANCE' || d.room === 'Study' };
-                    }
-                    return { ...d, isOn: true };
-                  })
-                )
-              }
+              onToggleDevice={toggleSmartDevice}
+              onApplyScene={applySmartHomeScene}
             />
           )}
 
@@ -5693,6 +6011,9 @@ export const App: React.FC = () => {
                 setTasks(defaults.tasks);
                 setSecurityLogs(defaults.securityLogs);
                 setDevices(defaults.devices);
+                setMacros(defaults.macros);
+                setIsRecordingMacro(false);
+                setRecordedSteps([]);
                 setSettings(defaults.settings);
                 setLanguage('ENGLISH');
                 setSelectedAgent(defaults.settings.defaultAgent);
@@ -5707,6 +6028,36 @@ export const App: React.FC = () => {
         </main>
       </div>
         </>
+      )}
+
+      {/* Floating Macro Live Recording HUD Pill */}
+      {isRecordingMacro && (
+        <div
+          role="status"
+          aria-live="polite"
+          data-testid="macro-recording-banner"
+          className="fixed top-20 right-4 z-50 glass-panel-glow rounded-2xl px-4 py-2.5 border border-rose-400/65 shadow-2xl flex items-center gap-3"
+        >
+          <span className="w-2.5 h-2.5 rounded-full bg-rose-500 animate-pulse shrink-0" />
+          <div className="min-w-0">
+            <p className="font-mono-hud text-[11px] font-bold text-rose-200 tracking-wider">
+              REC • {recordedSteps.length} STEP(S) CAPTURED
+            </p>
+            <p className="text-[11px] text-slate-300">
+              Navigate &amp; trigger actions, then Stop &amp; Save.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              setIsRecordingMacro(false);
+              navigateTo('automation');
+            }}
+            className="px-3 py-1.5 rounded-xl bg-rose-500 hover:bg-rose-400 text-white font-display text-[11px] font-bold cursor-pointer shrink-0"
+          >
+            STOP &amp; SAVE
+          </button>
+        </div>
       )}
 
       {/* Live Bilingual Subtitles + Standby Hologram Overlay */}

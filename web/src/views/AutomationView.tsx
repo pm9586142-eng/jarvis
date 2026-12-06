@@ -23,13 +23,34 @@ import {
 } from '../services/automation';
 import {
   AutomationHistoryItem,
+  MacroStep,
   QuickActionItem,
   ScreenId,
+  SmartDevice,
+  VoiceMacro,
 } from '../types/jarvis';
+import { MacroBuilderPanel } from '../components/MacroBuilderPanel';
 
 interface AutomationViewProps {
   history: AutomationHistoryItem[];
   quickActions: QuickActionItem[];
+  macros: VoiceMacro[];
+  devices: SmartDevice[];
+  isRecordingMacro: boolean;
+  recordedSteps: MacroStep[];
+  onStartRecordingMacro: () => void;
+  onStopRecordingMacro: () => void;
+  onUpdateRecordedSteps: (next: MacroStep[]) => void;
+  onSaveMacro: (macro: {
+    id?: string;
+    name: string;
+    triggerKeyword: string;
+    enabled: boolean;
+    steps: MacroStep[];
+  }) => void;
+  onRunMacro: (macro: VoiceMacro) => void;
+  onToggleMacroEnabled: (macroId: string) => void;
+  onDeleteMacro: (macroId: string) => void;
   onRecordAutomation: (item: AutomationHistoryItem) => void;
   onUpdateQuickActions: (next: QuickActionItem[]) => void;
   onQuickCreateNote: (title: string, content: string) => void;
@@ -49,6 +70,17 @@ interface PendingConfirmation {
 export const AutomationView: React.FC<AutomationViewProps> = ({
   history,
   quickActions,
+  macros,
+  devices,
+  isRecordingMacro,
+  recordedSteps,
+  onStartRecordingMacro,
+  onStopRecordingMacro,
+  onUpdateRecordedSteps,
+  onSaveMacro,
+  onRunMacro,
+  onToggleMacroEnabled,
+  onDeleteMacro,
   onRecordAutomation,
   onUpdateQuickActions,
   onQuickCreateNote,
@@ -276,6 +308,22 @@ export const AutomationView: React.FC<AutomationViewProps> = ({
           </div>
         )}
       </div>
+
+      {/* Voice Macro Builder (Live Recorder + Step Editor) */}
+      <MacroBuilderPanel
+        macros={macros}
+        devices={devices}
+        isRecordingMacro={isRecordingMacro}
+        recordedSteps={recordedSteps}
+        onStartRecording={onStartRecordingMacro}
+        onStopRecording={onStopRecordingMacro}
+        onUpdateRecordedSteps={onUpdateRecordedSteps}
+        onSaveMacro={onSaveMacro}
+        onRunMacro={onRunMacro}
+        onToggleMacroEnabled={onToggleMacroEnabled}
+        onDeleteMacro={onDeleteMacro}
+        onFlashNotice={flashNotice}
+      />
 
       {/* Customizable Quick Actions */}
       <div className="glass-panel rounded-2xl p-5 space-y-4">

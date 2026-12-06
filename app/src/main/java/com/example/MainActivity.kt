@@ -28,13 +28,18 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.FiberManualRecord
 import androidx.compose.material.icons.filled.Psychology
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.ui.res.stringResource
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -82,6 +87,7 @@ import com.example.ui.screens.UltronAssistantScreen
 import com.example.ui.screens.VisionScannerScreen
 import com.example.ui.screens.VoiceHudScreen
 import com.example.ui.screens.YouTubeMediaScreen
+import com.example.ui.theme.AlertCrimson
 import com.example.ui.theme.JarvisTheme
 import com.example.ui.theme.LocalJarvisTokens
 import com.example.ui.theme.SentinelEmerald
@@ -118,6 +124,8 @@ class MainActivity : ComponentActivity() {
                 val phoneBridgeInitialTab by viewModel.phoneBridgeInitialTab.collectAsState()
                 val mediaProjectionRequestNonce by viewModel.mediaProjectionRequestNonce.collectAsState()
                 val authState by viewModel.authState.collectAsState()
+                val isRecordingMacro by viewModel.isRecordingMacro.collectAsState()
+                val recordedMacroSteps by viewModel.recordedMacroSteps.collectAsState()
 
                 LaunchedEffect(Unit) {
                     if (authState.user == null) {
@@ -319,6 +327,66 @@ class MainActivity : ComponentActivity() {
                                 onOpenBluetoothSettings = { viewModel.openAndroidBluetoothSettings() },
                                 onPermissionsUpdated = { viewModel.refreshConnectivityStates() }
                             )
+                        }
+
+                        if (isRecordingMacro) {
+                            Row(
+                                modifier = Modifier
+                                    .align(Alignment.TopCenter)
+                                    .padding(horizontal = 16.dp, vertical = 12.dp)
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(tokens.surfaceBg.copy(alpha = 0.96f))
+                                    .border(1.dp, AlertCrimson.copy(alpha = 0.75f), RoundedCornerShape(14.dp))
+                                    .padding(horizontal = 12.dp, vertical = 8.dp)
+                                    .testTag("macro_recording_banner"),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.FiberManualRecord,
+                                    contentDescription = "Recording macro",
+                                    tint = AlertCrimson,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "REC • ${recordedMacroSteps.size} STEP(S)",
+                                        color = AlertCrimson,
+                                        fontSize = 11.sp,
+                                        fontFamily = FontFamily.Monospace,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Text(
+                                        text = stringResource(R.string.macro_recording_banner_hint),
+                                        color = tokens.textPrimary,
+                                        fontSize = 11.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                Button(
+                                    onClick = {
+                                        viewModel.stopMacroRecording()
+                                        viewModel.navigateTo(ScreenDestination.AUTOMATION_HUB)
+                                    },
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = AlertCrimson,
+                                        contentColor = tokens.screenBg
+                                    ),
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier
+                                        .defaultMinSize(minHeight = 48.dp)
+                                        .testTag("macro_recording_stop_banner_btn")
+                                ) {
+                                    Text(
+                                        text = "STOP & SAVE",
+                                        fontSize = 10.5.sp,
+                                        fontFamily = FontFamily.Monospace,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
                         }
 
                         memoryBanner?.let { banner ->

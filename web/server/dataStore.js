@@ -6,6 +6,14 @@ import { sanitizeUserNamespace } from './memoryStore.js';
 
 const VALID_PRIORITIES = new Set(['HIGH', 'MEDIUM', 'LOW']);
 const VALID_TASK_CATEGORIES = new Set(['REMINDER', 'TASK', 'SCHEDULE', 'NOTE']);
+const VALID_MACRO_STEP_TYPES = new Set([
+  'OPEN_SCREEN',
+  'SMART_HOME_SCENE',
+  'SMART_HOME_DEVICE',
+  'AI_PROMPT',
+  'OPEN_WEBSITE',
+  'SPEAK_STATUS',
+]);
 
 function createEmptyState() {
   return {
@@ -13,6 +21,7 @@ function createEmptyState() {
     notes: [],
     automations: [],
     quickActions: [],
+    macros: [],
     updatedAt: Date.now(),
   };
 }
@@ -110,6 +119,72 @@ function sanitizeAutomation(input = {}) {
   };
 }
 
+function sanitizeMacroStep(step = {}, idx = 0) {
+  if (!step || typeof step !== 'object') return null;
+  const rawType = String(step.type || 'AI_PROMPT').trim().toUpperCase();
+  const type = VALID_MACRO_STEP_TYPES.has(rawType) ? rawType : 'AI_PROMPT';
+  const target = String(step.target ?? '').trim().slice(0, 300);
+  const param = String(step.param ?? '').trim().slice(0, 400);
+  const rawLabel = String(step.label ?? '').trim().slice(0, 140);
+  if (!rawLabel && !target) return null;
+  const label = rawLabel || target || type;
+  return {
+    id: String(step.id || `step_${idx}_${crypto.randomBytes(3).toString('hex')}`).slice(0, 96),
+    type,
+    label,
+    target,
+    param,
+  };
+}
+
+function sanitizeMacro(input = {}, existing = null) {
+  const now = Date.now();
+  const name = String(input.name ?? existing?.name ?? '').trim().slice(0, 80);
+  const triggerKeyword = String(input.triggerKeyword ?? existing?.triggerKeyword ?? '')
+    .trim()
+    .replace(/\s+/g, ' ')
+    .slice(0, 80);
+  const isDeleted = Boolean(input.isDeleted ?? existing?.isDeleted ?? false);
+  if (!isDeleted && (!name || !triggerKeyword)) return null;
+
+  const rawSteps = Array.isArray(input.steps)
+    ? input.steps
+    : Array.isArray(existing?.steps)
+      ? existing.steps
+      : [];
+  const steps = rawSteps
+    .map((step, idx) => sanitizeMacroStep(step, idx))
+    .filter(Boolean)
+    .slice(0, 24);
+  if (!isDeleted && steps.length === 0) return null;
+
+  return {
+    id: String(input.id || existing?.id || `macro_${now}_${crypto.randomBytes(3).toString('hex')}`).slice(0, 96),
+    name: name || existing?.name || 'Untitled Macro',
+    triggerKeyword: triggerKeyword || existing?.triggerKeyword || '',
+    enabled:
+      typeof input.enabled === 'boolean'
+        ? input.enabled
+        : typeof existing?.enabled === 'boolean'
+          ? existing.enabled
+          : true,
+    steps,
+    runCount: Math.max(
+      0,
+      Number.isFinite(Number(input.runCount)) ? Math.floor(Number(input.runCount)) : existing?.runCount || 0
+    ),
+    lastRunAt:
+      Number.isFinite(Number(input.lastRunAt)) && Number(input.lastRunAt) > 0
+        ? Number(input.lastRunAt)
+        : existing?.lastRunAt ?? null,
+    isDeleted,
+    createdAt: Number.isFinite(Number(input.createdAt))
+      ? Number(input.createdAt)
+      : existing?.createdAt || now,
+    updatedAt: Number.isFinite(Number(input.updatedAt)) ? Number(input.updatedAt) : now,
+  };
+}
+
 export function createDataStore(options = {}) {
   const defaultPath = process.env.VERCEL
     ? path.join(os.tmpdir(), 'jarvis-workspace.json')
@@ -147,6 +222,7 @@ export function createDataStore(options = {}) {
             notes: Array.isArray(parsed.notes) ? parsed.notes : [],
             automations: Array.isArray(parsed.automations) ? parsed.automations : [],
             quickActions: Array.isArray(parsed.quickActions) ? parsed.quickActions : [],
+            macros: Array.isArray(parsed.macros) ? parsed.macros : [],
             updatedAt: Number(parsed.updatedAt) || Date.now(),
           };
           caches.set(ns, hydrated);
@@ -278,7 +354,43 @@ export function createDataStore(options = {}) {
       return { ok: true, entry };
     },
 
-    mergeSyncSnapshot({ tasks = [], notes = [], automations = [] } = {}, namespace = 'default') {
+    getMacros(namespace = 'default', { includeDeleted = false } = {}) {
+      const state = loadState(namespace);
+      return (state.macros || [])
+        .filter((m) => includeDeleted || !m.isDeleted)
+        .sort((a, b) => (b.updatedAt || b.createdAt || 0) - (a.updatedAt || a.createdAt || 0));
+    },
+
+    upsertMacro(input, namespace = 'default') {
+      const state = loadState(namespace);
+      const existing = input?.id ? (state.macros || []).find((m) => m.id === input.id) : null;
+      const sanitized = sanitizeMacro(input, existing);
+      if (!sanitized) {
+        return { ok: false, error: 'Macro name, voice trigger keyword, and at least one step are required.' };
+      }
+      const currentMacros = state.macros || [];
+      const nextMacros = existing
+        ? currentMacros.map((m) => (m.id === existing.id ? sanitized : m))
+        : [sanitized, ...currentMacros];
+      const save = persistState({ ...state, macros: nextMacros }, namespace);
+      if (!save.persisted) return { ok: false, error: save.error || 'Failed to persist macro.' };
+      return { ok: true, macro: sanitized, created: !existing };
+    },
+
+    deleteMacro(id, namespace = 'default') {
+      const state = loadState(namespace);
+      const currentMacros = state.macros || [];
+      const existing = currentMacros.find((m) => m.id === id);
+      if (!existing) return { found: false, ok: false };
+      const now = Date.now();
+      const nextMacros = currentMacros.map((m) =>
+        m.id === id ? { ...m, isDeleted: true, updatedAt: now } : m
+      );
+      const save = persistState({ ...state, macros: nextMacros }, namespace);
+      return { found: true, ok: save.persisted, error: save.error };
+    },
+
+    mergeSyncSnapshot({ tasks = [], notes = [], automations = [], macros = [] } = {}, namespace = 'default') {
       const state = loadState(namespace);
       const taskMap = new Map(state.tasks.map((t) => [t.id, t]));
       for (const incoming of Array.isArray(tasks) ? tasks : []) {
@@ -312,6 +424,19 @@ export function createDataStore(options = {}) {
         }
       }
 
+      const macroMap = new Map((state.macros || []).map((m) => [m.id, m]));
+      for (const incoming of Array.isArray(macros) ? macros : []) {
+        const sanitized = sanitizeMacro(incoming, macroMap.get(incoming?.id));
+        if (!sanitized) continue;
+        const existing = macroMap.get(sanitized.id);
+        if (!existing || sanitized.updatedAt >= (existing.updatedAt || existing.createdAt || 0)) {
+          if (existing?.isDeleted && !sanitized.isDeleted && sanitized.updatedAt <= existing.updatedAt) {
+            continue;
+          }
+          macroMap.set(sanitized.id, sanitized);
+        }
+      }
+
       const nextState = {
         ...state,
         tasks: Array.from(taskMap.values()).sort(
@@ -323,6 +448,9 @@ export function createDataStore(options = {}) {
         automations: Array.from(autoMap.values())
           .sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0))
           .slice(0, 150),
+        macros: Array.from(macroMap.values()).sort(
+          (a, b) => (b.updatedAt || b.createdAt || 0) - (a.updatedAt || a.createdAt || 0)
+        ),
       };
 
       const save = persistState(nextState, namespace);
@@ -332,6 +460,7 @@ export function createDataStore(options = {}) {
         tasks: nextState.tasks.filter((t) => !t.isDeleted),
         notes: nextState.notes.filter((n) => !n.isDeleted),
         automations: nextState.automations,
+        macros: nextState.macros.filter((m) => !m.isDeleted),
         syncedAt: Date.now(),
       };
     },

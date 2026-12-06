@@ -370,13 +370,43 @@ export interface WebGpuHardwareCapabilities {
 
 export interface AutomationHistoryItem {
   id: string;
-  actionType: 'OPEN_WEBSITE' | 'QUICK_COMMAND' | 'REMINDER' | 'NOTE' | 'DAILY_SUMMARY' | 'DRAFT_ACTION';
+  actionType: 'OPEN_WEBSITE' | 'QUICK_COMMAND' | 'REMINDER' | 'NOTE' | 'DAILY_SUMMARY' | 'DRAFT_ACTION' | 'MACRO_RUN';
   label: string;
   target?: string;
   status: 'EXECUTED' | 'CANCELLED' | 'BLOCKED' | 'DRAFT_READY';
   confirmedByUser: boolean;
   detail: string;
   timestamp: number;
+}
+
+export type MacroStepType =
+  | 'OPEN_SCREEN'
+  | 'SMART_HOME_SCENE'
+  | 'SMART_HOME_DEVICE'
+  | 'AI_PROMPT'
+  | 'OPEN_WEBSITE'
+  | 'SPEAK_STATUS';
+
+export interface MacroStep {
+  id: string;
+  type: MacroStepType;
+  label: string;
+  target: string;
+  param?: string;
+}
+
+export interface VoiceMacro {
+  id: string;
+  name: string;
+  triggerKeyword: string;
+  enabled: boolean;
+  steps: MacroStep[];
+  runCount: number;
+  lastRunAt?: number | null;
+  isDeleted?: boolean;
+  createdAt: number;
+  updatedAt: number;
+  syncStatus?: SyncRecordStatus;
 }
 
 export interface QuickActionItem {

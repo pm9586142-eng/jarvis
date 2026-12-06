@@ -2226,6 +2226,42 @@ expressApp.post('/api/automations', (req, res) => {
   return res.status(201).json({ entry: outcome.entry, persisted: true, namespace });
 });
 
+expressApp.get('/api/macros', (req, res) => {
+  const namespace = resolveRequestNamespace(req);
+  return res.status(200).json({ macros: dataStore.getMacros(namespace), namespace });
+});
+
+expressApp.post('/api/macros', (req, res) => {
+  const namespace = resolveRequestNamespace(req);
+  const outcome = dataStore.upsertMacro(req.body || {}, namespace);
+  if (!outcome.ok) {
+    return res.status(400).json({ code: 'INVALID_REQUEST', error: outcome.error });
+  }
+  return res.status(outcome.created ? 201 : 200).json({
+    macro: outcome.macro,
+    persisted: true,
+    namespace,
+  });
+});
+
+expressApp.put('/api/macros/:id', (req, res) => {
+  const namespace = resolveRequestNamespace(req);
+  const outcome = dataStore.upsertMacro({ ...(req.body || {}), id: req.params.id }, namespace);
+  if (!outcome.ok) {
+    return res.status(400).json({ code: 'INVALID_REQUEST', error: outcome.error });
+  }
+  return res.status(200).json({ macro: outcome.macro, persisted: true, namespace });
+});
+
+expressApp.delete('/api/macros/:id', (req, res) => {
+  const namespace = resolveRequestNamespace(req);
+  const outcome = dataStore.deleteMacro(req.params.id, namespace);
+  if (!outcome.found) {
+    return res.status(404).json({ code: 'NOT_FOUND', error: 'Macro not found.' });
+  }
+  return res.status(200).json({ status: 'deleted', id: req.params.id, persisted: true, namespace });
+});
+
 expressApp.get('/api/sync', (req, res) => {
   const namespace = resolveRequestNamespace(req);
   return res.status(200).json({
@@ -2234,15 +2270,16 @@ expressApp.get('/api/sync', (req, res) => {
     tasks: dataStore.getTasks(namespace),
     notes: dataStore.getNotes(namespace),
     automations: dataStore.getAutomations(namespace),
+    macros: dataStore.getMacros(namespace),
     syncedAt: Date.now(),
   });
 });
 
 expressApp.post('/api/sync', (req, res) => {
   const namespace = resolveRequestNamespace(req);
-  const { memories = [], tasks = [], notes = [], automations = [] } = req.body || {};
+  const { memories = [], tasks = [], notes = [], automations = [], macros = [] } = req.body || {};
   const memResult = memoryStore.mergeBatch(memories, namespace);
-  const dataResult = dataStore.mergeSyncSnapshot({ tasks, notes, automations }, namespace);
+  const dataResult = dataStore.mergeSyncSnapshot({ tasks, notes, automations, macros }, namespace);
   if (!dataResult.persisted) {
     return res.status(500).json({
       code: 'PERSISTENCE_FAILED',
@@ -2257,6 +2294,7 @@ expressApp.post('/api/sync', (req, res) => {
     tasks: dataResult.tasks,
     notes: dataResult.notes,
     automations: dataResult.automations,
+    macros: dataResult.macros,
     stats: {
       memoriesAdded: memResult.added,
       memoriesUpdated: memResult.updated,

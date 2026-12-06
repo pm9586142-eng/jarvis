@@ -54,11 +54,16 @@ import com.example.features.AutomationLogEntry
 import com.example.features.AutomationRepository
 import com.example.features.BrainCoordinateOutcome
 import com.example.features.GeneratedMusicTrack
+import com.example.features.MacroEngine
+import com.example.features.MacroRepository
+import com.example.features.MacroStep
+import com.example.features.MacroStepType
 import com.example.features.MultiAiBrainClient
 import com.example.features.MultiAiBrainSnapshot
 import com.example.features.MusicStudioRepository
 import com.example.features.ResearchRepository
 import com.example.features.ResearchStudioResult
+import com.example.features.VoiceMacro
 import com.example.plugins.PluginManager
 import com.example.productivity.DailySummaryComposer
 import com.example.productivity.ReminderParser
@@ -288,6 +293,12 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
         backendUrlProvider = { resolveEffectiveBackendUrl() },
         aiRepository = aiRepository
     )
+    private val macroRepository = MacroRepository(
+        context = application,
+        backendUrlProvider = { resolveEffectiveBackendUrl() },
+        authTokenProvider = { authRepository.getSessionToken() },
+        userNamespaceProvider = { authState.value.user?.id?.takeIf { it.isNotBlank() } ?: "default" }
+    )
 
     val isNetworkOnline: StateFlow<Boolean> = networkStateManager.isOnline
     val networkLabel: StateFlow<String> = networkStateManager.networkLabel
@@ -496,9 +507,27 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
     private val _researchError = MutableStateFlow<String?>(null)
     val researchError: StateFlow<String?> = _researchError.asStateFlow()
 
-    // Web Automation Hub
+    // Web Automation Hub & Voice Macro Builder
     private val _automationLogs = MutableStateFlow<List<AutomationLogEntry>>(emptyList())
     val automationLogs: StateFlow<List<AutomationLogEntry>> = _automationLogs.asStateFlow()
+
+    private val _macros = MutableStateFlow<List<VoiceMacro>>(macroRepository.loadCachedMacros())
+    val macros: StateFlow<List<VoiceMacro>> = _macros.asStateFlow()
+
+    private val _isRecordingMacro = MutableStateFlow(false)
+    val isRecordingMacro: StateFlow<Boolean> = _isRecordingMacro.asStateFlow()
+
+    private val _recordedMacroSteps = MutableStateFlow<List<MacroStep>>(emptyList())
+    val recordedMacroSteps: StateFlow<List<MacroStep>> = _recordedMacroSteps.asStateFlow()
+
+    private val _macroStatusMessage = MutableStateFlow<String?>(null)
+    val macroStatusMessage: StateFlow<String?> = _macroStatusMessage.asStateFlow()
+
+    private val _activeSmartHomeScene = MutableStateFlow<String?>(null)
+    val activeSmartHomeScene: StateFlow<String?> = _activeSmartHomeScene.asStateFlow()
+
+    @Volatile
+    private var isExecutingMacro = false
 
     // Music Studio
     private val _generatedTracks = MutableStateFlow<List<GeneratedMusicTrack>>(emptyList())
@@ -694,6 +723,9 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
             launch { triggerStartupDailySummaryIfNeeded(initialPrefs) }
             launch {
                 syncRemoteConfigInternal(manual = false)
+                if (networkStateManager.isOnline.value) {
+                    syncMacrosWithServer(silent = true)
+                }
                 while (true) {
                     delay(60_000L)
                     if (networkStateManager.isOnline.value) {
@@ -883,6 +915,21 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
         if (_currentScreen.value != destination) {
             screenStack.add(_currentScreen.value)
             _currentScreen.value = destination
+            if (_isRecordingMacro.value && !isExecutingMacro &&
+                destination != ScreenDestination.AUTOMATION_HUB &&
+                destination != ScreenDestination.OPENING
+            ) {
+                val mappedTarget = screenDestinationToMacroTarget(destination)
+                if (mappedTarget != null) {
+                    val label = MacroEngine.SCREEN_OPTIONS.firstOrNull { it.value == mappedTarget }?.label
+                        ?: destination.name.lowercase().replace('_', ' ')
+                    captureMacroStep(
+                        type = MacroStepType.OPEN_SCREEN,
+                        label = "Open $label",
+                        target = mappedTarget
+                    )
+                }
+            }
         }
     }
 
@@ -1688,7 +1735,7 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    // Automation Hub Actions
+    // Automation Hub & Voice Macro Builder Actions
     fun logAutomationAction(action: String, target: String, status: String) {
         val entry = AutomationLogEntry(
             id = UUID.randomUUID().toString(),
@@ -1697,6 +1744,298 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
             status = status
         )
         _automationLogs.value = (listOf(entry) + _automationLogs.value).take(30)
+    }
+
+    fun startMacroRecording() {
+        _recordedMacroSteps.value = emptyList()
+        _isRecordingMacro.value = true
+        _macroStatusMessage.value = "Live recording active — navigate and perform actions to record steps."
+    }
+
+    fun stopMacroRecording() {
+        _isRecordingMacro.value = false
+        _macroStatusMessage.value = "Captured ${_recordedMacroSteps.value.size} step(s). Bind a voice keyword & save."
+    }
+
+    fun updateRecordedMacroSteps(steps: List<MacroStep>) {
+        _recordedMacroSteps.value = steps
+    }
+
+    fun clearMacroStatusMessage() {
+        _macroStatusMessage.value = null
+    }
+
+    fun loadFocusPresetSteps(): List<MacroStep> {
+        val preset = MacroEngine.createFocusPresetSteps()
+        _recordedMacroSteps.value = preset
+        _macroStatusMessage.value = "Loaded Focus Preset: Open Smart Home → Set Lights to Focus."
+        return preset
+    }
+
+    fun captureMacroStep(
+        type: MacroStepType,
+        label: String,
+        target: String,
+        param: String? = null
+    ) {
+        if (!_isRecordingMacro.value || isExecutingMacro) return
+        val current = _recordedMacroSteps.value
+        val last = current.lastOrNull()
+        if (last != null && last.type == MacroStepType.OPEN_SCREEN &&
+            type == MacroStepType.OPEN_SCREEN && last.target == target
+        ) {
+            return
+        }
+        val step = MacroStep(
+            id = "step_${System.currentTimeMillis()}_${UUID.randomUUID().toString().take(4)}",
+            type = type,
+            label = label,
+            target = target,
+            param = param
+        )
+        _recordedMacroSteps.value = current + step
+    }
+
+    fun saveMacro(
+        id: String?,
+        name: String,
+        triggerKeyword: String,
+        enabled: Boolean,
+        steps: List<MacroStep>
+    ) {
+        val cleanName = name.trim()
+        val cleanKeyword = triggerKeyword.trim()
+        if (cleanName.isBlank() || cleanKeyword.isBlank() || steps.isEmpty()) return
+
+        val now = System.currentTimeMillis()
+        val existing = id?.let { targetId -> _macros.value.firstOrNull { it.id == targetId } }
+        val online = networkStateManager.isOnline.value
+        val saved = VoiceMacro(
+            id = existing?.id ?: "macro_${now}_${UUID.randomUUID().toString().take(4)}",
+            name = cleanName,
+            triggerKeyword = cleanKeyword,
+            enabled = enabled,
+            steps = steps,
+            createdAt = existing?.createdAt ?: now,
+            updatedAt = now,
+            runCount = existing?.runCount ?: 0,
+            lastRunAt = existing?.lastRunAt,
+            syncStatus = if (online) "synced" else "pending_upsert",
+            isDeleted = false
+        )
+        val next = listOf(saved) + _macros.value.filterNot { it.id == saved.id }
+        _macros.value = next
+        macroRepository.saveCachedMacros(next)
+        _isRecordingMacro.value = false
+        _recordedMacroSteps.value = emptyList()
+        _macroStatusMessage.value = "Saved voice macro \"${saved.name}\" (\"${saved.triggerKeyword}\")."
+        logAutomationAction("MACRO_SAVED", saved.name, "${saved.steps.size} steps")
+
+        viewModelScope.launch {
+            if (networkStateManager.isOnline.value) {
+                val synced = macroRepository.upsertMacroOnServer(saved)
+                if (synced) {
+                    val marked = _macros.value.map { if (it.id == saved.id) it.copy(syncStatus = "synced") else it }
+                    _macros.value = marked
+                    macroRepository.saveCachedMacros(marked)
+                }
+            }
+        }
+    }
+
+    fun toggleMacroEnabled(macroId: String) {
+        val now = System.currentTimeMillis()
+        val online = networkStateManager.isOnline.value
+        var updatedItem: VoiceMacro? = null
+        val next = _macros.value.map { m ->
+            if (m.id == macroId) {
+                val upd = m.copy(
+                    enabled = !m.enabled,
+                    updatedAt = now,
+                    syncStatus = if (online) "synced" else "pending_upsert"
+                )
+                updatedItem = upd
+                upd
+            } else m
+        }
+        _macros.value = next
+        macroRepository.saveCachedMacros(next)
+        updatedItem?.let { item ->
+            viewModelScope.launch {
+                if (networkStateManager.isOnline.value) {
+                    macroRepository.upsertMacroOnServer(item)
+                }
+            }
+        }
+    }
+
+    fun deleteMacro(macroId: String) {
+        val next = _macros.value.filterNot { it.id == macroId }
+        _macros.value = next
+        macroRepository.saveCachedMacros(next)
+        _macroStatusMessage.value = "Deleted macro."
+        viewModelScope.launch {
+            if (networkStateManager.isOnline.value) {
+                macroRepository.deleteMacroOnServer(macroId)
+            }
+        }
+    }
+
+    fun syncMacrosWithServer(silent: Boolean = false) {
+        viewModelScope.launch {
+            macroRepository.syncMacrosWithServer(_macros.value).fold(
+                onSuccess = { merged ->
+                    _macros.value = merged
+                    macroRepository.saveCachedMacros(merged)
+                    if (!silent) {
+                        _macroStatusMessage.value = "Synced ${merged.size} macro(s) across devices."
+                    }
+                },
+                onFailure = { err ->
+                    if (!silent) {
+                        _macroStatusMessage.value = "Macro sync queued locally (${err.localizedMessage ?: "offline"})."
+                    }
+                }
+            )
+        }
+    }
+
+    fun startMacroKeywordCapture(onCaptured: (String) -> Unit) {
+        if (!userPreferences.value.voiceModeEnabled) {
+            _macroStatusMessage.value = "Enable Voice Mode in Settings to use mic keyword capture."
+            return
+        }
+        _voiceErrorMessage.value = null
+        voiceManager.startListening(
+            onResult = { recognized ->
+                val clean = recognized.trim()
+                if (clean.isNotBlank()) {
+                    onCaptured(clean)
+                }
+            },
+            onError = { errorInfo ->
+                if (errorInfo.isPermissionDenied) {
+                    markMicPermissionDenied(true)
+                } else {
+                    _macroStatusMessage.value = errorInfo.message
+                }
+            }
+        )
+    }
+
+    fun executeMacro(macro: VoiceMacro): String {
+        if (macro.steps.isEmpty()) return "Macro \"${macro.name}\" has no steps."
+        isExecutingMacro = true
+        val executedLabels = mutableListOf<String>()
+        var hasExplicitSpeak = false
+
+        try {
+            for (step in macro.steps) {
+                when (step.type) {
+                    MacroStepType.OPEN_SCREEN -> {
+                        val dest = macroTargetToScreenDestination(step.target)
+                        if (dest != null) {
+                            navigateTo(dest)
+                            executedLabels.add(step.label.ifBlank { "Open ${dest.name}" })
+                        }
+                    }
+                    MacroStepType.SMART_HOME_SCENE -> {
+                        applySmartHomeScene(step.target)
+                        executedLabels.add(step.label.ifBlank { "Scene ${step.target}" })
+                    }
+                    MacroStepType.SMART_HOME_DEVICE -> {
+                        toggleSmartDevice(step.target)
+                        executedLabels.add(step.label.ifBlank { "Toggle ${step.target}" })
+                    }
+                    MacroStepType.OPEN_WEBSITE -> {
+                        val safe = AutomationRepository.validateWebsiteUrl(step.target).getOrNull()
+                        if (safe != null) {
+                            systemMonitor.launchBrowser(safe)
+                            executedLabels.add(step.label.ifBlank { safe })
+                        }
+                    }
+                    MacroStepType.AI_PROMPT -> {
+                        executedLabels.add(step.label.ifBlank { "AI Prompt" })
+                        viewModelScope.launch {
+                            delay(140L)
+                            sendMessage(step.target, isVoice = false)
+                        }
+                    }
+                    MacroStepType.SPEAK_STATUS -> {
+                        hasExplicitSpeak = true
+                        speakCommandAck(step.target)
+                        executedLabels.add(step.label.ifBlank { "Spoken Reply" })
+                    }
+                }
+            }
+        } finally {
+            isExecutingMacro = false
+        }
+
+        val now = System.currentTimeMillis()
+        val updatedMacro = macro.copy(
+            runCount = macro.runCount + 1,
+            lastRunAt = now,
+            updatedAt = now,
+            syncStatus = if (networkStateManager.isOnline.value) "synced" else "pending_upsert"
+        )
+        val nextList = _macros.value.map { if (it.id == macro.id) updatedMacro else it }
+        _macros.value = nextList
+        macroRepository.saveCachedMacros(nextList)
+        viewModelScope.launch {
+            if (networkStateManager.isOnline.value) {
+                macroRepository.upsertMacroOnServer(updatedMacro)
+            }
+        }
+
+        val summary = "Executed macro ${macro.name}: ${executedLabels.joinToString(" -> ")}."
+        logAutomationAction(
+            action = "MACRO_RUN",
+            target = "${macro.name} (${macro.triggerKeyword})",
+            status = "${macro.steps.size} STEPS"
+        )
+        _macroStatusMessage.value = summary
+        _lastVoiceCommandFeedback.value = "MACRO: ${macro.name}"
+        if (!hasExplicitSpeak) {
+            speakCommandAck(summary)
+        }
+        return summary
+    }
+
+    private fun screenDestinationToMacroTarget(destination: ScreenDestination): String? {
+        return when (destination) {
+            ScreenDestination.SMART_HOME -> "smart_home"
+            ScreenDestination.DASHBOARD -> "dashboard"
+            ScreenDestination.CHAT -> "chat"
+            ScreenDestination.VOICE_HUD -> "voice"
+            ScreenDestination.PRODUCTIVITY -> "productivity"
+            ScreenDestination.MEMORY_VAULT -> "memory"
+            ScreenDestination.RESEARCH_STUDIO -> "research"
+            ScreenDestination.MULTI_AI_CENTER -> "brain_center"
+            ScreenDestination.MUSIC_STUDIO -> "music_studio"
+            ScreenDestination.YOUTUBE_MEDIA -> "media_control"
+            ScreenDestination.SECURITY -> "security"
+            ScreenDestination.SYSTEM_TELEMETRY -> "telemetry"
+            else -> null
+        }
+    }
+
+    private fun macroTargetToScreenDestination(target: String): ScreenDestination? {
+        return when (target.trim().lowercase()) {
+            "smart_home" -> ScreenDestination.SMART_HOME
+            "dashboard" -> ScreenDestination.DASHBOARD
+            "chat" -> ScreenDestination.CHAT
+            "voice", "voice_hud" -> ScreenDestination.VOICE_HUD
+            "productivity" -> ScreenDestination.PRODUCTIVITY
+            "memory", "memory_vault" -> ScreenDestination.MEMORY_VAULT
+            "research", "research_studio" -> ScreenDestination.RESEARCH_STUDIO
+            "brain_center", "multi_ai_center" -> ScreenDestination.MULTI_AI_CENTER
+            "music_studio" -> ScreenDestination.MUSIC_STUDIO
+            "media_control", "youtube_media" -> ScreenDestination.YOUTUBE_MEDIA
+            "security" -> ScreenDestination.SECURITY
+            "telemetry", "system_telemetry" -> ScreenDestination.SYSTEM_TELEMETRY
+            else -> runCatching { ScreenDestination.valueOf(target.trim().uppercase()) }.getOrNull()
+        }
     }
 
     // Music Studio Actions
@@ -1920,6 +2259,33 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
                     attachmentUri = attachment?.uriString
                 )
             )
+
+            // Phase 0: Check recorded Voice / Text Macros before AI or static rules
+            if (attachment == null && !isExecutingMacro) {
+                val matchedMacro = MacroEngine.matchMacroByVoiceOrText(_macros.value, text)
+                if (matchedMacro != null) {
+                    val macroReplyText = executeMacro(matchedMacro)
+                    conversationDao.insert(
+                        ConversationEntity(
+                            sessionId = sessionId,
+                            role = "jarvis",
+                            text = macroReplyText,
+                            agentName = "AM MACRO",
+                            isVoice = isVoice,
+                            isError = false
+                        )
+                    )
+                    chatSessionDao.touch(sessionId, System.currentTimeMillis())
+                    return@launch
+                }
+                if (_isRecordingMacro.value && text.length <= 240) {
+                    captureMacroStep(
+                        type = MacroStepType.AI_PROMPT,
+                        label = "Ask AM AI: ${text.take(48)}",
+                        target = text
+                    )
+                }
+            }
 
             // Phase 3: Intercept explicit Smart Memory commands before Gemini call
             if (attachment == null) {
@@ -2232,7 +2598,10 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
                         refreshDailyBriefing(forceRefresh = true)
                         "Good Morning Protocol initiated. Syncing live briefing telemetry."
                     }
-                    "FOCUS" -> "Focus Mode protocol engaged. Priority queue isolated."
+                    "FOCUS" -> {
+                        applySmartHomeScene("LAB_FOCUS")
+                        "Focus Mode protocol engaged. Lights set to Focus."
+                    }
                     "DIAGNOSTICS" -> {
                         val t = systemMonitor.getTelemetry()
                         _telemetry.value = t
@@ -2666,6 +3035,15 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
             } else if (replyDecision == DashboardReplyDecision.NO) {
                 _lastVoiceCommandFeedback.value = "Staying on holographic reactor, Sir."
                 speakCommandAck("Staying right here on the holographic reactor, Sir.")
+                return
+            }
+        }
+
+        // Priority 0: User-recorded Voice Macros (HUD, mic button, quick commands)
+        if (!isExecutingMacro) {
+            val matchedMacro = MacroEngine.matchMacroByVoiceOrText(_macros.value, cleaned)
+            if (matchedMacro != null) {
+                executeMacro(matchedMacro)
                 return
             }
         }
@@ -3876,14 +4254,51 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    // Smart Home Toggles
+    // Smart Home Toggles & Scenes
     fun toggleSmartDevice(deviceId: String) {
+        val targetDevice = _smartDevices.value.firstOrNull { it.id == deviceId }
         val list = _smartDevices.value.map { dev ->
             if (dev.id == deviceId) {
                 dev.copy(isOn = !dev.isOn)
             } else dev
         }
         _smartDevices.value = list
+        if (_isRecordingMacro.value && !isExecutingMacro) {
+            captureMacroStep(
+                type = MacroStepType.SMART_HOME_DEVICE,
+                label = targetDevice?.let { "Toggle ${it.name}" } ?: "Toggle $deviceId",
+                target = deviceId
+            )
+        }
+    }
+
+    fun applySmartHomeScene(sceneId: String) {
+        val cleanScene = sceneId.trim().uppercase()
+        _activeSmartHomeScene.value = cleanScene
+        _smartDevices.value = _smartDevices.value.map { dev ->
+            when (cleanScene) {
+                "STEALTH", "NIGHT_OWL" -> {
+                    if (dev.type == "SECURITY") dev.copy(isOn = true) else dev.copy(isOn = false)
+                }
+                "LAB_FOCUS", "FOCUS" -> {
+                    val shouldBeOn = dev.type != "APPLIANCE" || dev.room == "Study"
+                    if (dev.type == "LIGHT") {
+                        dev.copy(isOn = true, value = "Focus 4000K 100%")
+                    } else {
+                        dev.copy(isOn = shouldBeOn)
+                    }
+                }
+                else -> dev.copy(isOn = true)
+            }
+        }
+        if (_isRecordingMacro.value && !isExecutingMacro) {
+            val opt = MacroEngine.SMART_HOME_SCENE_OPTIONS.firstOrNull { it.value == cleanScene }
+            captureMacroStep(
+                type = MacroStepType.SMART_HOME_SCENE,
+                label = opt?.label ?: "Smart Home Scene: $cleanScene",
+                target = cleanScene
+            )
+        }
     }
 
     // Security Actions

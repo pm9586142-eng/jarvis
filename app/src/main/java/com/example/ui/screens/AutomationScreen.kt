@@ -58,6 +58,7 @@ import androidx.compose.ui.unit.sp
 import com.example.features.AutomationRepository
 import com.example.ui.JarvisViewModel
 import com.example.ui.components.JarvisHeader
+import com.example.ui.components.MacroBuilderPanel
 import com.example.ui.components.NeuralGlassCard
 import com.example.ui.theme.AlertCrimson
 import com.example.ui.theme.LocalJarvisTokens
@@ -117,6 +118,8 @@ fun AutomationScreen(viewModel: JarvisViewModel) {
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
+            MacroBuilderPanel(viewModel = viewModel)
+
             // Custom Safe URL / Google Search Launcher
             NeuralGlassCard(modifier = Modifier.fillMaxWidth(), borderColor = tokens.accent.copy(alpha = 0.45f)) {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {

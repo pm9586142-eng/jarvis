@@ -92,4 +92,19 @@
     <string name="phone_mirror_notif_title">AM AI Live Screen Mirror Active</string>
     <string name="phone_mirror_notif_body">Sharing your screen securely with your paired AM AI desktop session.</string>
     <string name="phone_mirror_stop_action">Stop Sharing</string>
+    <string name="macro_builder_title">VOICE MACRO BUILDER</string>
+    <string name="macro_builder_subtitle">Record live actions across AM AI—such as Open Smart Home and Set Lights to Focus—then trigger them with a custom voice keyword.</string>
+    <string name="macro_record_start">RECORD LIVE MACRO</string>
+    <string name="macro_record_stop">STOP &amp; EDIT</string>
+    <string name="macro_focus_preset">FOCUS PRESET</string>
+    <string name="macro_name_label">Macro name</string>
+    <string name="macro_keyword_label">Custom voice trigger keyword</string>
+    <string name="macro_voice_capture_desc">Capture voice trigger keyword</string>
+    <string name="macro_add_step">ADD STEP</string>
+    <string name="macro_save">SAVE VOICE MACRO</string>
+    <string name="macro_update">UPDATE MACRO</string>
+    <string name="macro_sync_now">SYNC</string>
+    <string name="macro_recording_banner_hint">Recording live: navigate &amp; trigger actions, then tap Stop &amp; Save.</string>
+    <string name="smart_home_scene_focus">LAB FOCUS</string>
+    <string name="smart_home_scene_stealth">NIGHT OWL</string>
 </resources>

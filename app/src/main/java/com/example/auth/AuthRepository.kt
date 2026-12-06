@@ -808,6 +808,8 @@ class AuthRepository(
         return runCatching { parseUser(JSONObject(raw)) }.getOrNull()
     }
 
+    fun getSessionToken(): String = prefs.getString(KEY_SESSION_TOKEN, "").orEmpty()
+
     private fun clearCachedSession() {
         prefs.edit().remove(KEY_SESSION_TOKEN).remove(KEY_CACHED_PROFILE_JSON).apply()
     }

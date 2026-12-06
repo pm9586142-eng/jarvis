@@ -11,6 +11,7 @@ import {
   SecurityLogItem,
   SmartDevice,
   TaskItem,
+  VoiceMacro,
 } from '../types/jarvis';
 
 import { amIndexedDbStore } from './offline/indexedDbStore';
@@ -24,6 +25,7 @@ const KEYS = {
   TASKS: 'jarvis_web_tasks_v1',
   NOTES: 'jarvis_web_notes_v1',
   AUTOMATIONS: 'jarvis_web_automations_v1',
+  MACROS: 'jarvis_web_macros_v1',
   LOGS: 'jarvis_web_security_logs_v1',
   DEVICES: 'jarvis_web_smart_devices_v1',
   SETTINGS: 'jarvis_web_settings_v1',
@@ -39,6 +41,7 @@ const AM_KEYS = {
   TASKS: 'am.tasks.v1',
   NOTES: 'am.notes.v1',
   AUTOMATIONS: 'am.automations.v1',
+  MACROS: 'am.macros.v1',
   LOGS: 'am.securityLogs.v1',
   DEVICES: 'am.devices.v1',
   SETTINGS: 'am.settings.v1',
@@ -317,6 +320,9 @@ export const jarvisStore = {
   saveAutomations: (items: AutomationHistoryItem[]) =>
     safeWrite(AM_KEYS.AUTOMATIONS, KEYS.AUTOMATIONS, items.slice(0, 120)),
 
+  getMacros: (): VoiceMacro[] => safeRead(AM_KEYS.MACROS, KEYS.MACROS, []),
+  saveMacros: (items: VoiceMacro[]) => safeWrite(AM_KEYS.MACROS, KEYS.MACROS, items),
+
   getSecurityLogs: (): SecurityLogItem[] => safeRead(AM_KEYS.LOGS, KEYS.LOGS, DEFAULT_LOGS),
   saveSecurityLogs: (items: SecurityLogItem[]) => safeWrite(AM_KEYS.LOGS, KEYS.LOGS, items),
 
@@ -371,6 +377,7 @@ export const jarvisStore = {
       tasks: DEFAULT_TASKS,
       notes: DEFAULT_NOTES,
       automations: [] as AutomationHistoryItem[],
+      macros: [] as VoiceMacro[],
       securityLogs: DEFAULT_LOGS,
       devices: DEFAULT_DEVICES,
       settings: DEFAULT_SETTINGS,

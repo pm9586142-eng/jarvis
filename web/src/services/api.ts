@@ -24,6 +24,7 @@ import {
   ReasoningPreference,
   ResponseStyleId,
   TaskItem,
+  VoiceMacro,
 } from '../types/jarvis';
 import { ParsedReminderResult, parseReminderFallback } from './reminderParser';
 import { analyzeBrainRequest, BrainAnalysis, shouldAutoExtractMemories } from './brainEngine.js';
@@ -1072,6 +1073,7 @@ export async function syncWorkspaceWithBackend(payload: {
   notes?: NoteItem[];
   memories?: MemoryItem[];
   automations?: AutomationHistoryItem[];
+  macros?: VoiceMacro[];
 }): Promise<{
   ok: boolean;
   namespace?: string;
@@ -1079,6 +1081,7 @@ export async function syncWorkspaceWithBackend(payload: {
   notes: NoteItem[];
   memories: MemoryItem[];
   automations: AutomationHistoryItem[];
+  macros: VoiceMacro[];
   error?: string;
 }> {
   try {
@@ -1093,6 +1096,7 @@ export async function syncWorkspaceWithBackend(payload: {
       notes?: NoteItem[];
       memories?: MemoryItem[];
       automations?: AutomationHistoryItem[];
+      macros?: VoiceMacro[];
       error?: string;
     }>(res);
     if (!res.ok || !parsed.ok || !parsed.data) {
@@ -1102,6 +1106,7 @@ export async function syncWorkspaceWithBackend(payload: {
         notes: payload.notes || [],
         memories: payload.memories || [],
         automations: payload.automations || [],
+        macros: payload.macros || [],
         error: parsed.data?.error || `Sync failed (HTTP ${res.status})`,
       };
     }
@@ -1112,6 +1117,7 @@ export async function syncWorkspaceWithBackend(payload: {
       notes: Array.isArray(parsed.data.notes) ? parsed.data.notes : [],
       memories: Array.isArray(parsed.data.memories) ? parsed.data.memories : [],
       automations: Array.isArray(parsed.data.automations) ? parsed.data.automations : [],
+      macros: Array.isArray(parsed.data.macros) ? parsed.data.macros : [],
     };
   } catch (err) {
     return {
@@ -1120,6 +1126,7 @@ export async function syncWorkspaceWithBackend(payload: {
       notes: payload.notes || [],
       memories: payload.memories || [],
       automations: payload.automations || [],
+      macros: payload.macros || [],
       error: err instanceof Error ? err.message : 'Unable to reach sync server.',
     };
   }
@@ -1185,6 +1192,49 @@ export async function recordAutomationOnServer(item: AutomationHistoryItem): Pro
     return res.ok;
   } catch {
     return false;
+  }
+}
+
+export async function upsertMacroOnServer(macro: VoiceMacro): Promise<boolean> {
+  try {
+    const res = await fetch(resolveApiUrl('/api/macros'), {
+      method: 'POST',
+      headers: buildJsonHeaders(),
+      body: JSON.stringify(macro),
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
+export async function deleteMacroOnServer(id: string): Promise<boolean> {
+  try {
+    const res = await fetch(resolveApiUrl(`/api/macros/${encodeURIComponent(id)}`), {
+      method: 'DELETE',
+      headers: buildJsonHeaders(),
+    });
+    return res.ok || res.status === 404;
+  } catch {
+    return false;
+  }
+}
+
+export async function fetchServerMacros(): Promise<{ ok: boolean; macros: VoiceMacro[] }> {
+  try {
+    const res = await fetch(resolveApiUrl('/api/macros'), {
+      method: 'GET',
+      headers: buildJsonHeaders(),
+      cache: 'no-store',
+    });
+    const parsed = await safeReadJson<{ macros?: VoiceMacro[] }>(res);
+    if (!res.ok || !parsed.ok || !parsed.data) return { ok: false, macros: [] };
+    return {
+      ok: true,
+      macros: Array.isArray(parsed.data.macros) ? parsed.data.macros : [],
+    };
+  } catch {
+    return { ok: false, macros: [] };
   }
 }
 
