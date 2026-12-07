@@ -44,6 +44,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -203,100 +204,102 @@ class MainActivity : ComponentActivity() {
                             .fillMaxSize()
                             .padding(innerPadding)
                     ) {
-                        Crossfade(
-                            targetState = currentScreen,
-                            animationSpec = tween(400),
-                            label = "screen_crossfade"
-                        ) { screen ->
-                            when (screen) {
-                                ScreenDestination.OPENING -> {
-                                    CinematicOpeningScreen(
-                                        isListening = isListening,
-                                        isSpeaking = isSpeaking,
-                                        isThinking = isAiThinking,
-                                        audioLevel = audioLevel,
-                                        transcript = livePartialTranscript,
-                                        lastCommandFeedback = lastVoiceFeedback,
-                                        bridgeState = bridgeState,
-                                        userDisplayName = authState.user?.displayName,
-                                        personalizedGreeting = viewModel.authRepository.buildPersonalizedGreeting(
-                                            user = authState.user,
-                                            isFirstRegistration = false
-                                        ),
-                                        onSpeakStartupGreeting = { text, onDone ->
-                                            viewModel.speakStartupGreeting(text, onDone)
-                                        },
-                                        onStartSingleReplyListen = { onSilenceTimeout ->
-                                            val hasMic = ContextCompat.checkSelfPermission(
-                                                context,
-                                                Manifest.permission.RECORD_AUDIO
-                                            ) == PackageManager.PERMISSION_GRANTED
-                                            if (hasMic) {
-                                                viewModel.startSingleReplyListen(onSilenceTimeout)
-                                            } else {
-                                                onSilenceTimeout()
+                        key(authState.user?.id ?: "signed_out") {
+                            Crossfade(
+                                targetState = currentScreen,
+                                animationSpec = tween(400),
+                                label = "screen_crossfade"
+                            ) { screen ->
+                                when (screen) {
+                                    ScreenDestination.OPENING -> {
+                                        CinematicOpeningScreen(
+                                            isListening = isListening,
+                                            isSpeaking = isSpeaking,
+                                            isThinking = isAiThinking,
+                                            audioLevel = audioLevel,
+                                            transcript = livePartialTranscript,
+                                            lastCommandFeedback = lastVoiceFeedback,
+                                            bridgeState = bridgeState,
+                                            userDisplayName = authState.user?.displayName,
+                                            personalizedGreeting = viewModel.authRepository.buildPersonalizedGreeting(
+                                                user = authState.user,
+                                                isFirstRegistration = false
+                                            ),
+                                            onSpeakStartupGreeting = { text, onDone ->
+                                                viewModel.speakStartupGreeting(text, onDone)
+                                            },
+                                            onStartSingleReplyListen = { onSilenceTimeout ->
+                                                val hasMic = ContextCompat.checkSelfPermission(
+                                                    context,
+                                                    Manifest.permission.RECORD_AUDIO
+                                                ) == PackageManager.PERMISSION_GRANTED
+                                                if (hasMic) {
+                                                    viewModel.startSingleReplyListen(onSilenceTimeout)
+                                                } else {
+                                                    onSilenceTimeout()
+                                                }
+                                            },
+                                            onActivateVoiceCommand = {
+                                                val hasMic = ContextCompat.checkSelfPermission(
+                                                    context,
+                                                    Manifest.permission.RECORD_AUDIO
+                                                ) == PackageManager.PERMISSION_GRANTED
+                                                if (hasMic) {
+                                                    viewModel.startVoiceListening()
+                                                } else {
+                                                    micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                                                }
+                                            },
+                                            onStopVoiceCommand = {
+                                                viewModel.stopVoiceListening()
+                                                viewModel.stopSpeaking()
+                                            },
+                                            onOpenPhoneBridgeDialog = {
+                                                viewModel.openPhoneBridgeDialog()
+                                            },
+                                            onOpenAuthScreen = {
+                                                viewModel.navigateTo(ScreenDestination.AUTH)
+                                            },
+                                            onOpenProfileScreen = {
+                                                viewModel.navigateTo(ScreenDestination.PROFILE)
+                                            },
+                                            onInitializeJarvis = {
+                                                viewModel.openDashboardFromStartup()
+                                                val name = authState.user?.displayName?.takeIf { it.isNotBlank() }
+                                                val prefix = if (name != null) "Welcome back, $name." else "Welcome back, Sir."
+                                                viewModel.speakDailySummary(prefix = prefix)
+                                            },
+                                            onStayIdle = {
+                                                // Calm idle state: keep holographic reactor active with zero interruption
                                             }
-                                        },
-                                        onActivateVoiceCommand = {
-                                            val hasMic = ContextCompat.checkSelfPermission(
-                                                context,
-                                                Manifest.permission.RECORD_AUDIO
-                                            ) == PackageManager.PERMISSION_GRANTED
-                                            if (hasMic) {
-                                                viewModel.startVoiceListening()
-                                            } else {
-                                                micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
-                                            }
-                                        },
-                                        onStopVoiceCommand = {
-                                            viewModel.stopVoiceListening()
-                                            viewModel.stopSpeaking()
-                                        },
-                                        onOpenPhoneBridgeDialog = {
-                                            viewModel.openPhoneBridgeDialog()
-                                        },
-                                        onOpenAuthScreen = {
-                                            viewModel.navigateTo(ScreenDestination.AUTH)
-                                        },
-                                        onOpenProfileScreen = {
-                                            viewModel.navigateTo(ScreenDestination.PROFILE)
-                                        },
-                                        onInitializeJarvis = {
-                                            viewModel.openDashboardFromStartup()
-                                            val name = authState.user?.displayName?.takeIf { it.isNotBlank() }
-                                            val prefix = if (name != null) "Welcome back, $name." else "Welcome back, Sir."
-                                            viewModel.speakDailySummary(prefix = prefix)
-                                        },
-                                        onStayIdle = {
-                                            // Calm idle state: keep holographic reactor active with zero interruption
-                                        }
-                                    )
+                                        )
+                                    }
+                                    ScreenDestination.CLOUD_LIVE -> CloudWebWorkspaceScreen(viewModel)
+                                    ScreenDestination.DASHBOARD -> MainDashboardScreen(viewModel)
+                                    ScreenDestination.CHAT -> AiChatScreen(viewModel)
+                                    ScreenDestination.VOICE_HUD -> VoiceHudScreen(viewModel)
+                                    ScreenDestination.MULTI_AGENT -> MultiAgentScreen(viewModel)
+                                    ScreenDestination.SECURITY -> SecurityCenterScreen(viewModel)
+                                    ScreenDestination.SYSTEM_TELEMETRY -> SystemTelemetryScreen(viewModel)
+                                    ScreenDestination.PLUGINS -> PluginsScreen(viewModel)
+                                    ScreenDestination.MEMORY_VAULT -> MemoryVaultScreen(viewModel)
+                                    ScreenDestination.PRODUCTIVITY -> ProductivityScreen(viewModel)
+                                    ScreenDestination.SMART_HOME -> SmartHomeScreen(viewModel)
+                                    ScreenDestination.VISION_SCANNER -> VisionScannerScreen(viewModel)
+                                    ScreenDestination.YOUTUBE_MEDIA -> YouTubeMediaScreen(viewModel)
+                                    ScreenDestination.INSIGHTS -> InsightsScreen(viewModel)
+                                    ScreenDestination.SETTINGS -> SettingsScreen(viewModel)
+                                    ScreenDestination.OPEN_JARVIS -> OpenJarvisScreen(viewModel)
+                                    ScreenDestination.MULTI_AI_CENTER -> MultiAiControlCenterScreen(viewModel)
+                                    ScreenDestination.RESEARCH_STUDIO -> ResearchStudioScreen(viewModel)
+                                    ScreenDestination.AUTOMATION_HUB -> AutomationScreen(viewModel)
+                                    ScreenDestination.MUSIC_STUDIO -> MusicStudioScreen(viewModel)
+                                    ScreenDestination.ORBITAL_GAME -> OrbitalGameScreen(viewModel)
+                                    ScreenDestination.ULTRON_HOLOGRAM -> UltronAssistantScreen(viewModel)
+                                    ScreenDestination.ECOSYSTEM_DIAGNOSTICS -> EcosystemDiagnosticsScreen(viewModel)
+                                    ScreenDestination.AUTH -> AuthScreen(viewModel)
+                                    ScreenDestination.PROFILE -> ProfileScreen(viewModel)
                                 }
-                                ScreenDestination.CLOUD_LIVE -> CloudWebWorkspaceScreen(viewModel)
-                                ScreenDestination.DASHBOARD -> MainDashboardScreen(viewModel)
-                                ScreenDestination.CHAT -> AiChatScreen(viewModel)
-                                ScreenDestination.VOICE_HUD -> VoiceHudScreen(viewModel)
-                                ScreenDestination.MULTI_AGENT -> MultiAgentScreen(viewModel)
-                                ScreenDestination.SECURITY -> SecurityCenterScreen(viewModel)
-                                ScreenDestination.SYSTEM_TELEMETRY -> SystemTelemetryScreen(viewModel)
-                                ScreenDestination.PLUGINS -> PluginsScreen(viewModel)
-                                ScreenDestination.MEMORY_VAULT -> MemoryVaultScreen(viewModel)
-                                ScreenDestination.PRODUCTIVITY -> ProductivityScreen(viewModel)
-                                ScreenDestination.SMART_HOME -> SmartHomeScreen(viewModel)
-                                ScreenDestination.VISION_SCANNER -> VisionScannerScreen(viewModel)
-                                ScreenDestination.YOUTUBE_MEDIA -> YouTubeMediaScreen(viewModel)
-                                ScreenDestination.INSIGHTS -> InsightsScreen(viewModel)
-                                ScreenDestination.SETTINGS -> SettingsScreen(viewModel)
-                                ScreenDestination.OPEN_JARVIS -> OpenJarvisScreen(viewModel)
-                                ScreenDestination.MULTI_AI_CENTER -> MultiAiControlCenterScreen(viewModel)
-                                ScreenDestination.RESEARCH_STUDIO -> ResearchStudioScreen(viewModel)
-                                ScreenDestination.AUTOMATION_HUB -> AutomationScreen(viewModel)
-                                ScreenDestination.MUSIC_STUDIO -> MusicStudioScreen(viewModel)
-                                ScreenDestination.ORBITAL_GAME -> OrbitalGameScreen(viewModel)
-                                ScreenDestination.ULTRON_HOLOGRAM -> UltronAssistantScreen(viewModel)
-                                ScreenDestination.ECOSYSTEM_DIAGNOSTICS -> EcosystemDiagnosticsScreen(viewModel)
-                                ScreenDestination.AUTH -> AuthScreen(viewModel)
-                                ScreenDestination.PROFILE -> ProfileScreen(viewModel)
                             }
                         }
 

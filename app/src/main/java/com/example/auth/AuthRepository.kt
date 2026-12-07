@@ -1,6 +1,10 @@
 package com.example.auth
 
+import android.app.Activity
 import android.content.Context
+import android.content.ContextWrapper
+import android.util.Log
+import androidx.credentials.ClearCredentialStateRequest
 import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
@@ -8,6 +12,8 @@ import androidx.credentials.exceptions.GetCredentialCancellationException
 import androidx.credentials.exceptions.GetCredentialException
 import androidx.credentials.exceptions.NoCredentialException
 import com.example.R
+import com.example.data.sync.FirestoreErrorHandler
+import com.example.data.sync.OperationType
 import com.example.security.NetworkPolicyGuard.withNetworkPolicyGuard
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
@@ -19,8 +25,9 @@ import com.google.firebase.auth.UserProfileChangeRequest
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
-import com.google.firebase.firestore.SetOptions
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -123,9 +130,28 @@ class AuthRepository(
     private val _state = MutableStateFlow(AuthUiState(user = restoreCachedProfile()))
     val state: StateFlow<AuthUiState> = _state.asStateFlow()
 
+    private val _firebaseUserUid = MutableStateFlow<String?>(null)
+    val firebaseUserUid: StateFlow<String?> = _firebaseUserUid.asStateFlow()
+
+    private val authStateListener = FirebaseAuth.AuthStateListener { auth ->
+        val fbUser = auth.currentUser
+        _firebaseUserUid.value = fbUser?.uid
+        if (fbUser != null && _state.value.user == null) {
+            val mapped = profileFromFirebaseUser(fbUser)
+            cacheUserSession(mapped, prefs.getString(KEY_SESSION_TOKEN, "").orEmpty(), rememberMe = true)
+            _state.value = _state.value.copy(user = mapped)
+        }
+    }
+
     init {
+        firebaseAuth?.let { auth ->
+            _firebaseUserUid.value = auth.currentUser?.uid
+            auth.addAuthStateListener(authStateListener)
+        }
         syncFromFirebaseUserIfAvailable()
     }
+
+    fun currentFirebaseUid(): String? = _firebaseUserUid.value ?: firebaseAuth?.currentUser?.uid
 
     fun clearNotices() {
         _state.value = _state.value.copy(errorMessage = null, infoMessage = null)
@@ -169,10 +195,11 @@ class AuthRepository(
     }
 
     suspend fun trySilentGoogleSignIn(activityContext: Context): Boolean {
-        if (_state.value.user != null) return true
+        if (_state.value.user != null && currentFirebaseUid() != null) return true
         return try {
             val webClientId = resolveGoogleWebClientId(activityContext) ?: return false
-            val credentialManager = CredentialManager.create(activityContext)
+            val credentialContext = findActivity(activityContext) ?: activityContext
+            val credentialManager = CredentialManager.create(credentialContext)
             val googleIdOption = GetGoogleIdOption.Builder()
                 .setFilterByAuthorizedAccounts(true)
                 .setServerClientId(webClientId)
@@ -181,12 +208,14 @@ class AuthRepository(
             val request = GetCredentialRequest.Builder()
                 .addCredentialOption(googleIdOption)
                 .build()
-            val result = credentialManager.getCredential(activityContext, request)
+            val result = credentialManager.getCredential(credentialContext, request)
             val customCred = result.credential as? CustomCredential
             if (customCred?.type == GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
                 val googleCred = GoogleIdTokenCredential.createFrom(customCred.data)
                 completeGoogleSignIn(googleCred.idToken, rememberMe = true, silent = true)
             } else false
+        } catch (e: CancellationException) {
+            throw e
         } catch (_: Exception) {
             false
         }
@@ -203,13 +232,14 @@ class AuthRepository(
                 )
                 return false
             }
-            val credentialManager = CredentialManager.create(activityContext)
+            val credentialContext = findActivity(activityContext) ?: activityContext
+            val credentialManager = CredentialManager.create(credentialContext)
             val signInWithGoogleOption = GetSignInWithGoogleOption.Builder(webClientId)
                 .build()
             val request = GetCredentialRequest.Builder()
                 .addCredentialOption(signInWithGoogleOption)
                 .build()
-            val result = credentialManager.getCredential(activityContext, request)
+            val result = credentialManager.getCredential(credentialContext, request)
             val customCred = result.credential as? CustomCredential
             if (customCred?.type == GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
                 val googleCred = GoogleIdTokenCredential.createFrom(customCred.data)
@@ -221,31 +251,46 @@ class AuthRepository(
                 )
                 false
             }
-        } catch (_: GetCredentialCancellationException) {
+        } catch (e: GetCredentialCancellationException) {
+            Log.w(TAG, "Google sign-in cancelled by user: ${e.message}")
             _state.value = _state.value.copy(
                 isLoading = false,
                 errorMessage = activityContext.getString(R.string.auth_cancelled_notice)
             )
             false
-        } catch (_: NoCredentialException) {
+        } catch (e: NoCredentialException) {
+            Log.w(TAG, "No Google credential available: ${e.message}")
             _state.value = _state.value.copy(
                 isLoading = false,
                 errorMessage = "No Google account found on this device. Add a Google account or continue with Email."
             )
             false
         } catch (ex: GetCredentialException) {
+            Log.e(TAG, "CredentialManager error during Google sign-in", ex)
             _state.value = _state.value.copy(
                 isLoading = false,
                 errorMessage = ex.message ?: "Google Sign-In could not complete."
             )
             false
+        } catch (e: CancellationException) {
+            throw e
         } catch (ex: Exception) {
+            Log.e(TAG, "Unexpected Google sign-in failure", ex)
             _state.value = _state.value.copy(
                 isLoading = false,
                 errorMessage = ex.message ?: "Unexpected Google Sign-In failure."
             )
             false
         }
+    }
+
+    private fun findActivity(context: Context): Activity? {
+        var current: Context? = context
+        while (current is ContextWrapper) {
+            if (current is Activity) return current
+            current = current.baseContext
+        }
+        return null
     }
 
     private suspend fun completeGoogleSignIn(
@@ -601,7 +646,7 @@ class AuthRepository(
         return true
     }
 
-    suspend fun logout() {
+    suspend fun logout(onBeforeSignOut: (suspend () -> Unit)? = null) {
         val token = prefs.getString(KEY_SESSION_TOKEN, "").orEmpty()
         val baseUrl = resolveBackendUrl()
         if (token.isNotBlank() && baseUrl.isNotBlank()) {
@@ -611,12 +656,22 @@ class AuthRepository(
                 }
             }
         }
-        runCatching { firebaseAuth?.signOut() }
+        withContext(NonCancellable) {
+            runCatching { onBeforeSignOut?.invoke() }
+            runCatching {
+                CredentialManager.create(appContext).clearCredentialState(ClearCredentialStateRequest())
+            }
+            runCatching { firebaseAuth?.signOut() }
+        }
+        _firebaseUserUid.value = null
         clearCachedSession()
         _state.value = AuthUiState(user = null)
     }
 
-    suspend fun deleteAccount(password: String = ""): Boolean {
+    suspend fun deleteAccount(
+        password: String = "",
+        onBeforeDelete: (suspend (String) -> Unit)? = null
+    ): Boolean {
         val token = prefs.getString(KEY_SESSION_TOKEN, "").orEmpty()
         val baseUrl = resolveBackendUrl()
         _state.value = _state.value.copy(isLoading = true, errorMessage = null)
@@ -639,12 +694,23 @@ class AuthRepository(
         }
         val fbUser = firebaseAuth?.currentUser
         if (fbUser != null) {
-            runCatching {
-                firestore?.collection("users")?.document(fbUser.uid)?.delete()?.await()
-                fbUser.delete().await()
+            withContext(NonCancellable) {
+                runCatching { onBeforeDelete?.invoke(fbUser.uid) }
+                try {
+                    firestore?.collection("users")?.document(fbUser.uid)?.delete()?.await()
+                } catch (e: Exception) {
+                    FirestoreErrorHandler.handleFirestoreError(e, OperationType.DELETE, "users/${fbUser.uid}")
+                }
+                runCatching { fbUser.delete().await() }
             }
         }
-        runCatching { firebaseAuth?.signOut() }
+        withContext(NonCancellable) {
+            runCatching {
+                CredentialManager.create(appContext).clearCredentialState(ClearCredentialStateRequest())
+            }
+            runCatching { firebaseAuth?.signOut() }
+        }
+        _firebaseUserUid.value = null
         clearCachedSession()
         _state.value = AuthUiState(user = null, infoMessage = "Account deleted cleanly.")
         return true
@@ -661,11 +727,14 @@ class AuthRepository(
 
     private suspend fun syncUserDocToFirestore(uid: String, displayName: String) {
         val db = firestore ?: return
-        runCatching {
+        val path = "users/$uid"
+        var op = OperationType.GET
+        try {
             val docRef = db.collection("users").document(uid)
             val snap = docRef.get().await()
             val cleanName = displayName.trim().ifBlank { "AM AI User" }.take(100)
             if (!snap.exists()) {
+                op = OperationType.CREATE
                 val payload = hashMapOf(
                     "userId" to uid,
                     "displayName" to cleanName,
@@ -675,13 +744,18 @@ class AuthRepository(
                 )
                 docRef.set(payload).await()
             } else {
+                op = OperationType.UPDATE
                 val updates = hashMapOf<String, Any>(
                     "displayName" to cleanName,
                     "lastSyncAt" to FieldValue.serverTimestamp(),
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
-                docRef.set(updates, SetOptions.merge()).await()
+                docRef.update(updates).await()
             }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            FirestoreErrorHandler.handleFirestoreError(e, op, path)
         }
     }
 
@@ -815,6 +889,7 @@ class AuthRepository(
     }
 
     companion object {
+        private const val TAG = "Auth"
         private const val AUTH_PREFS = "am_ai_auth_prefs_v1"
         private const val KEY_SESSION_TOKEN = "session_token"
         private const val KEY_CACHED_PROFILE_JSON = "cached_profile_json"

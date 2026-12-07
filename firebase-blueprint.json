@@ -2,7 +2,7 @@
   "entities": {
     "UserSyncProfile": {
       "title": "User Sync Profile",
-      "description": "Owner-isolated synchronization anchor tracking the user's latest task sync heartbeat.",
+      "description": "Owner-isolated synchronization anchor tracking the user's latest cloud sync heartbeat.",
       "type": "object",
       "properties": {
         "userId": {
@@ -39,7 +39,7 @@
     },
     "SyncedTask": {
       "title": "Synced Task",
-      "description": "Cross-device JARVIS productivity task or smart reminder synchronized between Room and Cloud Firestore.",
+      "description": "Cross-device AM AI productivity task or smart reminder synchronized between Room and Cloud Firestore.",
       "type": "object",
       "properties": {
         "userId": {
@@ -113,6 +113,199 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "SyncedNote": {
+      "title": "Synced Note",
+      "description": "Cross-device AM AI vault note synchronized between Room and Cloud Firestore.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Authenticated Firebase UID owning this note."
+        },
+        "title": {
+          "type": "string",
+          "description": "Note headline (1-200 chars)."
+        },
+        "content": {
+          "type": "string",
+          "description": "Note body content (0-10000 chars)."
+        },
+        "category": {
+          "type": "string",
+          "description": "Note category label (1-32 chars)."
+        },
+        "pinned": {
+          "type": "boolean",
+          "description": "Whether the note is pinned."
+        },
+        "deleted": {
+          "type": "boolean",
+          "description": "Terminal soft-delete tombstone flag."
+        },
+        "clientCreatedAtMillis": {
+          "type": "integer",
+          "description": "Immutable client epoch milliseconds when the note was created."
+        },
+        "clientUpdatedAtMillis": {
+          "type": "integer",
+          "description": "Client epoch milliseconds used for last-write-wins conflict resolution."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Immutable server creation timestamp (submitted via FieldValue.serverTimestamp())."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server update timestamp (submitted via FieldValue.serverTimestamp())."
+        }
+      },
+      "required": [
+        "userId",
+        "title",
+        "content",
+        "category",
+        "pinned",
+        "deleted",
+        "clientCreatedAtMillis",
+        "clientUpdatedAtMillis",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "SyncedMemory": {
+      "title": "Synced Memory",
+      "description": "Cross-device AM AI long-term memory entry synchronized between Room and Cloud Firestore.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Authenticated Firebase UID owning this memory."
+        },
+        "key": {
+          "type": "string",
+          "description": "Memory key label (1-120 chars)."
+        },
+        "category": {
+          "type": "string",
+          "enum": ["PREFERENCE", "PROJECT", "INSTRUCTION", "TOPIC", "DECISION", "COMMAND", "FACT"],
+          "description": "Semantic memory category."
+        },
+        "content": {
+          "type": "string",
+          "description": "Memory fact content (1-1000 chars)."
+        },
+        "importance": {
+          "type": "integer",
+          "description": "Importance score from 1 to 5."
+        },
+        "deleted": {
+          "type": "boolean",
+          "description": "Terminal soft-delete tombstone flag."
+        },
+        "clientCreatedAtMillis": {
+          "type": "integer",
+          "description": "Immutable client epoch milliseconds when the memory was created."
+        },
+        "clientUpdatedAtMillis": {
+          "type": "integer",
+          "description": "Client epoch milliseconds used for last-write-wins conflict resolution."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Immutable server creation timestamp (submitted via FieldValue.serverTimestamp())."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server update timestamp (submitted via FieldValue.serverTimestamp())."
+        }
+      },
+      "required": [
+        "userId",
+        "key",
+        "category",
+        "content",
+        "importance",
+        "deleted",
+        "clientCreatedAtMillis",
+        "clientUpdatedAtMillis",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "SyncedVoiceMacro": {
+      "title": "Synced Voice Macro",
+      "description": "Cross-device custom voice-triggered JARVIS macro sequence persisted in Cloud Firestore.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Authenticated Firebase UID owning this macro."
+        },
+        "name": {
+          "type": "string",
+          "description": "Display name of the voice macro (1-120 chars)."
+        },
+        "triggerKeyword": {
+          "type": "string",
+          "description": "Custom voice trigger keyword phrase (1-120 chars)."
+        },
+        "enabled": {
+          "type": "boolean",
+          "description": "Whether keyword auto-triggering is active."
+        },
+        "steps": {
+          "type": "array",
+          "description": "Ordered list of macro step maps ({id, type, label, target, param?}, max 25)."
+        },
+        "runCount": {
+          "type": "integer",
+          "description": "Execution counter (>= 0)."
+        },
+        "lastRunAtMillis": {
+          "type": "integer",
+          "description": "Optional epoch milliseconds timestamp of the last macro execution."
+        },
+        "deleted": {
+          "type": "boolean",
+          "description": "Terminal soft-delete tombstone flag."
+        },
+        "clientCreatedAtMillis": {
+          "type": "integer",
+          "description": "Immutable client epoch milliseconds when the macro was created."
+        },
+        "clientUpdatedAtMillis": {
+          "type": "integer",
+          "description": "Client epoch milliseconds used for last-write-wins conflict resolution."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Immutable server creation timestamp (submitted via FieldValue.serverTimestamp())."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server update timestamp (submitted via FieldValue.serverTimestamp())."
+        }
+      },
+      "required": [
+        "userId",
+        "name",
+        "triggerKeyword",
+        "enabled",
+        "steps",
+        "runCount",
+        "deleted",
+        "clientCreatedAtMillis",
+        "clientUpdatedAtMillis",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -126,7 +319,25 @@
       "schema": {
         "$ref": "#/entities/SyncedTask"
       },
-      "description": "User-scoped subcollection storing synchronized JARVIS tasks and tombstones keyed by stable syncId."
+      "description": "User-scoped subcollection storing synchronized AM AI tasks and tombstones keyed by syncId."
+    },
+    "/users/{userId}/notes/{noteId}": {
+      "schema": {
+        "$ref": "#/entities/SyncedNote"
+      },
+      "description": "User-scoped subcollection storing synchronized AM AI vault notes keyed by syncId."
+    },
+    "/users/{userId}/memories/{memoryId}": {
+      "schema": {
+        "$ref": "#/entities/SyncedMemory"
+      },
+      "description": "User-scoped subcollection storing synchronized AM AI long-term memories keyed by deterministic sync ID."
+    },
+    "/users/{userId}/macros/{macroId}": {
+      "schema": {
+        "$ref": "#/entities/SyncedVoiceMacro"
+      },
+      "description": "User-scoped subcollection storing custom voice macros and ordered step sequences."
     }
   }
 }

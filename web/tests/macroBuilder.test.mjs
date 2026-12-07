@@ -151,3 +151,20 @@ test('Web and Android Macro Builders provide categorized Step Template Libraries
   assert.match(panelTsx, /macro-template-use-/);
   assert.match(panelTsx, /macro-template-append-/);
 });
+
+test('Web and Android Macro Builders provide categorized Step Template Libraries with Morning Routine and Security Lock', () => {
+  const macrosTs = fs.readFileSync(path.join(webRoot, 'src/services/macros.ts'), 'utf8');
+  const panelTsx = fs.readFileSync(path.join(webRoot, 'src/components/MacroBuilderPanel.tsx'), 'utf8');
+
+  assert.match(macrosTs, /export const MACRO_TEMPLATES/);
+  assert.match(macrosTs, /Morning Routine/);
+  assert.match(macrosTs, /Security Lock/);
+  assert.match(macrosTs, /export function instantiateTemplateSteps/);
+  assert.match(macrosTs, /export function filterTemplatesByCategory/);
+
+  assert.match(panelTsx, /macro-template-library-toggle/);
+  assert.match(panelTsx, /macro-template-library-panel/);
+  assert.match(panelTsx, /macro-template-cat-/);
+  assert.match(panelTsx, /macro-template-use-/);
+  assert.match(panelTsx, /macro-template-append-/);
+});

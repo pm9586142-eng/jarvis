@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -32,10 +33,13 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Alarm
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.CloudDone
+import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.RadioButtonUnchecked
 import androidx.compose.material.icons.filled.Snooze
+import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -47,6 +51,9 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.ui.res.stringResource
+import com.example.R
+import com.example.data.sync.CloudSyncStatus
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -83,6 +90,8 @@ fun ProductivityScreen(viewModel: JarvisViewModel) {
     val telemetry by viewModel.telemetry.collectAsState()
     val language by viewModel.selectedLanguage.collectAsState()
     val tasks by viewModel.tasks.collectAsState()
+    val cloudSyncState by viewModel.cloudSyncState.collectAsState()
+    val authState by viewModel.authState.collectAsState()
     val isParsingReminder by viewModel.isParsingReminder.collectAsState()
     val reminderError by viewModel.reminderError.collectAsState()
 
@@ -190,6 +199,113 @@ fun ProductivityScreen(viewModel: JarvisViewModel) {
                         Icon(imageVector = Icons.Default.Add, contentDescription = "Add Task")
                         Spacer(modifier = Modifier.width(6.dp))
                         Text("NEW ITEM", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+
+            // Cloud Firestore Task Sync Card
+            val syncStatusLabel = when (cloudSyncState.status) {
+                CloudSyncStatus.SYNCING -> stringResource(R.string.sync_status_syncing)
+                CloudSyncStatus.SYNCED -> stringResource(R.string.sync_status_synced)
+                CloudSyncStatus.PENDING -> stringResource(R.string.sync_status_pending)
+                CloudSyncStatus.ERROR -> stringResource(R.string.sync_status_error)
+                CloudSyncStatus.IDLE -> stringResource(R.string.sync_status_idle)
+                CloudSyncStatus.SIGNED_OUT -> stringResource(R.string.sync_status_idle)
+            }
+            val syncAccent = when (cloudSyncState.status) {
+                CloudSyncStatus.SYNCED -> SentinelEmerald
+                CloudSyncStatus.SYNCING -> IceBlueBright
+                CloudSyncStatus.PENDING -> QuantumGold
+                CloudSyncStatus.ERROR -> AlertCrimson
+                CloudSyncStatus.IDLE, CloudSyncStatus.SIGNED_OUT -> MetallicSilverMuted
+            }
+            NeuralGlassCard(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("productivity_cloud_sync_card"),
+                borderColor = syncAccent.copy(alpha = 0.45f)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        modifier = Modifier.weight(1f),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = if (cloudSyncState.status == CloudSyncStatus.SIGNED_OUT) {
+                                Icons.Default.CloudOff
+                            } else {
+                                Icons.Default.CloudDone
+                            },
+                            contentDescription = stringResource(R.string.sync_card_title),
+                            tint = syncAccent,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Column {
+                            Text(
+                                text = "${stringResource(R.string.sync_card_title)} • $syncStatusLabel",
+                                color = syncAccent,
+                                fontSize = 10.5.sp,
+                                fontFamily = FontFamily.Monospace,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = when {
+                                    cloudSyncState.errorMessage != null -> cloudSyncState.errorMessage!!
+                                    cloudSyncState.status == CloudSyncStatus.SIGNED_OUT -> "Sign in with Google to sync tasks & reminders"
+                                    else -> "${cloudSyncState.syncedTaskCount} cloud task(s) • Real-time listener active"
+                                },
+                                color = MetallicSilverMuted,
+                                fontSize = 10.5.sp
+                            )
+                        }
+                    }
+                    if (cloudSyncState.status == CloudSyncStatus.SIGNED_OUT && authState.user == null) {
+                        OutlinedButton(
+                            onClick = { viewModel.signInWithGoogle(context) },
+                            shape = RoundedCornerShape(8.dp),
+                            border = androidx.compose.foundation.BorderStroke(1.dp, IceBlueBright.copy(alpha = 0.65f)),
+                            modifier = Modifier
+                                .defaultMinSize(minHeight = 48.dp)
+                                .testTag("productivity_google_signin_btn")
+                        ) {
+                            Text(
+                                text = stringResource(R.string.auth_google_button),
+                                color = IceBlueBright,
+                                fontSize = 10.sp,
+                                fontFamily = FontFamily.Monospace,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    } else {
+                        OutlinedButton(
+                            onClick = { viewModel.syncCloudNow() },
+                            enabled = cloudSyncState.status != CloudSyncStatus.SYNCING,
+                            shape = RoundedCornerShape(8.dp),
+                            border = androidx.compose.foundation.BorderStroke(1.dp, syncAccent.copy(alpha = 0.65f)),
+                            modifier = Modifier
+                                .defaultMinSize(minHeight = 48.dp)
+                                .testTag("productivity_sync_now_btn")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Sync,
+                                contentDescription = stringResource(R.string.sync_now_button),
+                                tint = syncAccent,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                text = stringResource(R.string.sync_now_button),
+                                color = syncAccent,
+                                fontSize = 10.sp,
+                                fontFamily = FontFamily.Monospace,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
                     }
                 }
             }

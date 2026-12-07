@@ -49,7 +49,13 @@ import com.example.data.preferences.HudThemePreset
 import com.example.data.preferences.JarvisAccentTheme
 import com.example.data.preferences.JarvisPreferencesRepository
 import com.example.data.preferences.JarvisUserPreferences
+import com.example.data.sync.CloudSyncStatus
+import com.example.data.sync.CloudSyncUiState
 import com.example.data.sync.DeferredSyncWorker
+import com.example.data.sync.FirestoreCloudSyncRepository
+import com.example.data.sync.FirestoreDocMapper
+import com.example.data.sync.FirestoreErrorHandler
+import com.example.data.sync.SyncConflictResolver
 import com.example.features.AutomationLogEntry
 import com.example.features.AutomationRepository
 import com.example.features.BrainCoordinateOutcome
@@ -266,6 +272,12 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
 
     val authRepository = AuthRepository(application) { resolveEffectiveBackendUrl() }
     val authState: StateFlow<AuthUiState> = authRepository.state
+
+    private val firestoreCloudSyncRepo = FirestoreCloudSyncRepository(application)
+    private val _cloudSyncState = MutableStateFlow(CloudSyncUiState())
+    val cloudSyncState: StateFlow<CloudSyncUiState> = _cloudSyncState.asStateFlow()
+    private var cloudSyncListenerJob: Job? = null
+    private var activeCloudSyncUid: String? = null
 
     val voiceManager = JarvisVoiceManager(
         context = application,
@@ -691,6 +703,18 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
         }
         viewModelScope.launch {
             authRepository.attemptSilentRestore()
+        }
+        DeferredSyncWorker.schedulePeriodic(application)
+        viewModelScope.launch {
+            authRepository.firebaseUserUid.collect { uid ->
+                val cleanUid = uid?.trim().orEmpty()
+                if (cleanUid.isBlank()) {
+                    stopCloudSyncListeners()
+                    _cloudSyncState.value = CloudSyncUiState(status = CloudSyncStatus.SIGNED_OUT)
+                } else if (activeCloudSyncUid != cleanUid || cloudSyncListenerJob?.isActive != true) {
+                    startCloudSyncForUser(cleanUid)
+                }
+            }
         }
         viewModelScope.launch {
             if (aiRepository.usesBackendProxy) {
@@ -1832,6 +1856,15 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
         logAutomationAction("MACRO_SAVED", saved.name, "${saved.steps.size} steps")
 
         viewModelScope.launch {
+            val uid = authRepository.currentFirebaseUid()
+            if (!uid.isNullOrBlank()) {
+                val res = firestoreCloudSyncRepo.upsertMacro(uid, saved)
+                if (res.isSuccess) {
+                    val marked = _macros.value.map { if (it.id == saved.id) it.copy(syncStatus = "synced") else it }
+                    _macros.value = marked
+                    macroRepository.saveCachedMacros(marked)
+                }
+            }
             if (networkStateManager.isOnline.value) {
                 val synced = macroRepository.upsertMacroOnServer(saved)
                 if (synced) {
@@ -1862,6 +1895,10 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
         macroRepository.saveCachedMacros(next)
         updatedItem?.let { item ->
             viewModelScope.launch {
+                val uid = authRepository.currentFirebaseUid()
+                if (!uid.isNullOrBlank()) {
+                    firestoreCloudSyncRepo.upsertMacro(uid, item)
+                }
                 if (networkStateManager.isOnline.value) {
                     macroRepository.upsertMacroOnServer(item)
                 }
@@ -1870,11 +1907,23 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun deleteMacro(macroId: String) {
+        val existing = _macros.value.firstOrNull { it.id == macroId }
         val next = _macros.value.filterNot { it.id == macroId }
         _macros.value = next
         macroRepository.saveCachedMacros(next)
         _macroStatusMessage.value = "Deleted macro."
         viewModelScope.launch {
+            val uid = authRepository.currentFirebaseUid()
+            if (!uid.isNullOrBlank() && existing != null) {
+                firestoreCloudSyncRepo.upsertMacro(
+                    uid,
+                    existing.copy(
+                        isDeleted = true,
+                        updatedAt = System.currentTimeMillis(),
+                        syncStatus = "pending_delete"
+                    )
+                )
+            }
             if (networkStateManager.isOnline.value) {
                 macroRepository.deleteMacroOnServer(macroId)
             }
@@ -1883,6 +1932,21 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
 
     fun syncMacrosWithServer(silent: Boolean = false) {
         viewModelScope.launch {
+            val uid = authRepository.currentFirebaseUid()
+            if (!uid.isNullOrBlank()) {
+                for (macro in _macros.value) {
+                    firestoreCloudSyncRepo.upsertMacro(uid, macro)
+                }
+                val remoteMacros = firestoreCloudSyncRepo.fetchAllMacros(uid).getOrNull()
+                if (remoteMacros != null) {
+                    val merged = MacroEngine.mergeMacrosSnapshot(_macros.value, remoteMacros)
+                    _macros.value = merged
+                    macroRepository.saveCachedMacros(merged)
+                    if (!silent) {
+                        _macroStatusMessage.value = "Synced ${merged.size} macro(s) to Firestore."
+                    }
+                }
+            }
             macroRepository.syncMacrosWithServer(_macros.value).fold(
                 onSuccess = { merged ->
                     _macros.value = merged
@@ -1892,7 +1956,7 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
                     }
                 },
                 onFailure = { err ->
-                    if (!silent) {
+                    if (!silent && uid.isNullOrBlank()) {
                         _macroStatusMessage.value = "Macro sync queued locally (${err.localizedMessage ?: "offline"})."
                     }
                 }
@@ -1983,6 +2047,10 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
         _macros.value = nextList
         macroRepository.saveCachedMacros(nextList)
         viewModelScope.launch {
+            val uid = authRepository.currentFirebaseUid()
+            if (!uid.isNullOrBlank()) {
+                firestoreCloudSyncRepo.upsertMacro(uid, updatedMacro)
+            }
             if (networkStateManager.isOnline.value) {
                 macroRepository.upsertMacroOnServer(updatedMacro)
             }
@@ -2081,9 +2149,16 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
 
     fun clearAllMemories() {
         viewModelScope.launch {
+            val existing = memoryDao.getAll().first()
             memoryDao.clearAll()
             _memorySavedBanner.value = null
             _memoryActionError.value = null
+            val uid = authRepository.currentFirebaseUid()
+            if (!uid.isNullOrBlank()) {
+                for (mem in existing) {
+                    firestoreCloudSyncRepo.upsertMemory(uid, mem.copy(updatedAt = System.currentTimeMillis()), deleted = true)
+                }
+            }
         }
     }
 
@@ -2297,6 +2372,17 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
                     activeSessionId = sessionId
                 )
                 if (memResult.handled) {
+                    memResult.savedIds.forEach { savedId ->
+                        memoryDao.getById(savedId)?.let { savedMem ->
+                            pushMemoryToCloudIfSignedIn(savedMem, deleted = false)
+                        }
+                    }
+                    memResult.deletedMemory?.let { deletedMem ->
+                        pushMemoryToCloudIfSignedIn(
+                            deletedMem.copy(updatedAt = System.currentTimeMillis()),
+                            deleted = true
+                        )
+                    }
                     conversationDao.insert(
                         ConversationEntity(
                             sessionId = sessionId,
@@ -2482,17 +2568,18 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
             "CREATE_TASK" -> {
                 val title = cmd.title?.trim().orEmpty()
                 if (title.isBlank()) return "Please specify a task title."
-                val parsed = aiRepository.parseNaturalReminder(title)
-                val taskId = taskDao.insert(
-                    TaskEntity(
-                        title = parsed.title,
-                        description = parsed.description,
-                        dueTime = parsed.dueTime,
-                        triggerAtMillis = parsed.triggerAtMillis,
-                        priority = parsed.priority,
-                        category = parsed.category
-                    )
+                val parsed = ReminderParser.parseFallback(title)
+                val ownerUid = authRepository.currentFirebaseUid().orEmpty()
+                val newTask = TaskEntity(
+                    title = parsed.title,
+                    description = parsed.description,
+                    dueTime = parsed.dueTime,
+                    triggerAtMillis = parsed.triggerAtMillis,
+                    priority = parsed.priority,
+                    category = parsed.category,
+                    ownerUid = ownerUid
                 )
+                val taskId = taskDao.insert(newTask)
                 ReminderScheduler.scheduleReminder(
                     context = getApplication(),
                     taskId = taskId,
@@ -2501,6 +2588,7 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
                     description = parsed.description,
                     triggerAtMillis = parsed.triggerAtMillis
                 )
+                pushTaskToCloudIfSignedIn(newTask.copy(id = taskId))
                 DeferredSyncWorker.enqueueWhenConnected(getApplication())
                 "Task added to your queue: \"${parsed.title}\" (${parsed.dueTime})."
             }
@@ -2518,14 +2606,14 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
             "CREATE_NOTE" -> {
                 val body = cmd.content?.trim().orEmpty()
                 val title = cmd.title?.ifBlank { "Quick Note" } ?: "Quick Note"
-                noteDao.insert(
-                    NoteEntity(
-                        title = title,
-                        content = body,
-                        category = "GENERAL",
-                        syncStatus = NoteSyncStatus.PENDING_UPSERT
-                    )
+                val newNote = NoteEntity(
+                    title = title,
+                    content = body,
+                    category = "GENERAL",
+                    syncStatus = NoteSyncStatus.PENDING_UPSERT
                 )
+                val noteId = noteDao.insert(newNote)
+                pushNoteToCloudIfSignedIn(newNote.copy(id = noteId))
                 DeferredSyncWorker.enqueueWhenConnected(getApplication())
                 "Note saved to Vault: \"$title\"."
             }
@@ -2546,15 +2634,15 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
                     "Blocked or empty memory entry."
                 } else {
                     val key = content.split(Regex("\\s+")).take(4).joinToString(" ").take(48)
-                    val id = memoryDao.insert(
-                        MemoryEntity(
-                            key = key,
-                            category = "FACT",
-                            content = content.take(260),
-                            importance = 4
-                        )
+                    val mem = MemoryEntity(
+                        key = key,
+                        category = "FACT",
+                        content = content.take(260),
+                        importance = 4
                     )
+                    val id = memoryDao.insert(mem)
                     showMemoryBanner(key, listOf(id))
+                    pushMemoryToCloudIfSignedIn(mem.copy(id = id), deleted = false)
                     DeferredSyncWorker.enqueueWhenConnected(getApplication())
                     "Stored in AM Memory Vault: \"$content\"."
                 }
@@ -2898,6 +2986,7 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
                         if (idx >= 0) latestPool[idx] = updated
                         savedIds.add(updated.id)
                         labels.add("Updated ${updated.key}")
+                        pushMemoryToCloudIfSignedIn(updated, deleted = false)
                     }
                 } else if (!MemoryDeduplicator.isNearDuplicate(clean.key, clean.content, latestPool)) {
                     val entity = MemoryEntity(
@@ -2909,9 +2998,11 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
                         updatedAt = now
                     )
                     val id = memoryDao.insert(entity)
-                    latestPool.add(entity.copy(id = id))
+                    val savedEntity = entity.copy(id = id)
+                    latestPool.add(savedEntity)
                     savedIds.add(id)
                     labels.add(clean.key)
+                    pushMemoryToCloudIfSignedIn(savedEntity, deleted = false)
                 }
                 if (savedIds.size >= 3) break
             }
@@ -2939,7 +3030,11 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
         _memorySavedBanner.value = null
         viewModelScope.launch {
             for (id in ids) {
+                val target = memoryDao.getById(id)
                 memoryDao.deleteById(id)
+                if (target != null) {
+                    pushMemoryToCloudIfSignedIn(target.copy(updatedAt = System.currentTimeMillis()), deleted = true)
+                }
             }
         }
     }
@@ -4044,18 +4139,19 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
                 )
                 memoryDao.update(merged)
                 showMemoryBanner("Updated: ${merged.key}", listOf(merged.id))
+                pushMemoryToCloudIfSignedIn(merged, deleted = false)
             } else {
-                val id = memoryDao.insert(
-                    MemoryEntity(
-                        key = cleanKey,
-                        category = normalizedCat,
-                        content = cleanContent,
-                        importance = importance.coerceIn(1, 5),
-                        createdAt = now,
-                        updatedAt = now
-                    )
+                val mem = MemoryEntity(
+                    key = cleanKey,
+                    category = normalizedCat,
+                    content = cleanContent,
+                    importance = importance.coerceIn(1, 5),
+                    createdAt = now,
+                    updatedAt = now
                 )
+                val id = memoryDao.insert(mem)
                 showMemoryBanner(cleanKey, listOf(id))
+                pushMemoryToCloudIfSignedIn(mem.copy(id = id), deleted = false)
             }
         }
     }
@@ -4087,12 +4183,14 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
             )
             memoryDao.update(updated)
             showMemoryBanner("Updated: ${updated.key}", listOf(updated.id))
+            pushMemoryToCloudIfSignedIn(updated, deleted = false)
         }
     }
 
     fun deleteMemory(memory: MemoryEntity) {
         viewModelScope.launch {
             memoryDao.delete(memory)
+            pushMemoryToCloudIfSignedIn(memory.copy(updatedAt = System.currentTimeMillis()), deleted = true)
         }
     }
 
@@ -4110,16 +4208,17 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
             _reminderError.value = null
             try {
                 val parsed = aiRepository.parseNaturalReminder(cleaned)
-                val taskId = taskDao.insert(
-                    TaskEntity(
-                        title = parsed.title,
-                        description = parsed.description,
-                        dueTime = parsed.dueTime,
-                        triggerAtMillis = parsed.triggerAtMillis,
-                        priority = parsed.priority,
-                        category = parsed.category
-                    )
+                val ownerUid = authRepository.currentFirebaseUid().orEmpty()
+                val newTask = TaskEntity(
+                    title = parsed.title,
+                    description = parsed.description,
+                    dueTime = parsed.dueTime,
+                    triggerAtMillis = parsed.triggerAtMillis,
+                    priority = parsed.priority,
+                    category = parsed.category,
+                    ownerUid = ownerUid
                 )
+                val taskId = taskDao.insert(newTask)
                 ReminderScheduler.scheduleReminder(
                     context = getApplication(),
                     taskId = taskId,
@@ -4128,6 +4227,7 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
                     description = parsed.description,
                     triggerAtMillis = parsed.triggerAtMillis
                 )
+                pushTaskToCloudIfSignedIn(newTask.copy(id = taskId))
                 DeferredSyncWorker.enqueueWhenConnected(getApplication())
             } catch (e: Exception) {
                 _reminderError.value = "Failed to schedule reminder: ${e.localizedMessage ?: "Unknown error"}"
@@ -4142,15 +4242,14 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
             val nextTrigger = System.currentTimeMillis() + minutes * 60_000L
             val label = ReminderParser.formatDueLabel(nextTrigger)
             val updatedDue = "Snoozed ($label)"
-            taskDao.update(
-                task.copy(
-                    isCompleted = false,
-                    dueTime = updatedDue,
-                    triggerAtMillis = nextTrigger,
-                    updatedAt = System.currentTimeMillis(),
-                    syncStatus = TaskSyncStatus.PENDING_UPSERT
-                )
+            val updatedTask = task.copy(
+                isCompleted = false,
+                dueTime = updatedDue,
+                triggerAtMillis = nextTrigger,
+                updatedAt = System.currentTimeMillis(),
+                syncStatus = TaskSyncStatus.PENDING_UPSERT
             )
+            taskDao.update(updatedTask)
             ReminderScheduler.scheduleReminder(
                 context = getApplication(),
                 taskId = task.id,
@@ -4159,21 +4258,24 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
                 description = task.description,
                 triggerAtMillis = nextTrigger
             )
+            pushTaskToCloudIfSignedIn(updatedTask)
             DeferredSyncWorker.enqueueWhenConnected(getApplication())
         }
     }
 
     fun addTask(title: String, description: String, dueTime: String, priority: String, category: String) {
         viewModelScope.launch {
-            taskDao.insert(
-                TaskEntity(
-                    title = title,
-                    description = description,
-                    dueTime = dueTime,
-                    priority = priority,
-                    category = category
-                )
+            val ownerUid = authRepository.currentFirebaseUid().orEmpty()
+            val newTask = TaskEntity(
+                title = title,
+                description = description,
+                dueTime = dueTime,
+                priority = priority,
+                category = category,
+                ownerUid = ownerUid
             )
+            val taskId = taskDao.insert(newTask)
+            pushTaskToCloudIfSignedIn(newTask.copy(id = taskId))
             DeferredSyncWorker.enqueueWhenConnected(getApplication())
         }
     }
@@ -4181,13 +4283,12 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
     fun toggleTask(task: TaskEntity) {
         viewModelScope.launch {
             val nextCompleted = !task.isCompleted
-            taskDao.update(
-                task.copy(
-                    isCompleted = nextCompleted,
-                    updatedAt = System.currentTimeMillis(),
-                    syncStatus = TaskSyncStatus.PENDING_UPSERT
-                )
+            val updatedTask = task.copy(
+                isCompleted = nextCompleted,
+                updatedAt = System.currentTimeMillis(),
+                syncStatus = TaskSyncStatus.PENDING_UPSERT
             )
+            taskDao.update(updatedTask)
             if (nextCompleted) {
                 ReminderScheduler.cancelReminder(getApplication(), task.id)
             } else if (task.triggerAtMillis != null && task.triggerAtMillis > System.currentTimeMillis()) {
@@ -4200,6 +4301,7 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
                     triggerAtMillis = task.triggerAtMillis
                 )
             }
+            pushTaskToCloudIfSignedIn(updatedTask)
             DeferredSyncWorker.enqueueWhenConnected(getApplication())
         }
     }
@@ -4207,7 +4309,15 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
     fun deleteTask(task: TaskEntity) {
         viewModelScope.launch {
             ReminderScheduler.cancelReminder(getApplication(), task.id)
-            taskDao.markSoftDeleted(task.id)
+            val now = System.currentTimeMillis()
+            taskDao.markSoftDeleted(task.id, updatedAt = now)
+            pushTaskToCloudIfSignedIn(
+                task.copy(
+                    isDeleted = true,
+                    updatedAt = now,
+                    syncStatus = TaskSyncStatus.PENDING_DELETE
+                )
+            )
             DeferredSyncWorker.enqueueWhenConnected(getApplication())
         }
     }
@@ -4219,37 +4329,45 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
         if (cleanTitle.isBlank() && cleanContent.isBlank()) return
         viewModelScope.launch {
             val now = System.currentTimeMillis()
-            noteDao.insert(
-                NoteEntity(
-                    title = cleanTitle.ifBlank { cleanContent.take(48) },
-                    content = cleanContent,
-                    category = category.uppercase().ifBlank { "GENERAL" },
-                    pinned = pinned,
-                    createdAt = now,
-                    updatedAt = now,
-                    syncStatus = NoteSyncStatus.PENDING_UPSERT
-                )
+            val newNote = NoteEntity(
+                title = cleanTitle.ifBlank { cleanContent.take(48) },
+                content = cleanContent,
+                category = category.uppercase().ifBlank { "GENERAL" },
+                pinned = pinned,
+                createdAt = now,
+                updatedAt = now,
+                syncStatus = NoteSyncStatus.PENDING_UPSERT
             )
+            val id = noteDao.insert(newNote)
+            pushNoteToCloudIfSignedIn(newNote.copy(id = id))
             DeferredSyncWorker.enqueueWhenConnected(getApplication())
         }
     }
 
     fun toggleNotePin(note: NoteEntity) {
         viewModelScope.launch {
-            noteDao.update(
-                note.copy(
-                    pinned = !note.pinned,
-                    updatedAt = System.currentTimeMillis(),
-                    syncStatus = NoteSyncStatus.PENDING_UPSERT
-                )
+            val updated = note.copy(
+                pinned = !note.pinned,
+                updatedAt = System.currentTimeMillis(),
+                syncStatus = NoteSyncStatus.PENDING_UPSERT
             )
+            noteDao.update(updated)
+            pushNoteToCloudIfSignedIn(updated)
             DeferredSyncWorker.enqueueWhenConnected(getApplication())
         }
     }
 
     fun deleteNote(note: NoteEntity) {
         viewModelScope.launch {
-            noteDao.softDelete(note.id)
+            val now = System.currentTimeMillis()
+            noteDao.softDelete(note.id, updatedAt = now)
+            pushNoteToCloudIfSignedIn(
+                note.copy(
+                    isDeleted = true,
+                    updatedAt = now,
+                    syncStatus = NoteSyncStatus.PENDING_DELETE
+                )
+            )
             DeferredSyncWorker.enqueueWhenConnected(getApplication())
         }
     }
@@ -4818,17 +4936,363 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    fun syncCloudNow() {
+        val uid = authRepository.currentFirebaseUid()
+        if (uid.isNullOrBlank()) {
+            _cloudSyncState.value = CloudSyncUiState(
+                status = CloudSyncStatus.SIGNED_OUT,
+                errorMessage = "Sign in with Google to enable Firestore cloud sync."
+            )
+            return
+        }
+        viewModelScope.launch {
+            _cloudSyncState.value = _cloudSyncState.value.copy(
+                status = CloudSyncStatus.SYNCING,
+                activeUid = uid,
+                errorMessage = null
+            )
+            pushLocalCollectionsToCloud(uid)
+            val tasksRes = firestoreCloudSyncRepo.fetchAllTasks(uid)
+            val notesRes = firestoreCloudSyncRepo.fetchAllNotes(uid)
+            val memoriesRes = firestoreCloudSyncRepo.fetchAllMemories(uid)
+            val macrosRes = firestoreCloudSyncRepo.fetchAllMacros(uid)
+
+            tasksRes.getOrNull()?.let { mergeRemoteTasksIntoRoom(uid, it) }
+            notesRes.getOrNull()?.let { mergeRemoteNotesIntoRoom(it) }
+            memoriesRes.getOrNull()?.let { mergeRemoteMemoriesIntoRoom(it) }
+            macrosRes.getOrNull()?.let { mergeRemoteMacrosIntoRepo(it) }
+
+            val firstError = listOf(tasksRes, notesRes, memoriesRes, macrosRes)
+                .firstNotNullOfOrNull { it.exceptionOrNull()?.localizedMessage }
+            if (firstError != null) {
+                _cloudSyncState.value = _cloudSyncState.value.copy(
+                    status = CloudSyncStatus.ERROR,
+                    errorMessage = firstError
+                )
+            } else {
+                markCloudSyncSucceeded(uid)
+            }
+        }
+    }
+
+    private fun startCloudSyncForUser(uid: String) {
+        stopCloudSyncListeners()
+        activeCloudSyncUid = uid
+        _cloudSyncState.value = _cloudSyncState.value.copy(
+            status = CloudSyncStatus.SYNCING,
+            activeUid = uid,
+            errorMessage = null
+        )
+        cloudSyncListenerJob = viewModelScope.launch {
+            try {
+                taskDao.adoptUnownedTasks(uid)
+                taskDao.deleteTasksForOtherOwners(uid)
+                pushLocalCollectionsToCloud(uid)
+                val cutoff = System.currentTimeMillis() - 30L * 24L * 60L * 60L * 1000L
+                taskDao.purgeOldSyncedTombstones(cutoff)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _cloudSyncState.value = _cloudSyncState.value.copy(
+                    status = CloudSyncStatus.ERROR,
+                    errorMessage = FirestoreErrorHandler.toUserFriendlyMessage(e)
+                )
+            }
+
+            launch {
+                try {
+                    firestoreCloudSyncRepo.observeTasksFlow(uid).collect { remoteTasks ->
+                        mergeRemoteTasksIntoRoom(uid, remoteTasks)
+                        markCloudSyncSucceeded(uid, taskCount = remoteTasks.count { !it.isDeleted })
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    _cloudSyncState.value = _cloudSyncState.value.copy(
+                        status = CloudSyncStatus.ERROR,
+                        errorMessage = FirestoreErrorHandler.toUserFriendlyMessage(e)
+                    )
+                }
+            }
+
+            launch {
+                try {
+                    firestoreCloudSyncRepo.observeNotesFlow(uid).collect { remoteNotes ->
+                        mergeRemoteNotesIntoRoom(remoteNotes)
+                        markCloudSyncSucceeded(uid, noteCount = remoteNotes.count { !it.isDeleted })
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    _cloudSyncState.value = _cloudSyncState.value.copy(
+                        status = CloudSyncStatus.ERROR,
+                        errorMessage = FirestoreErrorHandler.toUserFriendlyMessage(e)
+                    )
+                }
+            }
+
+            launch {
+                try {
+                    firestoreCloudSyncRepo.observeMemoriesFlow(uid).collect { remoteMemories ->
+                        mergeRemoteMemoriesIntoRoom(remoteMemories)
+                        markCloudSyncSucceeded(uid, memoryCount = remoteMemories.count { !it.second })
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    _cloudSyncState.value = _cloudSyncState.value.copy(
+                        status = CloudSyncStatus.ERROR,
+                        errorMessage = FirestoreErrorHandler.toUserFriendlyMessage(e)
+                    )
+                }
+            }
+
+            launch {
+                try {
+                    firestoreCloudSyncRepo.observeMacrosFlow(uid).collect { remoteMacros ->
+                        mergeRemoteMacrosIntoRepo(remoteMacros)
+                        markCloudSyncSucceeded(uid, macroCount = remoteMacros.count { !it.isDeleted })
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    _cloudSyncState.value = _cloudSyncState.value.copy(
+                        status = CloudSyncStatus.ERROR,
+                        errorMessage = FirestoreErrorHandler.toUserFriendlyMessage(e)
+                    )
+                }
+            }
+        }
+    }
+
+    private fun stopCloudSyncListeners() {
+        cloudSyncListenerJob?.cancel()
+        cloudSyncListenerJob = null
+        activeCloudSyncUid = null
+    }
+
+    private suspend fun pushLocalCollectionsToCloud(uid: String) {
+        val displayName = authState.value.user?.displayName?.takeIf { it.isNotBlank() } ?: "AM AI User"
+        firestoreCloudSyncRepo.touchUserSyncHeartbeat(uid, displayName)
+
+        val localTasks = taskDao.getAllIncludingDeleted().filter { it.ownerUid.isBlank() || it.ownerUid == uid }
+        for (task in localTasks) {
+            if (firestoreCloudSyncRepo.upsertTask(uid, task).isSuccess) {
+                taskDao.markSynced(task.syncId, uid, task.updatedAt)
+            }
+        }
+
+        val pendingNotes = noteDao.getPendingSync()
+        for (note in pendingNotes) {
+            if (firestoreCloudSyncRepo.upsertNote(uid, note).isSuccess) {
+                if (!note.isDeleted) {
+                    noteDao.update(note.copy(syncStatus = NoteSyncStatus.SYNCED))
+                }
+            }
+        }
+
+        val allMemories = memoryDao.getAll().first()
+        for (mem in allMemories.take(50)) {
+            firestoreCloudSyncRepo.upsertMemory(uid, mem, deleted = false)
+        }
+
+        val macros = _macros.value
+        val updatedMacros = macros.toMutableList()
+        var macrosChanged = false
+        for (i in updatedMacros.indices) {
+            val macro = updatedMacros[i]
+            if (firestoreCloudSyncRepo.upsertMacro(uid, macro).isSuccess && macro.syncStatus != "synced") {
+                updatedMacros[i] = macro.copy(syncStatus = "synced")
+                macrosChanged = true
+            }
+        }
+        if (macrosChanged) {
+            _macros.value = updatedMacros
+            macroRepository.saveCachedMacros(updatedMacros)
+        }
+    }
+
+    private suspend fun pushTaskToCloudIfSignedIn(task: TaskEntity) {
+        val uid = authRepository.currentFirebaseUid() ?: return
+        val res = firestoreCloudSyncRepo.upsertTask(uid, task)
+        if (res.isSuccess) {
+            taskDao.markSynced(task.syncId, uid, task.updatedAt)
+            markCloudSyncSucceeded(uid)
+        } else {
+            _cloudSyncState.value = _cloudSyncState.value.copy(
+                status = CloudSyncStatus.PENDING,
+                errorMessage = res.exceptionOrNull()?.localizedMessage
+            )
+        }
+    }
+
+    private suspend fun pushNoteToCloudIfSignedIn(note: NoteEntity) {
+        val uid = authRepository.currentFirebaseUid() ?: return
+        val res = firestoreCloudSyncRepo.upsertNote(uid, note)
+        if (res.isSuccess) {
+            if (!note.isDeleted) {
+                noteDao.update(note.copy(syncStatus = NoteSyncStatus.SYNCED))
+            }
+            markCloudSyncSucceeded(uid)
+        } else {
+            _cloudSyncState.value = _cloudSyncState.value.copy(
+                status = CloudSyncStatus.PENDING,
+                errorMessage = res.exceptionOrNull()?.localizedMessage
+            )
+        }
+    }
+
+    private suspend fun pushMemoryToCloudIfSignedIn(memory: MemoryEntity, deleted: Boolean) {
+        val uid = authRepository.currentFirebaseUid() ?: return
+        val res = firestoreCloudSyncRepo.upsertMemory(uid, memory, deleted = deleted)
+        if (res.isSuccess) {
+            markCloudSyncSucceeded(uid)
+        } else {
+            _cloudSyncState.value = _cloudSyncState.value.copy(
+                status = CloudSyncStatus.PENDING,
+                errorMessage = res.exceptionOrNull()?.localizedMessage
+            )
+        }
+    }
+
+    private suspend fun mergeRemoteTasksIntoRoom(uid: String, remoteTasks: List<TaskEntity>) {
+        for (remote in remoteTasks) {
+            val existing = taskDao.getBySyncId(remote.syncId)
+            if (existing == null) {
+                if (!remote.isDeleted) {
+                    val insertedId = taskDao.insert(remote.copy(ownerUid = uid, syncStatus = TaskSyncStatus.SYNCED))
+                    val trigger = remote.triggerAtMillis
+                    if (!remote.isCompleted && trigger != null && trigger > System.currentTimeMillis()) {
+                        ReminderScheduler.scheduleReminder(
+                            context = getApplication(),
+                            taskId = insertedId,
+                            title = remote.title,
+                            dueTime = remote.dueTime,
+                            description = remote.description,
+                            triggerAtMillis = trigger
+                        )
+                    }
+                }
+            } else {
+                val shouldApply = remote.updatedAt > existing.updatedAt ||
+                    (remote.isDeleted && !existing.isDeleted) ||
+                    (remote.updatedAt == existing.updatedAt && existing.syncStatus != TaskSyncStatus.SYNCED)
+                if (shouldApply) {
+                    val merged = remote.copy(
+                        id = existing.id,
+                        ownerUid = uid,
+                        syncStatus = TaskSyncStatus.SYNCED
+                    )
+                    if (merged != existing) {
+                        taskDao.update(merged)
+                        if (merged.isDeleted || merged.isCompleted) {
+                            ReminderScheduler.cancelReminder(getApplication(), existing.id)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private suspend fun mergeRemoteNotesIntoRoom(remoteNotes: List<NoteEntity>) {
+        for (remote in remoteNotes) {
+            val existing = noteDao.getBySyncId(remote.syncId)
+            if (existing == null) {
+                if (!remote.isDeleted) {
+                    noteDao.insert(remote.copy(syncStatus = NoteSyncStatus.SYNCED))
+                }
+            } else {
+                val shouldApply = remote.updatedAt > existing.updatedAt ||
+                    (remote.isDeleted && !existing.isDeleted) ||
+                    (remote.updatedAt == existing.updatedAt && existing.syncStatus != NoteSyncStatus.SYNCED)
+                if (shouldApply) {
+                    val merged = remote.copy(
+                        id = existing.id,
+                        syncStatus = NoteSyncStatus.SYNCED
+                    )
+                    if (merged != existing) {
+                        noteDao.update(merged)
+                    }
+                }
+            }
+        }
+    }
+
+    private suspend fun mergeRemoteMemoriesIntoRoom(remotePairs: List<Pair<MemoryEntity, Boolean>>) {
+        val existingList = memoryDao.getAll().first().toMutableList()
+        for ((remote, deleted) in remotePairs) {
+            val idx = existingList.indexOfFirst {
+                FirestoreDocMapper.memorySyncId(it.category, it.key) ==
+                    FirestoreDocMapper.memorySyncId(remote.category, remote.key)
+            }
+            val existing = if (idx >= 0) existingList[idx] else null
+            if (deleted) {
+                if (existing != null && remote.updatedAt >= existing.updatedAt) {
+                    memoryDao.deleteById(existing.id)
+                    existingList.removeAt(idx)
+                }
+            } else if (existing == null) {
+                val newId = memoryDao.insert(remote)
+                existingList.add(remote.copy(id = newId))
+            } else if (remote.updatedAt > existing.updatedAt) {
+                val updated = remote.copy(id = existing.id)
+                if (updated != existing) {
+                    memoryDao.update(updated)
+                    existingList[idx] = updated
+                }
+            }
+        }
+    }
+
+    private fun mergeRemoteMacrosIntoRepo(remoteMacros: List<VoiceMacro>) {
+        val merged = MacroEngine.mergeMacrosSnapshot(_macros.value, remoteMacros)
+        if (merged != _macros.value) {
+            _macros.value = merged
+            macroRepository.saveCachedMacros(merged)
+        }
+    }
+
+    private fun markCloudSyncSucceeded(
+        uid: String,
+        taskCount: Int? = null,
+        noteCount: Int? = null,
+        memoryCount: Int? = null,
+        macroCount: Int? = null
+    ) {
+        val prev = _cloudSyncState.value
+        _cloudSyncState.value = prev.copy(
+            status = CloudSyncStatus.SYNCED,
+            activeUid = uid,
+            lastSyncedAtMillis = System.currentTimeMillis(),
+            syncedTaskCount = taskCount ?: prev.syncedTaskCount,
+            syncedNoteCount = noteCount ?: prev.syncedNoteCount,
+            syncedMemoryCount = memoryCount ?: prev.syncedMemoryCount,
+            syncedMacroCount = macroCount ?: prev.syncedMacroCount,
+            errorMessage = null
+        )
+    }
+
     fun logoutUser() {
         viewModelScope.launch {
-            authRepository.logout()
+            authRepository.logout(onBeforeSignOut = {
+                stopCloudSyncListeners()
+            })
+            _cloudSyncState.value = CloudSyncUiState(status = CloudSyncStatus.SIGNED_OUT)
             navigateTo(ScreenDestination.AUTH)
         }
     }
 
     fun deleteUserAccount(password: String = "") {
         viewModelScope.launch {
-            val deleted = authRepository.deleteAccount(password)
+            val deleted = authRepository.deleteAccount(
+                password = password,
+                onBeforeDelete = { uid ->
+                    stopCloudSyncListeners()
+                    firestoreCloudSyncRepo.deleteAllUserCloudData(uid)
+                }
+            )
             if (deleted) {
+                _cloudSyncState.value = CloudSyncUiState(status = CloudSyncStatus.SIGNED_OUT)
                 navigateTo(ScreenDestination.AUTH)
             }
         }
@@ -4836,6 +5300,7 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
 
     override fun onCleared() {
         super.onCleared()
+        stopCloudSyncListeners()
         activeChatJob?.cancel()
         musicStudioRepository.stopAudio()
         networkStateManager.release()

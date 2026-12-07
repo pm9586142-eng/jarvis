@@ -29,6 +29,7 @@ import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Bookmarks
+import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DragIndicator
 import androidx.compose.material.icons.filled.Edit
@@ -80,6 +81,7 @@ import androidx.compose.ui.zIndex
 import androidx.core.content.ContextCompat
 import sh.calvin.reorderable.ReorderableColumn
 import com.example.R
+import com.example.data.sync.CloudSyncStatus
 import com.example.features.AutomationRepository
 import com.example.features.MacroEngine
 import com.example.features.MacroStep
@@ -104,6 +106,7 @@ fun MacroBuilderPanel(viewModel: JarvisViewModel) {
     val isRecording by viewModel.isRecordingMacro.collectAsState()
     val recordedSteps by viewModel.recordedMacroSteps.collectAsState()
     val macroStatus by viewModel.macroStatusMessage.collectAsState()
+    val cloudSyncState by viewModel.cloudSyncState.collectAsState()
 
     var editingMacroId by remember { mutableStateOf<String?>(null) }
     var macroName by remember { mutableStateOf("") }
@@ -291,7 +294,10 @@ fun MacroBuilderPanel(viewModel: JarvisViewModel) {
                 }
 
                 IconButton(
-                    onClick = { viewModel.syncMacrosWithServer(silent = false) },
+                    onClick = {
+                        viewModel.syncMacrosWithServer(silent = false)
+                        viewModel.syncCloudNow()
+                    },
                     modifier = Modifier
                         .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                         .testTag("macro_sync_btn")
@@ -303,6 +309,40 @@ fun MacroBuilderPanel(viewModel: JarvisViewModel) {
                         modifier = Modifier.size(18.dp)
                     )
                 }
+            }
+
+            val macroCloudStatusColor = when (cloudSyncState.status) {
+                CloudSyncStatus.SYNCED -> SentinelEmerald
+                CloudSyncStatus.SYNCING -> tokens.accentBright
+                CloudSyncStatus.PENDING -> QuantumGold
+                CloudSyncStatus.ERROR -> AlertCrimson
+                CloudSyncStatus.IDLE, CloudSyncStatus.SIGNED_OUT -> tokens.textMuted
+            }
+            val macroCloudStatusText = when (cloudSyncState.status) {
+                CloudSyncStatus.SYNCING -> "${stringResource(R.string.sync_status_syncing)} • Cloud Macros"
+                CloudSyncStatus.SYNCED -> "${stringResource(R.string.sync_status_synced)} • ${cloudSyncState.syncedMacroCount} Cloud Macro(s)"
+                CloudSyncStatus.PENDING -> "${stringResource(R.string.sync_status_pending)} • Queued for Cloud"
+                CloudSyncStatus.ERROR -> cloudSyncState.errorMessage ?: stringResource(R.string.sync_status_error)
+                CloudSyncStatus.IDLE -> "${stringResource(R.string.sync_status_idle)} • Cloud Ready"
+                CloudSyncStatus.SIGNED_OUT -> "Local cache • Sign in for Cloud Firestore sync"
+            }
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier.testTag("macro_cloud_sync_status")
+            ) {
+                Icon(
+                    imageVector = Icons.Default.CloudDone,
+                    contentDescription = "Cloud macro sync status",
+                    tint = macroCloudStatusColor,
+                    modifier = Modifier.size(13.dp)
+                )
+                Text(
+                    text = macroCloudStatusText,
+                    color = macroCloudStatusColor,
+                    fontSize = 10.5.sp,
+                    fontFamily = FontFamily.Monospace
+                )
             }
 
             Text(

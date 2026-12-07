@@ -83,6 +83,99 @@ service cloud.firestore {
              isValidTimestamp(data.updatedAt);
     }
 
+    function isValidNote(data, userId) {
+      return data.userId is string &&
+             data.userId == userId &&
+             data.userId == request.auth.uid &&
+             data.userId.size() >= 1 &&
+             data.userId.size() <= 128 &&
+             data.title is string &&
+             data.title.size() >= 1 &&
+             data.title.size() <= 200 &&
+             data.content is string &&
+             data.content.size() <= 10000 &&
+             data.category is string &&
+             data.category.size() >= 1 &&
+             data.category.size() <= 32 &&
+             data.pinned is bool &&
+             data.deleted is bool &&
+             data.clientCreatedAtMillis is int &&
+             data.clientCreatedAtMillis >= 0 &&
+             data.clientUpdatedAtMillis is int &&
+             data.clientUpdatedAtMillis >= 0 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidMemory(data, userId) {
+      return data.userId is string &&
+             data.userId == userId &&
+             data.userId == request.auth.uid &&
+             data.userId.size() >= 1 &&
+             data.userId.size() <= 128 &&
+             data.key is string &&
+             data.key.size() >= 1 &&
+             data.key.size() <= 120 &&
+             data.category is string &&
+             data.category.size() >= 4 &&
+             data.category.size() <= 20 &&
+             data.category in ['PREFERENCE', 'PROJECT', 'INSTRUCTION', 'TOPIC', 'DECISION', 'COMMAND', 'FACT'] &&
+             data.content is string &&
+             data.content.size() >= 1 &&
+             data.content.size() <= 1000 &&
+             data.importance is int &&
+             data.importance >= 1 &&
+             data.importance <= 5 &&
+             data.deleted is bool &&
+             data.clientCreatedAtMillis is int &&
+             data.clientCreatedAtMillis >= 0 &&
+             data.clientUpdatedAtMillis is int &&
+             data.clientUpdatedAtMillis >= 0 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidMacroStepMap(step) {
+      return step is map &&
+             step.keys().hasAll(['id', 'type', 'label', 'target']) &&
+             step.keys().hasOnly(['id', 'type', 'label', 'target', 'param']) &&
+             step.id is string && step.id.size() >= 1 && step.id.size() <= 128 &&
+             step.type is string && step.type.size() >= 4 && step.type.size() <= 32 &&
+             step.type in ['OPEN_SCREEN', 'SMART_HOME_SCENE', 'SMART_HOME_DEVICE', 'AI_PROMPT', 'OPEN_WEBSITE', 'SPEAK_STATUS'] &&
+             step.label is string && step.label.size() <= 200 &&
+             step.target is string && step.target.size() >= 1 && step.target.size() <= 500 &&
+             (!('param' in step) || step.param == null || (step.param is string && step.param.size() <= 500));
+    }
+
+    function isValidMacro(data, userId) {
+      return data.userId is string &&
+             data.userId == userId &&
+             data.userId == request.auth.uid &&
+             data.userId.size() >= 1 &&
+             data.userId.size() <= 128 &&
+             data.name is string &&
+             data.name.size() >= 1 &&
+             data.name.size() <= 120 &&
+             data.triggerKeyword is string &&
+             data.triggerKeyword.size() >= 1 &&
+             data.triggerKeyword.size() <= 120 &&
+             data.enabled is bool &&
+             data.deleted is bool &&
+             data.steps is list &&
+             (data.deleted || data.steps.size() >= 1) &&
+             data.steps.size() <= 25 &&
+             (data.steps.size() == 0 || isValidMacroStepMap(data.steps[0])) &&
+             data.runCount is int &&
+             data.runCount >= 0 &&
+             (!('lastRunAtMillis' in data) || data.lastRunAtMillis == null || (data.lastRunAtMillis is int && data.lastRunAtMillis >= 0)) &&
+             data.clientCreatedAtMillis is int &&
+             data.clientCreatedAtMillis >= 0 &&
+             data.clientUpdatedAtMillis is int &&
+             data.clientUpdatedAtMillis >= 0 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
     // --- COLLECTION RULES ---
     match /users/{userId} {
       allow get: if isOwner(userId) && isValidId(userId);
@@ -204,6 +297,267 @@ service cloud.firestore {
                          );
 
         allow delete: if isOwner(userId) && isValidId(userId) && isValidId(taskId);
+      }
+
+      match /notes/{noteId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(noteId);
+        allow list: if isOwner(userId) && isValidId(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(userId) &&
+                         isValidId(noteId) &&
+                         incoming().keys().hasAll([
+                           'userId',
+                           'title',
+                           'content',
+                           'category',
+                           'pinned',
+                           'deleted',
+                           'clientCreatedAtMillis',
+                           'clientUpdatedAtMillis',
+                           'createdAt',
+                           'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId',
+                           'title',
+                           'content',
+                           'category',
+                           'pinned',
+                           'deleted',
+                           'clientCreatedAtMillis',
+                           'clientUpdatedAtMillis',
+                           'createdAt',
+                           'updatedAt'
+                         ]) &&
+                         isValidNote(incoming(), userId);
+
+        allow update: if isOwner(userId) &&
+                         isValidId(userId) &&
+                         isValidId(noteId) &&
+                         isValidNote(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().clientCreatedAtMillis == existing().clientCreatedAtMillis &&
+                         !existing().deleted &&
+                         incoming().keys().hasOnly([
+                           'userId',
+                           'title',
+                           'content',
+                           'category',
+                           'pinned',
+                           'deleted',
+                           'clientCreatedAtMillis',
+                           'clientUpdatedAtMillis',
+                           'createdAt',
+                           'updatedAt'
+                         ]) &&
+                         (
+                           // Action: Active note edit or pin toggle
+                           (
+                             !incoming().deleted &&
+                             incoming().diff(existing()).affectedKeys().hasOnly([
+                               'title',
+                               'content',
+                               'category',
+                               'pinned',
+                               'clientUpdatedAtMillis',
+                               'updatedAt'
+                             ])
+                           ) ||
+                           // Action: Terminal soft-delete tombstone sync
+                           (
+                             incoming().deleted == true &&
+                             incoming().diff(existing()).affectedKeys().hasOnly([
+                               'title',
+                               'content',
+                               'category',
+                               'pinned',
+                               'deleted',
+                               'clientUpdatedAtMillis',
+                               'updatedAt'
+                             ])
+                           )
+                         );
+
+        allow delete: if isOwner(userId) && isValidId(userId) && isValidId(noteId);
+      }
+
+      match /memories/{memoryId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(memoryId);
+        allow list: if isOwner(userId) && isValidId(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(userId) &&
+                         isValidId(memoryId) &&
+                         incoming().keys().hasAll([
+                           'userId',
+                           'key',
+                           'category',
+                           'content',
+                           'importance',
+                           'deleted',
+                           'clientCreatedAtMillis',
+                           'clientUpdatedAtMillis',
+                           'createdAt',
+                           'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId',
+                           'key',
+                           'category',
+                           'content',
+                           'importance',
+                           'deleted',
+                           'clientCreatedAtMillis',
+                           'clientUpdatedAtMillis',
+                           'createdAt',
+                           'updatedAt'
+                         ]) &&
+                         isValidMemory(incoming(), userId);
+
+        allow update: if isOwner(userId) &&
+                         isValidId(userId) &&
+                         isValidId(memoryId) &&
+                         isValidMemory(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().clientCreatedAtMillis == existing().clientCreatedAtMillis &&
+                         !existing().deleted &&
+                         incoming().keys().hasOnly([
+                           'userId',
+                           'key',
+                           'category',
+                           'content',
+                           'importance',
+                           'deleted',
+                           'clientCreatedAtMillis',
+                           'clientUpdatedAtMillis',
+                           'createdAt',
+                           'updatedAt'
+                         ]) &&
+                         (
+                           // Action: Active memory edit or deduplication merge
+                           (
+                             !incoming().deleted &&
+                             incoming().diff(existing()).affectedKeys().hasOnly([
+                               'key',
+                               'category',
+                               'content',
+                               'importance',
+                               'clientUpdatedAtMillis',
+                               'updatedAt'
+                             ])
+                           ) ||
+                           // Action: Terminal soft-delete tombstone sync
+                           (
+                             incoming().deleted == true &&
+                             incoming().diff(existing()).affectedKeys().hasOnly([
+                               'key',
+                               'category',
+                               'content',
+                               'importance',
+                               'deleted',
+                               'clientUpdatedAtMillis',
+                               'updatedAt'
+                             ])
+                           )
+                         );
+
+        allow delete: if isOwner(userId) && isValidId(userId) && isValidId(memoryId);
+      }
+
+      match /macros/{macroId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(macroId);
+        allow list: if isOwner(userId) && isValidId(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(userId) &&
+                         isValidId(macroId) &&
+                         incoming().keys().hasAll([
+                           'userId',
+                           'name',
+                           'triggerKeyword',
+                           'enabled',
+                           'steps',
+                           'runCount',
+                           'deleted',
+                           'clientCreatedAtMillis',
+                           'clientUpdatedAtMillis',
+                           'createdAt',
+                           'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId',
+                           'name',
+                           'triggerKeyword',
+                           'enabled',
+                           'steps',
+                           'runCount',
+                           'lastRunAtMillis',
+                           'deleted',
+                           'clientCreatedAtMillis',
+                           'clientUpdatedAtMillis',
+                           'createdAt',
+                           'updatedAt'
+                         ]) &&
+                         isValidMacro(incoming(), userId);
+
+        allow update: if isOwner(userId) &&
+                         isValidId(userId) &&
+                         isValidId(macroId) &&
+                         isValidMacro(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().clientCreatedAtMillis == existing().clientCreatedAtMillis &&
+                         !existing().deleted &&
+                         incoming().keys().hasOnly([
+                           'userId',
+                           'name',
+                           'triggerKeyword',
+                           'enabled',
+                           'steps',
+                           'runCount',
+                           'lastRunAtMillis',
+                           'deleted',
+                           'clientCreatedAtMillis',
+                           'clientUpdatedAtMillis',
+                           'createdAt',
+                           'updatedAt'
+                         ]) &&
+                         (
+                           // Action: Active macro edit, step reorder, toggle, or execution counter update
+                           (
+                             !incoming().deleted &&
+                             incoming().diff(existing()).affectedKeys().hasOnly([
+                               'name',
+                               'triggerKeyword',
+                               'enabled',
+                               'steps',
+                               'runCount',
+                               'lastRunAtMillis',
+                               'clientUpdatedAtMillis',
+                               'updatedAt'
+                             ])
+                           ) ||
+                           // Action: Terminal soft-delete tombstone sync
+                           (
+                             incoming().deleted == true &&
+                             incoming().diff(existing()).affectedKeys().hasOnly([
+                               'name',
+                               'triggerKeyword',
+                               'enabled',
+                               'steps',
+                               'runCount',
+                               'lastRunAtMillis',
+                               'deleted',
+                               'clientUpdatedAtMillis',
+                               'updatedAt'
+                             ])
+                           )
+                         );
+
+        allow delete: if isOwner(userId) && isValidId(userId) && isValidId(macroId);
       }
     }
   }

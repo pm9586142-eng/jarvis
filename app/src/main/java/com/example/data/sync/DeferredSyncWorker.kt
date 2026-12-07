@@ -4,19 +4,23 @@ import android.content.Context
 import android.util.Log
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
+import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.ExistingWorkPolicy
 import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.example.BuildConfig
 import com.example.data.db.JarvisDatabase
 import com.example.data.db.NoteSyncStatus
 import com.example.data.db.TaskSyncStatus
+import com.example.security.NetworkPolicyGuard.withNetworkPolicyGuard
+import com.google.firebase.Firebase
+import com.google.firebase.auth.auth
 import kotlinx.coroutines.flow.first
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
-import com.example.security.NetworkPolicyGuard.withNetworkPolicyGuard
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
@@ -36,17 +40,6 @@ class DeferredSyncWorker(
         .build()
 
     override suspend fun doWork(): Result {
-        val backendUrl = try {
-            BuildConfig.BACKEND_URL.trim().takeUnless {
-                it.isBlank() || it.equals("UNSET", true) || it.equals("NONE", true)
-            }.orEmpty().trimEnd('/')
-        } catch (_: Exception) {
-            ""
-        }
-        if (backendUrl.isBlank()) {
-            return Result.success()
-        }
-
         val db = JarvisDatabase.getDatabase(applicationContext)
         val taskDao = db.taskDao()
         val noteDao = db.noteDao()
@@ -55,6 +48,64 @@ class DeferredSyncWorker(
         val pendingTasks = taskDao.getPendingSyncTasks()
         val pendingNotes = noteDao.getPendingSync()
         val allMemories = memoryDao.getAll().first()
+
+        var firestoreSyncedOk = true
+        val fbUser = runCatching { Firebase.auth.currentUser }.getOrNull()
+        if (fbUser != null) {
+            val uid = fbUser.uid
+            val cloudRepo = FirestoreCloudSyncRepository(applicationContext)
+            val displayName = fbUser.displayName?.takeIf { it.isNotBlank() }
+                ?: fbUser.email?.substringBefore('@')
+                ?: "AM AI User"
+            cloudRepo.touchUserSyncHeartbeat(uid, displayName)
+
+            for (task in pendingTasks) {
+                if (task.ownerUid.isNotBlank() && task.ownerUid != uid) continue
+                val res = cloudRepo.upsertTask(uid, task)
+                if (res.isSuccess) {
+                    if (task.isDeleted) {
+                        taskDao.markSynced(task.syncId, uid, task.updatedAt)
+                    } else {
+                        taskDao.markSynced(task.syncId, uid, task.updatedAt)
+                    }
+                } else {
+                    firestoreSyncedOk = false
+                }
+            }
+
+            for (note in pendingNotes) {
+                val res = cloudRepo.upsertNote(uid, note)
+                if (res.isSuccess) {
+                    if (note.isDeleted) {
+                        noteDao.delete(note)
+                    } else {
+                        noteDao.update(note.copy(syncStatus = NoteSyncStatus.SYNCED))
+                    }
+                } else {
+                    firestoreSyncedOk = false
+                }
+            }
+
+            for (memory in allMemories.take(50)) {
+                if (cloudRepo.upsertMemory(uid, memory, deleted = false).isFailure) {
+                    firestoreSyncedOk = false
+                }
+            }
+
+            val cutoff = System.currentTimeMillis() - TimeUnit.DAYS.toMillis(30)
+            taskDao.purgeOldSyncedTombstones(cutoff)
+        }
+
+        val backendUrl = try {
+            BuildConfig.BACKEND_URL.trim().takeUnless {
+                it.isBlank() || it.equals("UNSET", true) || it.equals("NONE", true)
+            }.orEmpty().trimEnd('/')
+        } catch (_: Exception) {
+            ""
+        }
+        if (backendUrl.isBlank()) {
+            return if (firestoreSyncedOk) Result.success() else Result.retry()
+        }
 
         val payload = JSONObject().apply {
             put("tasks", JSONArray().apply {
@@ -137,7 +188,7 @@ class DeferredSyncWorker(
                         noteDao.update(note.copy(syncStatus = NoteSyncStatus.SYNCED))
                     }
                 }
-                Result.success()
+                if (firestoreSyncedOk) Result.success() else Result.retry()
             }
         } catch (e: Exception) {
             Log.w("DeferredSyncWorker", "Deferred sync deferred again: ${e.message}")
@@ -147,6 +198,7 @@ class DeferredSyncWorker(
 
     companion object {
         private const val UNIQUE_WORK_NAME = "am_ai_deferred_sync"
+        private const val PERIODIC_WORK_NAME = "am_ai_periodic_cloud_sync"
 
         fun enqueueWhenConnected(context: Context) {
             try {
@@ -158,6 +210,21 @@ class DeferredSyncWorker(
                     .build()
                 WorkManager.getInstance(context.applicationContext)
                     .enqueueUniqueWork(UNIQUE_WORK_NAME, ExistingWorkPolicy.REPLACE, work)
+            } catch (_: Exception) {
+                // Unit test environments without initialized WorkManager skip cleanly
+            }
+        }
+
+        fun schedulePeriodic(context: Context) {
+            try {
+                val constraints = Constraints.Builder()
+                    .setRequiredNetworkType(NetworkType.CONNECTED)
+                    .build()
+                val work = PeriodicWorkRequestBuilder<DeferredSyncWorker>(15, TimeUnit.MINUTES)
+                    .setConstraints(constraints)
+                    .build()
+                WorkManager.getInstance(context.applicationContext)
+                    .enqueueUniquePeriodicWork(PERIODIC_WORK_NAME, ExistingPeriodicWorkPolicy.KEEP, work)
             } catch (_: Exception) {
                 // Unit test environments without initialized WorkManager skip cleanly
             }

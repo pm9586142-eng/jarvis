@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -27,6 +28,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.Download
@@ -34,6 +36,7 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Sort
+import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.filled.UploadFile
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -44,6 +47,9 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.ui.res.stringResource
+import com.example.R
+import com.example.data.sync.CloudSyncStatus
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -100,6 +106,8 @@ fun MemoryVaultScreen(viewModel: JarvisViewModel) {
     val importPreview by viewModel.backupImportPreview.collectAsState()
     val backupStatus by viewModel.backupStatusMessage.collectAsState()
     val memoryActionError by viewModel.memoryActionError.collectAsState()
+    val cloudSyncState by viewModel.cloudSyncState.collectAsState()
+    val authState by viewModel.authState.collectAsState()
 
     var searchQuery by remember { mutableStateOf("") }
     var selectedCategory by remember { mutableStateOf("ALL") }
@@ -162,23 +170,69 @@ fun MemoryVaultScreen(viewModel: JarvisViewModel) {
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // Privacy & Local Persistence Status Shield
+            // Privacy & Cloud Firestore Persistence Status Shield
+            val vaultShieldColor = when (cloudSyncState.status) {
+                CloudSyncStatus.ERROR -> AlertCrimson
+                CloudSyncStatus.SYNCING -> IceBlueBright
+                CloudSyncStatus.PENDING -> QuantumGold
+                else -> SentinelEmerald
+            }
+            val vaultShieldText = when (cloudSyncState.status) {
+                CloudSyncStatus.SYNCING -> "Syncing Memory Vault with Cloud Firestore…"
+                CloudSyncStatus.SYNCED -> "Firestore Cloud Vault Active (${cloudSyncState.syncedMemoryCount} synced) • Secrets blocked"
+                CloudSyncStatus.PENDING -> "Cloud Sync Pending • Local Room Vault queuing updates • Secrets blocked"
+                CloudSyncStatus.ERROR -> cloudSyncState.errorMessage ?: "Cloud Vault Sync Error • Local Room Vault active"
+                CloudSyncStatus.IDLE -> "Cloud Vault Standby • Local Room Vault active • Secrets blocked"
+                CloudSyncStatus.SIGNED_OUT -> "Local Room Vault Active • Sign in with Google for Cloud Sync • Secrets blocked"
+            }
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(SentinelEmerald.copy(alpha = 0.1f), RoundedCornerShape(10.dp))
-                    .border(1.dp, SentinelEmerald.copy(alpha = 0.35f), RoundedCornerShape(10.dp))
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                    .background(vaultShieldColor.copy(alpha = 0.1f), RoundedCornerShape(10.dp))
+                    .border(1.dp, vaultShieldColor.copy(alpha = 0.35f), RoundedCornerShape(10.dp))
+                    .padding(horizontal = 12.dp, vertical = 6.dp)
+                    .testTag("memory_cloud_sync_banner"),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Icon(Icons.Default.Lock, contentDescription = "Privacy Guard", tint = SentinelEmerald, modifier = Modifier.size(16.dp))
-                Text(
-                    text = "Local Room Vault Active • Conflict auto-merge on • Secrets & passwords blocked",
-                    color = SentinelEmerald,
-                    fontSize = 10.5.sp,
-                    fontFamily = FontFamily.Monospace
+                Icon(
+                    imageVector = if (cloudSyncState.status == CloudSyncStatus.SIGNED_OUT) Icons.Default.Lock else Icons.Default.CloudDone,
+                    contentDescription = "Privacy and Cloud Guard",
+                    tint = vaultShieldColor,
+                    modifier = Modifier.size(16.dp)
                 )
+                Text(
+                    text = vaultShieldText,
+                    color = vaultShieldColor,
+                    fontSize = 10.5.sp,
+                    fontFamily = FontFamily.Monospace,
+                    modifier = Modifier.weight(1f)
+                )
+                if (cloudSyncState.status == CloudSyncStatus.SIGNED_OUT && authState.user == null) {
+                    TextButton(
+                        onClick = { viewModel.signInWithGoogle(context) },
+                        modifier = Modifier
+                            .defaultMinSize(minHeight = 48.dp)
+                            .testTag("memory_cloud_signin_btn")
+                    ) {
+                        Text("SIGN IN", color = IceBlueBright, fontSize = 10.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold)
+                    }
+                } else {
+                    IconButton(
+                        onClick = { viewModel.syncCloudNow() },
+                        enabled = cloudSyncState.status != CloudSyncStatus.SYNCING,
+                        modifier = Modifier
+                            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                            .testTag("memory_cloud_sync_btn")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Sync,
+                            contentDescription = stringResource(R.string.sync_now_button),
+                            tint = vaultShieldColor,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                }
             }
 
             memoryActionError?.let { err ->

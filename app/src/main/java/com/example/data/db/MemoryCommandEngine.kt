@@ -9,7 +9,8 @@ data class MemoryCommandResult(
     val handled: Boolean,
     val replyText: String = "",
     val savedBannerSummary: String? = null,
-    val savedIds: List<Long> = emptyList()
+    val savedIds: List<Long> = emptyList(),
+    val deletedMemory: MemoryEntity? = null
 )
 
 object MemoryCommandEngine {
@@ -335,7 +336,8 @@ object MemoryCommandEngine {
                 if (!stillExists) {
                     MemoryCommandResult(
                         handled = true,
-                        replyText = "Deleted memory **[${target.category}] ${target.key}** from your vault, Sir."
+                        replyText = "Deleted memory **[${target.category}] ${target.key}** from your vault, Sir.",
+                        deletedMemory = target
                     )
                 } else {
                     MemoryCommandResult(

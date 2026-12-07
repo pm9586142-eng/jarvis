@@ -40,6 +40,74 @@ function validTaskCreatePayload(userId, overrides = {}) {
   };
 }
 
+function validNoteCreatePayload(userId, overrides = {}) {
+  const nowMs = Date.now() - 5000;
+  const ts = pastDate(5000);
+  return {
+    userId,
+    title: "Architecture Specs",
+    content: "Sync tasks, notes, memories, and macros via Firestore.",
+    category: "GENERAL",
+    pinned: true,
+    deleted: false,
+    clientCreatedAtMillis: nowMs,
+    clientUpdatedAtMillis: nowMs,
+    createdAt: ts,
+    updatedAt: ts,
+    ...overrides,
+  };
+}
+
+function validMemoryCreatePayload(userId, overrides = {}) {
+  const nowMs = Date.now() - 5000;
+  const ts = pastDate(5000);
+  return {
+    userId,
+    key: "Preferred Language",
+    category: "PREFERENCE",
+    content: "Respond concisely in English with Hinglish support.",
+    importance: 4,
+    deleted: false,
+    clientCreatedAtMillis: nowMs,
+    clientUpdatedAtMillis: nowMs,
+    createdAt: ts,
+    updatedAt: ts,
+    ...overrides,
+  };
+}
+
+function validMacroCreatePayload(userId, overrides = {}) {
+  const nowMs = Date.now() - 5000;
+  const ts = pastDate(5000);
+  return {
+    userId,
+    name: "Focus Protocol",
+    triggerKeyword: "focus mode",
+    enabled: true,
+    steps: [
+      {
+        id: "step_1",
+        type: "OPEN_SCREEN",
+        label: "Open Smart Home",
+        target: "smart_home",
+      },
+      {
+        id: "step_2",
+        type: "SMART_HOME_SCENE",
+        label: "Set Lights to Focus",
+        target: "focus",
+      },
+    ],
+    runCount: 0,
+    deleted: false,
+    clientCreatedAtMillis: nowMs,
+    clientUpdatedAtMillis: nowMs,
+    createdAt: ts,
+    updatedAt: ts,
+    ...overrides,
+  };
+}
+
 function validProfilePayload(userId, overrides = {}) {
   const ts = pastDate(5000);
   return {
@@ -78,20 +146,26 @@ beforeEach(async () => {
 
 // --- UNAUTHENTICATED DENIAL ---
 
-test("Unauthenticated user: cannot read, list, or write users or tasks", async () => {
+test("Unauthenticated user: cannot read, list, or write users, tasks, notes, memories, or macros", async () => {
   const unauthDb = testEnv.unauthenticatedContext().firestore();
-  await assertFails(unauthDb.collection("users").doc(ALICE_UID).get());
+  const aliceDoc = unauthDb.collection("users").doc(ALICE_UID);
+  await assertFails(aliceDoc.get());
   await assertFails(unauthDb.collection("users").get());
+  await assertFails(aliceDoc.collection("tasks").get());
+  await assertFails(aliceDoc.collection("notes").get());
+  await assertFails(aliceDoc.collection("memories").get());
+  await assertFails(aliceDoc.collection("macros").get());
   await assertFails(
-    unauthDb.collection("users").doc(ALICE_UID).collection("tasks").get()
+    aliceDoc.collection("tasks").doc("task_1").set(validTaskCreatePayload(ALICE_UID))
   );
   await assertFails(
-    unauthDb
-      .collection("users")
-      .doc(ALICE_UID)
-      .collection("tasks")
-      .doc("task_1")
-      .set(validTaskCreatePayload(ALICE_UID))
+    aliceDoc.collection("notes").doc("note_1").set(validNoteCreatePayload(ALICE_UID))
+  );
+  await assertFails(
+    aliceDoc.collection("memories").doc("mem_1").set(validMemoryCreatePayload(ALICE_UID))
+  );
+  await assertFails(
+    aliceDoc.collection("macros").doc("macro_1").set(validMacroCreatePayload(ALICE_UID))
   );
 });
 
@@ -101,16 +175,10 @@ test("Authenticated owner: valid user sync profile create and heartbeat update s
   const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
   const profileRef = aliceDb.collection("users").doc(ALICE_UID);
 
-  // Listing /users is always denied
   await assertFails(aliceDb.collection("users").get());
-
-  // Create sync profile
   await assertSucceeds(profileRef.set(validProfilePayload(ALICE_UID)));
-
-  // Read own sync profile
   await assertSucceeds(profileRef.get());
 
-  // Heartbeat update preserves immutable userId & createdAt
   await assertSucceeds(
     profileRef.update({
       displayName: "Commander Stark",
@@ -119,7 +187,6 @@ test("Authenticated owner: valid user sync profile create and heartbeat update s
     })
   );
 
-  // Reject ghost field injection
   await assertFails(
     profileRef.update({
       isAdmin: true,
@@ -127,7 +194,6 @@ test("Authenticated owner: valid user sync profile create and heartbeat update s
     })
   );
 
-  // Reject createdAt mutation
   await assertFails(
     profileRef.update({
       createdAt: pastDate(500),
@@ -136,20 +202,17 @@ test("Authenticated owner: valid user sync profile create and heartbeat update s
   );
 });
 
-// --- OWNER TASK LIFECYCLE (MIRRORING KOTLIN REPOSITORY) ---
+// --- OWNER TASK LIFECYCLE ---
 
 test("Authenticated owner: valid Kotlin task create, partial update, snooze, tombstone delete, and list succeed", async () => {
   const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
   const tasksCol = aliceDb.collection("users").doc(ALICE_UID).collection("tasks");
 
-  // Empty user-scoped subcollection list query must succeed (no existing() access in allow list)
   await assertSucceeds(tasksCol.get());
 
-  // Create without optional triggerAtMillis (mirrors filterValues { it != null })
   const taskRef = tasksCol.doc("task_sync_001");
   await assertSucceeds(taskRef.set(validTaskCreatePayload(ALICE_UID)));
 
-  // Create with optional triggerAtMillis
   const reminderRef = tasksCol.doc("task_sync_002");
   await assertSucceeds(
     reminderRef.set(
@@ -161,7 +224,6 @@ test("Authenticated owner: valid Kotlin task create, partial update, snooze, tom
     )
   );
 
-  // Partial update: toggle completion + snooze update (mirrors TaskCloudRepository.toUpdateMap)
   await assertSucceeds(
     taskRef.update({
       title: "Review Mark 85 Flight Telemetry",
@@ -176,7 +238,6 @@ test("Authenticated owner: valid Kotlin task create, partial update, snooze, tom
     })
   );
 
-  // Partial update clearing optional triggerAtMillis to null
   await assertSucceeds(
     taskRef.update({
       triggerAtMillis: null,
@@ -186,11 +247,9 @@ test("Authenticated owner: valid Kotlin task create, partial update, snooze, tom
     })
   );
 
-  // Subcollection list + get succeed for owner
   await assertSucceeds(tasksCol.get());
   await assertSucceeds(taskRef.get());
 
-  // Terminal soft-delete tombstone sync succeeds
   await assertSucceeds(
     taskRef.update({
       deleted: true,
@@ -199,7 +258,6 @@ test("Authenticated owner: valid Kotlin task create, partial update, snooze, tom
     })
   );
 
-  // Terminal state lock: further updates after deleted == true must fail
   await assertFails(
     taskRef.update({
       title: "Resurrected task",
@@ -209,40 +267,136 @@ test("Authenticated owner: valid Kotlin task create, partial update, snooze, tom
     })
   );
 
-  // Owner can still hard-delete own document
   await assertSucceeds(taskRef.delete());
+});
+
+// --- OWNER NOTES, MEMORIES, AND MACROS LIFECYCLE ---
+
+test("Authenticated owner: notes, memories, and macros CRUD, list, reorder update, and tombstone lock succeed", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const aliceDoc = aliceDb.collection("users").doc(ALICE_UID);
+
+  // Notes
+  const notesCol = aliceDoc.collection("notes");
+  await assertSucceeds(notesCol.get());
+  const noteRef = notesCol.doc("note_001");
+  await assertSucceeds(noteRef.set(validNoteCreatePayload(ALICE_UID)));
+  await assertSucceeds(
+    noteRef.update({
+      pinned: false,
+      content: "Updated architectural brief",
+      clientUpdatedAtMillis: Date.now() - 500,
+      updatedAt: pastDate(500),
+    })
+  );
+  await assertSucceeds(
+    noteRef.update({
+      deleted: true,
+      clientUpdatedAtMillis: Date.now() - 200,
+      updatedAt: pastDate(200),
+    })
+  );
+  await assertFails(
+    noteRef.update({
+      title: "After delete",
+      updatedAt: pastDate(100),
+    })
+  );
+
+  // Memories
+  const memoriesCol = aliceDoc.collection("memories");
+  await assertSucceeds(memoriesCol.get());
+  const memRef = memoriesCol.doc("mem_abc123");
+  await assertSucceeds(memRef.set(validMemoryCreatePayload(ALICE_UID)));
+  await assertSucceeds(
+    memRef.update({
+      importance: 5,
+      content: "Respond concisely with tactical HUD details.",
+      clientUpdatedAtMillis: Date.now() - 500,
+      updatedAt: pastDate(500),
+    })
+  );
+  await assertFails(
+    memoriesCol.doc("mem_bad_imp").set(validMemoryCreatePayload(ALICE_UID, { importance: 9 }))
+  );
+  await assertFails(
+    memoriesCol.doc("mem_bad_cat").set(validMemoryCreatePayload(ALICE_UID, { category: "SECRET" }))
+  );
+
+  // Macros
+  const macrosCol = aliceDoc.collection("macros");
+  await assertSucceeds(macrosCol.get());
+  const macroRef = macrosCol.doc("macro_001");
+  await assertSucceeds(macroRef.set(validMacroCreatePayload(ALICE_UID)));
+  await assertSucceeds(
+    macroRef.update({
+      enabled: false,
+      runCount: 3,
+      lastRunAtMillis: Date.now() - 1000,
+      steps: [
+        {
+          id: "step_2",
+          type: "SMART_HOME_SCENE",
+          label: "Set Lights to Focus",
+          target: "focus",
+        },
+        {
+          id: "step_1",
+          type: "OPEN_SCREEN",
+          label: "Open Smart Home",
+          target: "smart_home",
+        },
+      ],
+      clientUpdatedAtMillis: Date.now() - 400,
+      updatedAt: pastDate(400),
+    })
+  );
+  await assertFails(
+    macrosCol.doc("macro_empty_active").set(validMacroCreatePayload(ALICE_UID, { steps: [] }))
+  );
+  await assertFails(
+    macrosCol.doc("macro_ghost").set({
+      ...validMacroCreatePayload(ALICE_UID),
+      id: "macro_ghost",
+    })
+  );
 });
 
 // --- CROSS-USER ISOLATION ---
 
-test("Authenticated user: cannot read, list, create, update, or delete another user's profile or tasks", async () => {
+test("Authenticated user: cannot read, list, create, update, or delete another user's profile, tasks, notes, memories, or macros", async () => {
   await testEnv.withSecurityRulesDisabled(async (context) => {
     const db = context.firestore();
-    await db.collection("users").doc(BOB_UID).set(validProfilePayload(BOB_UID));
-    await db
-      .collection("users")
-      .doc(BOB_UID)
-      .collection("tasks")
-      .doc("bob_task_1")
-      .set(validTaskCreatePayload(BOB_UID));
+    const bobDoc = db.collection("users").doc(BOB_UID);
+    await bobDoc.set(validProfilePayload(BOB_UID));
+    await bobDoc.collection("tasks").doc("bob_task_1").set(validTaskCreatePayload(BOB_UID));
+    await bobDoc.collection("notes").doc("bob_note_1").set(validNoteCreatePayload(BOB_UID));
+    await bobDoc.collection("memories").doc("bob_mem_1").set(validMemoryCreatePayload(BOB_UID));
+    await bobDoc.collection("macros").doc("bob_macro_1").set(validMacroCreatePayload(BOB_UID));
   });
 
   const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
-  const bobTasks = aliceDb.collection("users").doc(BOB_UID).collection("tasks");
+  const bobDoc = aliceDb.collection("users").doc(BOB_UID);
 
-  await assertFails(aliceDb.collection("users").doc(BOB_UID).get());
-  await assertFails(bobTasks.get());
-  await assertFails(bobTasks.doc("bob_task_1").get());
+  await assertFails(bobDoc.get());
+  for (const col of ["tasks", "notes", "memories", "macros"]) {
+    await assertFails(bobDoc.collection(col).get());
+  }
+  await assertFails(bobDoc.collection("tasks").doc("bob_task_1").get());
+  await assertFails(bobDoc.collection("notes").doc("bob_note_1").get());
+  await assertFails(bobDoc.collection("memories").doc("bob_mem_1").get());
+  await assertFails(bobDoc.collection("macros").doc("bob_macro_1").get());
+
   await assertFails(
-    bobTasks.doc("bob_task_1").update({
+    bobDoc.collection("notes").doc("bob_note_1").update({
       title: "Hijacked",
       updatedAt: pastDate(500),
     })
   );
   await assertFails(
-    bobTasks.doc("injected_task").set(validTaskCreatePayload(ALICE_UID))
+    bobDoc.collection("macros").doc("injected_macro").set(validMacroCreatePayload(ALICE_UID))
   );
-  await assertFails(bobTasks.doc("bob_task_1").delete());
+  await assertFails(bobDoc.collection("memories").doc("bob_mem_1").delete());
 });
 
 // --- RED TEAM: SCHEMA, SHADOW UPDATE, TIMESTAMP & POISONING GUARDS ---
@@ -251,7 +405,6 @@ test("Red team guards: reject ghost fields, @DocumentId id key, future timestamp
   const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
   const tasksCol = aliceDb.collection("users").doc(ALICE_UID).collection("tasks");
 
-  // Reject @DocumentId "id" field inside document payload on create
   await assertFails(
     tasksCol.doc("task_bad_id_key").set({
       id: "task_bad_id_key",
@@ -259,7 +412,6 @@ test("Red team guards: reject ghost fields, @DocumentId id key, future timestamp
     })
   );
 
-  // Reject shadow/ghost field on create
   await assertFails(
     tasksCol.doc("task_ghost").set({
       ...validTaskCreatePayload(ALICE_UID),
@@ -267,12 +419,10 @@ test("Red team guards: reject ghost fields, @DocumentId id key, future timestamp
     })
   );
 
-  // Reject identity spoofing (userId != auth.uid)
   await assertFails(
     tasksCol.doc("task_spoof").set(validTaskCreatePayload(BOB_UID))
   );
 
-  // Reject tampered future timestamp
   await assertFails(
     tasksCol.doc("task_future").set(
       validTaskCreatePayload(ALICE_UID, {
@@ -282,37 +432,31 @@ test("Red team guards: reject ghost fields, @DocumentId id key, future timestamp
     )
   );
 
-  // Reject invalid priority enum casing
   await assertFails(
     tasksCol.doc("task_bad_priority").set(
       validTaskCreatePayload(ALICE_UID, { priority: "high" })
     )
   );
 
-  // Reject invalid category enum
   await assertFails(
     tasksCol.doc("task_bad_cat").set(
       validTaskCreatePayload(ALICE_UID, { category: "UNKNOWN" })
     )
   );
 
-  // Reject oversized title (> 200 chars)
   await assertFails(
     tasksCol.doc("task_long_title").set(
       validTaskCreatePayload(ALICE_UID, { title: "A".repeat(201) })
     )
   );
 
-  // Reject invalid document ID with illegal characters
   await assertFails(
     tasksCol.doc("bad task id!").set(validTaskCreatePayload(ALICE_UID))
   );
 
-  // Seed valid doc to test update guards
   const validRef = tasksCol.doc("task_update_guard");
   await assertSucceeds(validRef.set(validTaskCreatePayload(ALICE_UID)));
 
-  // Reject immutable createdAt mutation
   await assertFails(
     validRef.update({
       createdAt: pastDate(500),
@@ -320,7 +464,6 @@ test("Red team guards: reject ghost fields, @DocumentId id key, future timestamp
     })
   );
 
-  // Reject immutable clientCreatedAtMillis mutation
   await assertFails(
     validRef.update({
       clientCreatedAtMillis: Date.now() - 100,
@@ -328,7 +471,6 @@ test("Red team guards: reject ghost fields, @DocumentId id key, future timestamp
     })
   );
 
-  // Reject immutable userId mutation
   await assertFails(
     validRef.update({
       userId: BOB_UID,
@@ -336,7 +478,6 @@ test("Red team guards: reject ghost fields, @DocumentId id key, future timestamp
     })
   );
 
-  // Reject value poisoning on allowlisted key (non-string title)
   await assertFails(
     validRef.update({
       title: 12345,

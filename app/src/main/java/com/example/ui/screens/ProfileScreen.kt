@@ -28,10 +28,12 @@ import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.CalendarToday
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.DeleteForever
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -55,13 +57,19 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import com.example.R
+import com.example.data.sync.CloudSyncStatus
 import com.example.ui.JarvisViewModel
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import com.example.ui.ScreenDestination
 import com.example.ui.components.NeuralGlassCard
 import com.example.ui.theme.AlertCrimson
@@ -73,6 +81,7 @@ import com.example.ui.theme.SentinelEmerald
 fun ProfileScreen(viewModel: JarvisViewModel) {
     val tokens = LocalJarvisTokens.current
     val authState by viewModel.authState.collectAsState()
+    val cloudSyncState by viewModel.cloudSyncState.collectAsState()
     val user = authState.user
 
     var editingName by remember { mutableStateOf(false) }
@@ -466,6 +475,103 @@ fun ProfileScreen(viewModel: JarvisViewModel) {
                         ) {
                             Text("Save Profile Changes", fontWeight = FontWeight.Bold)
                         }
+                    }
+                }
+            }
+
+            NeuralGlassCard(
+                borderColor = tokens.accent.copy(alpha = 0.45f),
+                modifier = Modifier.testTag("profile_cloud_sync_card")
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    val syncStatusLabel = when (cloudSyncState.status) {
+                        CloudSyncStatus.SYNCING -> stringResource(R.string.sync_status_syncing)
+                        CloudSyncStatus.SYNCED -> stringResource(R.string.sync_status_synced)
+                        CloudSyncStatus.PENDING -> stringResource(R.string.sync_status_pending)
+                        CloudSyncStatus.ERROR -> stringResource(R.string.sync_status_error)
+                        CloudSyncStatus.IDLE, CloudSyncStatus.SIGNED_OUT -> stringResource(R.string.sync_status_idle)
+                    }
+                    val syncStatusColor = when (cloudSyncState.status) {
+                        CloudSyncStatus.SYNCED -> SentinelEmerald
+                        CloudSyncStatus.SYNCING -> tokens.accentBright
+                        CloudSyncStatus.PENDING -> QuantumGold
+                        CloudSyncStatus.ERROR -> AlertCrimson
+                        CloudSyncStatus.IDLE, CloudSyncStatus.SIGNED_OUT -> tokens.textMuted
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.CloudDone,
+                                contentDescription = stringResource(R.string.sync_account_card_title),
+                                tint = syncStatusColor,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = stringResource(R.string.sync_account_card_title),
+                                color = tokens.accentBright,
+                                fontFamily = FontFamily.Monospace,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 12.sp
+                            )
+                        }
+                        Text(
+                            text = syncStatusLabel,
+                            color = syncStatusColor,
+                            fontFamily = FontFamily.Monospace,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 11.sp
+                        )
+                    }
+
+                    val lastSyncedLabel = remember(cloudSyncState.lastSyncedAtMillis) {
+                        cloudSyncState.lastSyncedAtMillis?.let { ts ->
+                            SimpleDateFormat("MMM d, HH:mm:ss", Locale.getDefault()).format(Date(ts))
+                        } ?: "Pending initial sync"
+                    }
+                    ProfileInfoRow("Last Cloud Sync", lastSyncedLabel, tokens.textPrimary, tokens.textMuted)
+                    ProfileInfoRow(
+                        "Synced Records",
+                        "T:${cloudSyncState.syncedTaskCount} • N:${cloudSyncState.syncedNoteCount} • M:${cloudSyncState.syncedMemoryCount} • V:${cloudSyncState.syncedMacroCount}",
+                        tokens.accentBright,
+                        tokens.textMuted
+                    )
+                    cloudSyncState.errorMessage?.let { syncErr ->
+                        Text(text = syncErr, color = AlertCrimson, fontSize = 11.sp)
+                    }
+                    Text(
+                        text = stringResource(R.string.sync_background_schedule_note),
+                        color = tokens.textMuted,
+                        fontSize = 10.5.sp
+                    )
+                    OutlinedButton(
+                        onClick = { viewModel.syncCloudNow() },
+                        enabled = cloudSyncState.status != CloudSyncStatus.SYNCING,
+                        border = BorderStroke(1.dp, tokens.accentBright.copy(alpha = 0.65f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .defaultMinSize(minHeight = 48.dp)
+                            .testTag("profile_sync_now_btn")
+                    ) {
+                        Icon(Icons.Default.Sync, contentDescription = null, tint = tokens.accentBright, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = stringResource(R.string.sync_now_button),
+                            color = tokens.accentBright,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 12.sp
+                        )
                     }
                 }
             }

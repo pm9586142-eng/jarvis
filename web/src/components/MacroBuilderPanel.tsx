@@ -198,6 +198,30 @@ export const MacroBuilderPanel: React.FC<MacroBuilderPanelProps> = ({
     setFormError(null);
     setShowTemplateLibrary(false);
   };
+  const [showTemplateLibrary, setShowTemplateLibrary] = useState(false);
+  const [selectedTemplateCategory, setSelectedTemplateCategory] = useState<string>('ALL');
+
+  const handleImportTemplate = (template: MacroTemplate, append: boolean) => {
+    const freshSteps = instantiateTemplateSteps(template);
+    if (append && draftSteps.length > 0) {
+      const combined = [...draftSteps, ...freshSteps];
+      setDraftSteps(combined);
+      onUpdateRecordedSteps(combined);
+      if (!macroName.trim()) setMacroName(template.name);
+      if (!triggerKeyword.trim()) setTriggerKeyword(template.suggestedKeyword);
+      onFlashNotice(`Appended ${freshSteps.length} steps from "${template.name}".`);
+    } else {
+      setEditingMacroId(null);
+      setMacroName(template.name);
+      setTriggerKeyword(template.suggestedKeyword);
+      setMacroEnabled(true);
+      setDraftSteps(freshSteps);
+      onUpdateRecordedSteps(freshSteps);
+      onFlashNotice(`Imported "${template.name}" (${freshSteps.length} steps) into new macro.`);
+    }
+    setFormError(null);
+    setShowTemplateLibrary(false);
+  };
 
   // Sync live recorded steps into the editor whenever recording captures actions
   useEffect(() => {
@@ -454,6 +478,122 @@ export const MacroBuilderPanel: React.FC<MacroBuilderPanelProps> = ({
             )}
           </button>
         </div>
+      </div>
+
+      {/* Quick Templates Strip + Expandable Template Library */}
+      <div className="space-y-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setShowTemplateLibrary((v) => !v)}
+            data-testid="macro-template-library-toggle"
+            className="px-3 py-1.5 rounded-xl bg-cyan-500/10 border border-cyan-400/35 hover:bg-cyan-500/20 font-mono-hud text-[11px] text-cyan-200 flex items-center gap-1.5 cursor-pointer"
+          >
+            <BookMarked className="w-3.5 h-3.5" />
+            <span>STEP TEMPLATES ({MACRO_TEMPLATES.length})</span>
+            {showTemplateLibrary ? (
+              <ChevronUp className="w-3.5 h-3.5" />
+            ) : (
+              <ChevronDown className="w-3.5 h-3.5" />
+            )}
+          </button>
+
+          {MACRO_TEMPLATES.slice(0, 2).map((quickTpl) => (
+            <button
+              key={quickTpl.id}
+              type="button"
+              onClick={() => handleImportTemplate(quickTpl, false)}
+              data-testid={`macro-quick-template-${quickTpl.id}`}
+              className="px-3 py-1.5 rounded-xl bg-[#040812] border border-slate-700 hover:border-cyan-400/50 font-mono-hud text-[11px] text-slate-200 cursor-pointer transition-colors"
+            >
+              + {quickTpl.name}
+            </button>
+          ))}
+        </div>
+
+        {showTemplateLibrary && (
+          <div
+            data-testid="macro-template-library-panel"
+            className="rounded-xl p-4 bg-[#040812]/90 border border-cyan-400/35 space-y-3"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="font-mono-hud text-[11px] font-bold text-cyan-300 tracking-wider">
+                STEP TEMPLATE LIBRARY
+              </span>
+              <div className="flex flex-wrap gap-1.5">
+                {getTemplateCategories().map((cat) => (
+                  <button
+                    key={cat}
+                    type="button"
+                    onClick={() => setSelectedTemplateCategory(cat)}
+                    data-testid={`macro-template-cat-${cat}`}
+                    className={`px-2.5 py-1 rounded-lg font-mono-hud text-[10px] border cursor-pointer transition-colors ${
+                      selectedTemplateCategory === cat
+                        ? 'bg-cyan-400/20 border-cyan-400 text-cyan-200'
+                        : 'bg-slate-900/80 border-slate-700 text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    {cat}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              {filterTemplatesByCategory(selectedTemplateCategory).map((tpl) => (
+                <div
+                  key={tpl.id}
+                  data-testid={`macro-template-card-${tpl.id}`}
+                  className="p-3.5 rounded-xl bg-[#060C1B] border border-slate-800 hover:border-cyan-400/40 space-y-2.5 flex flex-col justify-between"
+                >
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-bold text-slate-100">{tpl.name}</span>
+                      <span className="font-mono-hud text-[10px] px-2 py-0.5 rounded bg-amber-400/15 text-amber-200 border border-amber-400/30">
+                        {tpl.category}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-slate-400">{tpl.description}</p>
+                    <p className="font-mono-hud text-[10px] text-cyan-300">
+                      Voice: &ldquo;{tpl.suggestedKeyword}&rdquo; • {tpl.steps.length} steps
+                    </p>
+                    <div className="flex flex-wrap gap-1 pt-1">
+                      {tpl.steps.map((s, idx) => (
+                        <span
+                          key={s.id}
+                          className="text-[10px] px-2 py-0.5 rounded bg-slate-900 border border-slate-800 text-slate-300"
+                        >
+                          {idx + 1}. {formatStepSummary(s)}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-end gap-2 pt-1">
+                    {draftSteps.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => handleImportTemplate(tpl, true)}
+                        data-testid={`macro-template-append-${tpl.id}`}
+                        className="px-2.5 py-1.5 rounded-lg border border-cyan-400/40 hover:bg-cyan-400/15 font-mono-hud text-[10px] text-cyan-200 cursor-pointer"
+                      >
+                        + APPEND STEPS
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => handleImportTemplate(tpl, false)}
+                      data-testid={`macro-template-use-${tpl.id}`}
+                      className="px-3 py-1.5 rounded-lg bg-cyan-400 hover:bg-cyan-300 text-[#02040A] font-display text-[11px] font-bold cursor-pointer"
+                    >
+                      USE TEMPLATE
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Quick Templates Strip + Expandable Template Library */}
