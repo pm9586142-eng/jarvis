@@ -47,6 +47,208 @@ export const FOCUS_ROUTINE_TEMPLATE: Omit<VoiceMacro, 'id' | 'createdAt' | 'upda
   ],
 };
 
+export interface MacroTemplate {
+  id: string;
+  name: string;
+  category: 'DAILY' | 'SECURITY' | 'PRODUCTIVITY' | 'SYSTEM';
+  description: string;
+  suggestedKeyword: string;
+  steps: MacroStep[];
+}
+
+export const MACRO_TEMPLATES: MacroTemplate[] = [
+  {
+    id: 'tpl_morning_routine',
+    name: 'Morning Routine',
+    category: 'DAILY',
+    description: 'Powers on smart home systems, opens Productivity, and delivers your morning AI briefing.',
+    suggestedKeyword: 'morning routine',
+    steps: [
+      {
+        id: 'tpl_mr_1',
+        type: 'SMART_HOME_SCENE',
+        label: 'Full Power Matrix',
+        target: 'ALL_ACTIVE',
+      },
+      {
+        id: 'tpl_mr_2',
+        type: 'OPEN_SCREEN',
+        label: 'Open Productivity & Tasks',
+        target: 'productivity',
+      },
+      {
+        id: 'tpl_mr_3',
+        type: 'AI_PROMPT',
+        label: 'Morning Executive Briefing',
+        target: "Give me my concise morning briefing covering today's tasks, priorities, and focus plan.",
+      },
+      {
+        id: 'tpl_mr_4',
+        type: 'SPEAK_STATUS',
+        label: 'Speak: Morning Greeting',
+        target: 'Good morning, Sir. All systems online and morning briefing ready.',
+      },
+    ],
+  },
+  {
+    id: 'tpl_security_lock',
+    name: 'Security Lock',
+    category: 'SECURITY',
+    description: 'Locks non-essential smart home devices into Stealth mode and opens Security Center.',
+    suggestedKeyword: 'security lock',
+    steps: [
+      {
+        id: 'tpl_sl_1',
+        type: 'SMART_HOME_SCENE',
+        label: 'Engage Stealth Night Lock',
+        target: 'STEALTH',
+      },
+      {
+        id: 'tpl_sl_2',
+        type: 'OPEN_SCREEN',
+        label: 'Open Security Center',
+        target: 'security',
+      },
+      {
+        id: 'tpl_sl_3',
+        type: 'SPEAK_STATUS',
+        label: 'Speak: Perimeter Secured',
+        target: 'Stealth night lock engaged and security perimeter active, Sir.',
+      },
+    ],
+  },
+  {
+    id: 'tpl_focus_protocol',
+    name: 'Focus Protocol',
+    category: 'PRODUCTIVITY',
+    description: 'Opens Smart Home, tunes lighting to Focus 4000K, and confirms deep-work readiness.',
+    suggestedKeyword: 'focus mode',
+    steps: [
+      {
+        id: 'tpl_fp_1',
+        type: 'OPEN_SCREEN',
+        label: 'Open Smart Home',
+        target: 'smart_home',
+      },
+      {
+        id: 'tpl_fp_2',
+        type: 'SMART_HOME_SCENE',
+        label: 'Set Lights to Focus',
+        target: 'LAB_FOCUS',
+      },
+      {
+        id: 'tpl_fp_3',
+        type: 'SPEAK_STATUS',
+        label: 'Speak: Focus Ready',
+        target: 'Focus lighting engaged. Ready for deep work, Sir.',
+      },
+    ],
+  },
+  {
+    id: 'tpl_night_wind_down',
+    name: 'Night Wind-Down',
+    category: 'DAILY',
+    description: 'Engages evening Stealth lighting, opens Music Studio for ambient audio, and says goodnight.',
+    suggestedKeyword: 'good night',
+    steps: [
+      {
+        id: 'tpl_nw_1',
+        type: 'SMART_HOME_SCENE',
+        label: 'Engage Stealth Night Lock',
+        target: 'STEALTH',
+      },
+      {
+        id: 'tpl_nw_2',
+        type: 'OPEN_SCREEN',
+        label: 'Open Music Studio',
+        target: 'music_studio',
+      },
+      {
+        id: 'tpl_nw_3',
+        type: 'SPEAK_STATUS',
+        label: 'Speak: Evening Confirmation',
+        target: 'Evening stealth lighting set. Have a restful night, Sir.',
+      },
+    ],
+  },
+  {
+    id: 'tpl_research_sprint',
+    name: 'Deep Research Sprint',
+    category: 'PRODUCTIVITY',
+    description: 'Sets Focus lights, switches to Research Studio, and opens Google Scholar.',
+    suggestedKeyword: 'research mode',
+    steps: [
+      {
+        id: 'tpl_rs_1',
+        type: 'SMART_HOME_SCENE',
+        label: 'Set Lights to Focus',
+        target: 'LAB_FOCUS',
+      },
+      {
+        id: 'tpl_rs_2',
+        type: 'OPEN_SCREEN',
+        label: 'Open Research Studio',
+        target: 'research',
+      },
+      {
+        id: 'tpl_rs_3',
+        type: 'OPEN_WEBSITE',
+        label: 'Open Google Scholar',
+        target: 'https://scholar.google.com',
+      },
+    ],
+  },
+  {
+    id: 'tpl_system_diagnostic',
+    name: 'System Diagnostic Sweep',
+    category: 'SYSTEM',
+    description: 'Inspects System Telemetry, opens Security Center, and requests a full health summary.',
+    suggestedKeyword: 'system check',
+    steps: [
+      {
+        id: 'tpl_sd_1',
+        type: 'OPEN_SCREEN',
+        label: 'Open System Telemetry',
+        target: 'telemetry',
+      },
+      {
+        id: 'tpl_sd_2',
+        type: 'OPEN_SCREEN',
+        label: 'Open Security Center',
+        target: 'security',
+      },
+      {
+        id: 'tpl_sd_3',
+        type: 'AI_PROMPT',
+        label: 'Run AI: Health Check',
+        target: 'Summarize my current system telemetry, pending tasks, and security perimeter status.',
+      },
+    ],
+  },
+];
+
+export function instantiateTemplateSteps(
+  template: MacroTemplate,
+  nowMs = Date.now()
+): MacroStep[] {
+  return template.steps.map((step, index) => ({
+    ...step,
+    id: `step_${nowMs}_${index}_${Math.random().toString(36).slice(2, 6)}`,
+  }));
+}
+
+export function getTemplateCategories(): Array<'ALL' | MacroTemplate['category']> {
+  return ['ALL', 'DAILY', 'SECURITY', 'PRODUCTIVITY', 'SYSTEM'];
+}
+
+export function filterTemplatesByCategory(
+  category: 'ALL' | MacroTemplate['category'] | string
+): MacroTemplate[] {
+  const clean = String(category || 'ALL').trim().toUpperCase();
+  if (!clean || clean === 'ALL') return MACRO_TEMPLATES;
+  return MACRO_TEMPLATES.filter((t) => t.category === clean);
+}
+
 export function createFocusPresetSteps(): MacroStep[] {
   const stamp = Date.now();
   return [

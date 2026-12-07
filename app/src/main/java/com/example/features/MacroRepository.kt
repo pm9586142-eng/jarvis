@@ -56,6 +56,15 @@ data class MacroOptionItem(
     val label: String
 )
 
+data class MacroTemplate(
+    val id: String,
+    val name: String,
+    val category: String,
+    val description: String,
+    val suggestedKeyword: String,
+    val steps: List<MacroStep>
+)
+
 object MacroEngine {
     val SCREEN_OPTIONS: List<MacroOptionItem> = listOf(
         MacroOptionItem("smart_home", "Smart Home"),
@@ -76,6 +85,177 @@ object MacroEngine {
         MacroOptionItem("LAB_FOCUS", "Set Lights to Focus"),
         MacroOptionItem("STEALTH", "Engage Stealth Night Lock"),
         MacroOptionItem("ALL_ACTIVE", "Full Power Matrix")
+    )
+
+    val MACRO_TEMPLATES: List<MacroTemplate> = listOf(
+        MacroTemplate(
+            id = "tpl_morning_routine",
+            name = "Morning Routine",
+            category = "DAILY",
+            description = "Powers on smart home systems, opens Productivity, and delivers your morning AI briefing.",
+            suggestedKeyword = "morning routine",
+            steps = listOf(
+                MacroStep(
+                    id = "tpl_mr_1",
+                    type = MacroStepType.SMART_HOME_SCENE,
+                    label = "Full Power Matrix",
+                    target = "ALL_ACTIVE"
+                ),
+                MacroStep(
+                    id = "tpl_mr_2",
+                    type = MacroStepType.OPEN_SCREEN,
+                    label = "Open Productivity & Tasks",
+                    target = "productivity"
+                ),
+                MacroStep(
+                    id = "tpl_mr_3",
+                    type = MacroStepType.AI_PROMPT,
+                    label = "Morning Executive Briefing",
+                    target = "Give me my concise morning briefing covering today's tasks, priorities, and focus plan."
+                ),
+                MacroStep(
+                    id = "tpl_mr_4",
+                    type = MacroStepType.SPEAK_STATUS,
+                    label = "Speak: Morning Greeting",
+                    target = "Good morning, Sir. All systems online and morning briefing ready."
+                )
+            )
+        ),
+        MacroTemplate(
+            id = "tpl_security_lock",
+            name = "Security Lock",
+            category = "SECURITY",
+            description = "Locks non-essential smart home devices into Stealth mode and opens Security Center.",
+            suggestedKeyword = "security lock",
+            steps = listOf(
+                MacroStep(
+                    id = "tpl_sl_1",
+                    type = MacroStepType.SMART_HOME_SCENE,
+                    label = "Engage Stealth Night Lock",
+                    target = "STEALTH"
+                ),
+                MacroStep(
+                    id = "tpl_sl_2",
+                    type = MacroStepType.OPEN_SCREEN,
+                    label = "Open Security Center",
+                    target = "security"
+                ),
+                MacroStep(
+                    id = "tpl_sl_3",
+                    type = MacroStepType.SPEAK_STATUS,
+                    label = "Speak: Perimeter Secured",
+                    target = "Stealth night lock engaged and security perimeter active, Sir."
+                )
+            )
+        ),
+        MacroTemplate(
+            id = "tpl_focus_protocol",
+            name = "Focus Protocol",
+            category = "PRODUCTIVITY",
+            description = "Opens Smart Home, tunes lighting to Focus 4000K, and confirms deep-work readiness.",
+            suggestedKeyword = "focus mode",
+            steps = listOf(
+                MacroStep(
+                    id = "tpl_fp_1",
+                    type = MacroStepType.OPEN_SCREEN,
+                    label = "Open Smart Home",
+                    target = "smart_home"
+                ),
+                MacroStep(
+                    id = "tpl_fp_2",
+                    type = MacroStepType.SMART_HOME_SCENE,
+                    label = "Set Lights to Focus",
+                    target = "LAB_FOCUS"
+                ),
+                MacroStep(
+                    id = "tpl_fp_3",
+                    type = MacroStepType.SPEAK_STATUS,
+                    label = "Speak: Focus Ready",
+                    target = "Focus lighting engaged. Ready for deep work, Sir."
+                )
+            )
+        ),
+        MacroTemplate(
+            id = "tpl_night_wind_down",
+            name = "Night Wind-Down",
+            category = "DAILY",
+            description = "Engages evening Stealth lighting, opens Music Studio for ambient audio, and says goodnight.",
+            suggestedKeyword = "good night",
+            steps = listOf(
+                MacroStep(
+                    id = "tpl_nw_1",
+                    type = MacroStepType.SMART_HOME_SCENE,
+                    label = "Engage Stealth Night Lock",
+                    target = "STEALTH"
+                ),
+                MacroStep(
+                    id = "tpl_nw_2",
+                    type = MacroStepType.OPEN_SCREEN,
+                    label = "Open Music Studio",
+                    target = "music_studio"
+                ),
+                MacroStep(
+                    id = "tpl_nw_3",
+                    type = MacroStepType.SPEAK_STATUS,
+                    label = "Speak: Evening Confirmation",
+                    target = "Evening stealth lighting set. Have a restful night, Sir."
+                )
+            )
+        ),
+        MacroTemplate(
+            id = "tpl_research_sprint",
+            name = "Deep Research Sprint",
+            category = "PRODUCTIVITY",
+            description = "Sets Focus lights, switches to Research Studio, and opens Google Scholar.",
+            suggestedKeyword = "research mode",
+            steps = listOf(
+                MacroStep(
+                    id = "tpl_rs_1",
+                    type = MacroStepType.SMART_HOME_SCENE,
+                    label = "Set Lights to Focus",
+                    target = "LAB_FOCUS"
+                ),
+                MacroStep(
+                    id = "tpl_rs_2",
+                    type = MacroStepType.OPEN_SCREEN,
+                    label = "Open Research Studio",
+                    target = "research"
+                ),
+                MacroStep(
+                    id = "tpl_rs_3",
+                    type = MacroStepType.OPEN_WEBSITE,
+                    label = "Open Google Scholar",
+                    target = "https://scholar.google.com"
+                )
+            )
+        ),
+        MacroTemplate(
+            id = "tpl_system_diagnostic",
+            name = "System Diagnostic Sweep",
+            category = "SYSTEM",
+            description = "Inspects System Telemetry, opens Security Center, and requests a full health summary.",
+            suggestedKeyword = "system check",
+            steps = listOf(
+                MacroStep(
+                    id = "tpl_sd_1",
+                    type = MacroStepType.OPEN_SCREEN,
+                    label = "Open System Telemetry",
+                    target = "telemetry"
+                ),
+                MacroStep(
+                    id = "tpl_sd_2",
+                    type = MacroStepType.OPEN_SCREEN,
+                    label = "Open Security Center",
+                    target = "security"
+                ),
+                MacroStep(
+                    id = "tpl_sd_3",
+                    type = MacroStepType.AI_PROMPT,
+                    label = "Run AI: Health Check",
+                    target = "Summarize my current system telemetry, pending tasks, and security perimeter status."
+                )
+            )
+        )
     )
 
     private val WAKE_PREFIX_REGEX = Regex(
@@ -105,6 +285,27 @@ object MacroEngine {
                 target = "LAB_FOCUS"
             )
         )
+    }
+
+    fun instantiateTemplateSteps(
+        template: MacroTemplate,
+        nowMs: Long = System.currentTimeMillis()
+    ): List<MacroStep> {
+        return template.steps.mapIndexed { index, step ->
+            step.copy(
+                id = "step_${nowMs}_${index}_${UUID.randomUUID().toString().take(4)}"
+            )
+        }
+    }
+
+    fun getTemplateCategories(): List<String> {
+        return listOf("ALL") + MACRO_TEMPLATES.map { it.category }.distinct()
+    }
+
+    fun filterTemplatesByCategory(category: String): List<MacroTemplate> {
+        val clean = category.trim().uppercase()
+        if (clean.isBlank() || clean == "ALL") return MACRO_TEMPLATES
+        return MACRO_TEMPLATES.filter { it.category.equals(clean, ignoreCase = true) }
     }
 
     fun reorderSteps(

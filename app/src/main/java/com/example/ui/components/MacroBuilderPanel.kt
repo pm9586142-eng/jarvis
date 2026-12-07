@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -27,9 +28,12 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Bookmarks
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DragIndicator
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.FiberManualRecord
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.PlayArrow
@@ -39,6 +43,8 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
@@ -78,6 +84,7 @@ import com.example.features.AutomationRepository
 import com.example.features.MacroEngine
 import com.example.features.MacroStep
 import com.example.features.MacroStepType
+import com.example.features.MacroTemplate
 import com.example.features.VoiceMacro
 import com.example.ui.JarvisViewModel
 import com.example.ui.theme.AlertCrimson
@@ -108,7 +115,32 @@ fun MacroBuilderPanel(viewModel: JarvisViewModel) {
     var selectedTarget by remember { mutableStateOf(MacroEngine.SCREEN_OPTIONS.first().value) }
     var stepTypeExpanded by remember { mutableStateOf(false) }
     var targetMenuExpanded by remember { mutableStateOf(false) }
+    var showTemplateLibrary by remember { mutableStateOf(false) }
+    var selectedTemplateCategory by remember { mutableStateOf("ALL") }
+    var templateNotice by remember { mutableStateOf<String?>(null) }
     var formError by remember { mutableStateOf<String?>(null) }
+
+    fun importTemplate(template: MacroTemplate, append: Boolean) {
+        val freshSteps = MacroEngine.instantiateTemplateSteps(template)
+        if (append && draftSteps.isNotEmpty()) {
+            val combined = draftSteps + freshSteps
+            draftSteps = combined
+            viewModel.updateRecordedMacroSteps(combined)
+            if (macroName.isBlank()) macroName = template.name
+            if (triggerKeyword.isBlank()) triggerKeyword = template.suggestedKeyword
+            templateNotice = "Appended ${freshSteps.size} steps from \"${template.name}\"."
+        } else {
+            editingMacroId = null
+            macroName = template.name
+            triggerKeyword = template.suggestedKeyword
+            macroEnabled = true
+            draftSteps = freshSteps
+            viewModel.updateRecordedMacroSteps(freshSteps)
+            templateNotice = "Imported \"${template.name}\" (${freshSteps.size} steps) into new macro."
+        }
+        formError = null
+        showTemplateLibrary = false
+    }
 
     LaunchedEffect(recordedSteps, isRecording) {
         if (recordedSteps.isNotEmpty() || isRecording) {
@@ -352,6 +384,218 @@ fun MacroBuilderPanel(viewModel: JarvisViewModel) {
                         fontWeight = FontWeight.Bold
                     )
                 }
+            }
+
+            // Quick Templates Strip + Expandable Template Library
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                OutlinedButton(
+                    onClick = { showTemplateLibrary = !showTemplateLibrary },
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier
+                        .defaultMinSize(minHeight = 48.dp)
+                        .testTag("macro_template_library_toggle_btn")
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Bookmarks,
+                        contentDescription = stringResource(R.string.macro_template_library_title),
+                        tint = tokens.accentBright,
+                        modifier = Modifier.size(15.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = "${stringResource(R.string.macro_template_library_browse)} (${MacroEngine.MACRO_TEMPLATES.size})",
+                        color = tokens.accentBright,
+                        fontSize = 11.sp,
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Icon(
+                        imageVector = if (showTemplateLibrary) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                        contentDescription = null,
+                        tint = tokens.accentBright,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+
+                MacroEngine.MACRO_TEMPLATES.take(2).forEach { quickTpl ->
+                    OutlinedButton(
+                        onClick = { importTemplate(quickTpl, append = false) },
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier
+                            .defaultMinSize(minHeight = 48.dp)
+                            .testTag("macro_quick_template_${quickTpl.id}")
+                    ) {
+                        Text(
+                            text = quickTpl.name,
+                            color = tokens.textPrimary,
+                            fontSize = 11.sp,
+                            fontFamily = FontFamily.Monospace
+                        )
+                    }
+                }
+            }
+
+            AnimatedVisibility(visible = showTemplateLibrary) {
+                val filteredTemplates = remember(selectedTemplateCategory) {
+                    MacroEngine.filterTemplatesByCategory(selectedTemplateCategory)
+                }
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(tokens.surfaceBg, RoundedCornerShape(12.dp))
+                        .border(1.dp, tokens.accent.copy(alpha = 0.45f), RoundedCornerShape(12.dp))
+                        .padding(12.dp)
+                        .testTag("macro_template_library_panel"),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(
+                        text = stringResource(R.string.macro_template_library_title),
+                        color = tokens.accentBright,
+                        fontSize = 11.sp,
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.Bold
+                    )
+
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        MacroEngine.getTemplateCategories().forEach { category ->
+                            val selected = selectedTemplateCategory == category
+                            FilterChip(
+                                selected = selected,
+                                onClick = { selectedTemplateCategory = category },
+                                label = {
+                                    Text(
+                                        text = category,
+                                        fontSize = 10.sp,
+                                        fontFamily = FontFamily.Monospace
+                                    )
+                                },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = tokens.accent.copy(alpha = 0.22f),
+                                    selectedLabelColor = tokens.accentBright
+                                ),
+                                modifier = Modifier
+                                    .defaultMinSize(minHeight = 48.dp)
+                                    .testTag("macro_template_cat_$category")
+                            )
+                        }
+                    }
+
+                    filteredTemplates.forEach { tpl ->
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(tokens.glassBg, RoundedCornerShape(10.dp))
+                                .border(1.dp, tokens.glassBorder, RoundedCornerShape(10.dp))
+                                .padding(10.dp)
+                                .testTag("macro_template_card_${tpl.id}"),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = tpl.name,
+                                        color = tokens.textPrimary,
+                                        fontSize = 12.5.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Text(
+                                        text = "${tpl.category} • \"${tpl.suggestedKeyword}\" • ${tpl.steps.size} steps",
+                                        color = QuantumGold,
+                                        fontSize = 10.sp,
+                                        fontFamily = FontFamily.Monospace
+                                    )
+                                }
+                            }
+
+                            Text(
+                                text = tpl.description,
+                                color = tokens.textMuted,
+                                fontSize = 11.sp
+                            )
+
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                tpl.steps.forEachIndexed { idx, step ->
+                                    Text(
+                                        text = "${idx + 1}. ${MacroEngine.formatStepSummary(step)}",
+                                        color = tokens.textPrimary,
+                                        fontSize = 10.sp,
+                                        modifier = Modifier
+                                            .background(tokens.surfaceBg, RoundedCornerShape(6.dp))
+                                            .border(1.dp, tokens.glassBorder, RoundedCornerShape(6.dp))
+                                            .padding(horizontal = 7.dp, vertical = 3.dp)
+                                    )
+                                }
+                            }
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.End,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                if (draftSteps.isNotEmpty()) {
+                                    OutlinedButton(
+                                        onClick = { importTemplate(tpl, append = true) },
+                                        shape = RoundedCornerShape(8.dp),
+                                        modifier = Modifier
+                                            .defaultMinSize(minHeight = 48.dp)
+                                            .testTag("macro_template_append_${tpl.id}")
+                                    ) {
+                                        Text(
+                                            text = stringResource(R.string.macro_template_append),
+                                            color = tokens.accentBright,
+                                            fontSize = 10.5.sp,
+                                            fontFamily = FontFamily.Monospace,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                }
+                                Button(
+                                    onClick = { importTemplate(tpl, append = false) },
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = tokens.accent,
+                                        contentColor = tokens.screenBg
+                                    ),
+                                    shape = RoundedCornerShape(8.dp),
+                                    modifier = Modifier
+                                        .defaultMinSize(minHeight = 48.dp)
+                                        .testTag("macro_template_use_${tpl.id}")
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.macro_template_import),
+                                        fontSize = 10.5.sp,
+                                        fontFamily = FontFamily.Monospace,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            templateNotice?.let { info ->
+                Text(
+                    text = info,
+                    color = tokens.accentBright,
+                    fontSize = 11.sp,
+                    fontFamily = FontFamily.Monospace
+                )
             }
 
             if (isRecording) {

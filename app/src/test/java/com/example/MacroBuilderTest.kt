@@ -175,4 +175,41 @@ class MacroBuilderTest {
         assertEquals(initial, MacroEngine.reorderSteps(initial, -1, 1))
         assertEquals(initial, MacroEngine.reorderSteps(initial, 0, 99))
     }
+
+    @Test
+    fun macroTemplates_coverMorningRoutineAndSecurityLockWithUniqueInstantiation() {
+        val templates = MacroEngine.MACRO_TEMPLATES
+        assertTrue(templates.size >= 5)
+
+        val morning = templates.firstOrNull { it.name == "Morning Routine" }
+        val security = templates.firstOrNull { it.name == "Security Lock" }
+        assertNotNull(morning)
+        assertNotNull(security)
+
+        val securityOnly = MacroEngine.filterTemplatesByCategory("SECURITY")
+        assertTrue(securityOnly.any { it.id == security!!.id })
+        assertTrue(securityOnly.all { it.category == "SECURITY" })
+
+        val validScreenTargets = MacroEngine.SCREEN_OPTIONS.map { it.value }.toSet()
+        val validSceneTargets = MacroEngine.SMART_HOME_SCENE_OPTIONS.map { it.value }.toSet()
+        for (tpl in templates) {
+            assertTrue(tpl.steps.isNotEmpty())
+            assertTrue(tpl.suggestedKeyword.isNotBlank())
+            for (step in tpl.steps) {
+                if (step.type == MacroStepType.OPEN_SCREEN) {
+                    assertTrue("Unknown screen target ${step.target}", step.target in validScreenTargets)
+                }
+                if (step.type == MacroStepType.SMART_HOME_SCENE) {
+                    assertTrue("Unknown scene target ${step.target}", step.target in validSceneTargets)
+                }
+            }
+        }
+
+        val firstImport = MacroEngine.instantiateTemplateSteps(morning!!, nowMs = 1700000001000L)
+        val secondImport = MacroEngine.instantiateTemplateSteps(morning, nowMs = 1700000002000L)
+        assertEquals(morning.steps.size, firstImport.size)
+        assertEquals(firstImport.size, firstImport.map { it.id }.toSet().size)
+        assertTrue(firstImport.map { it.id } != secondImport.map { it.id })
+        assertEquals(morning.steps.map { it.target }, firstImport.map { it.target })
+    }
 }
