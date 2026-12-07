@@ -21,6 +21,7 @@ export type ScreenId =
   | 'vision'
   | 'orbital_game'
   | 'music_studio'
+  | 'video_studio'
   | 'media_control'
   | 'ultron'
   | 'openjarvis'
@@ -934,6 +935,24 @@ export interface GeneratedMusicTrack {
   audioBase64: string;
   lyrics?: string;
   durationLabel: string;
+  createdAt: number;
+}
+
+export type VideoAspectRatio = '16:9' | '9:16';
+export type VideoDuration = '5s' | '8s' | '10s';
+
+export interface GeneratedVideoItem {
+  id: string;
+  interactionId: string;
+  title: string;
+  prompt: string;
+  model: 'gemini-omni-1.2-flash';
+  aspectRatio: VideoAspectRatio;
+  duration: VideoDuration;
+  mimeType: string;
+  videoBase64: string;
+  notes?: string;
+  previousInteractionId?: string;
   createdAt: number;
 }
 

@@ -60,6 +60,7 @@ import com.example.features.AutomationLogEntry
 import com.example.features.AutomationRepository
 import com.example.features.BrainCoordinateOutcome
 import com.example.features.GeneratedMusicTrack
+import com.example.features.GeneratedVideoClip
 import com.example.features.MacroEngine
 import com.example.features.MacroRepository
 import com.example.features.MacroStep
@@ -69,6 +70,8 @@ import com.example.features.MultiAiBrainSnapshot
 import com.example.features.MusicStudioRepository
 import com.example.features.ResearchRepository
 import com.example.features.ResearchStudioResult
+import com.example.features.VideoAspectRatio
+import com.example.features.VideoGenerationRepository
 import com.example.features.VoiceMacro
 import com.example.plugins.PluginManager
 import com.example.productivity.DailySummaryComposer
@@ -165,6 +168,7 @@ enum class ScreenDestination {
     RESEARCH_STUDIO,
     AUTOMATION_HUB,
     MUSIC_STUDIO,
+    VIDEO_STUDIO,
     ORBITAL_GAME,
     ULTRON_HOLOGRAM,
     ECOSYSTEM_DIAGNOSTICS,
@@ -304,6 +308,11 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
         context = application,
         backendUrlProvider = { resolveEffectiveBackendUrl() },
         aiRepository = aiRepository
+    )
+    private val videoGenerationRepository = VideoGenerationRepository(
+        context = application,
+        backendUrlProvider = { resolveEffectiveBackendUrl() },
+        geminiApiKeyProvider = { BuildConfig.GEMINI_API_KEY.trim() }
     )
     private val macroRepository = MacroRepository(
         context = application,
@@ -553,6 +562,19 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
 
     private val _isMusicPlaying = MutableStateFlow(false)
     val isMusicPlaying: StateFlow<Boolean> = _isMusicPlaying.asStateFlow()
+
+    // Video Studio (Gemini Interactions API: gemini-omni-1.2-flash)
+    private val _generatedVideos = MutableStateFlow<List<GeneratedVideoClip>>(emptyList())
+    val generatedVideos: StateFlow<List<GeneratedVideoClip>> = _generatedVideos.asStateFlow()
+
+    private val _isVideoGenerating = MutableStateFlow(false)
+    val isVideoGenerating: StateFlow<Boolean> = _isVideoGenerating.asStateFlow()
+
+    private val _videoGenerationStatus = MutableStateFlow<String?>(null)
+    val videoGenerationStatus: StateFlow<String?> = _videoGenerationStatus.asStateFlow()
+
+    private val _videoError = MutableStateFlow<String?>(null)
+    val videoError: StateFlow<String?> = _videoError.asStateFlow()
 
     private val _activeBrainAnalysis = MutableStateFlow<BrainAnalysis?>(null)
     val activeBrainAnalysis: StateFlow<BrainAnalysis?> = _activeBrainAnalysis.asStateFlow()
@@ -2081,6 +2103,7 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
             ScreenDestination.RESEARCH_STUDIO -> "research"
             ScreenDestination.MULTI_AI_CENTER -> "brain_center"
             ScreenDestination.MUSIC_STUDIO -> "music_studio"
+            ScreenDestination.VIDEO_STUDIO -> "video_studio"
             ScreenDestination.YOUTUBE_MEDIA -> "media_control"
             ScreenDestination.SECURITY -> "security"
             ScreenDestination.SYSTEM_TELEMETRY -> "telemetry"
@@ -2099,6 +2122,7 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
             "research", "research_studio" -> ScreenDestination.RESEARCH_STUDIO
             "brain_center", "multi_ai_center" -> ScreenDestination.MULTI_AI_CENTER
             "music_studio" -> ScreenDestination.MUSIC_STUDIO
+            "video_studio" -> ScreenDestination.VIDEO_STUDIO
             "media_control", "youtube_media" -> ScreenDestination.YOUTUBE_MEDIA
             "security" -> ScreenDestination.SECURITY
             "telemetry", "system_telemetry" -> ScreenDestination.SYSTEM_TELEMETRY
@@ -2126,6 +2150,75 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
             )
             _isMusicGenerating.value = false
         }
+    }
+
+    // Video Studio Actions
+    fun generateVideo(
+        prompt: String,
+        aspectRatio: VideoAspectRatio = VideoAspectRatio.LANDSCAPE,
+        duration: String = "5s"
+    ) {
+        viewModelScope.launch {
+            _isVideoGenerating.value = true
+            _videoError.value = null
+            _videoGenerationStatus.value = "Preparing ${VideoGenerationRepository.OMNI_VIDEO_MODEL} (${aspectRatio.wireValue})..."
+            videoGenerationRepository.generateVideo(
+                prompt = prompt,
+                aspectRatio = aspectRatio,
+                duration = duration,
+                onStatusUpdate = { status ->
+                    _videoGenerationStatus.value = status
+                }
+            ).fold(
+                onSuccess = { clip ->
+                    _generatedVideos.value = listOf(clip) + _generatedVideos.value
+                    _videoGenerationStatus.value = null
+                },
+                onFailure = { err ->
+                    _videoError.value = err.localizedMessage ?: "Video generation failed."
+                    _videoGenerationStatus.value = null
+                }
+            )
+            _isVideoGenerating.value = false
+        }
+    }
+
+    fun editVideoFromInteraction(sourceClip: GeneratedVideoClip, editInstruction: String) {
+        val cleanEdit = editInstruction.trim()
+        if (cleanEdit.isBlank() || sourceClip.interactionId.isBlank()) return
+        viewModelScope.launch {
+            _isVideoGenerating.value = true
+            _videoError.value = null
+            _videoGenerationStatus.value = "Applying edit via Gemini Interactions API..."
+            videoGenerationRepository.generateVideo(
+                prompt = cleanEdit,
+                aspectRatio = sourceClip.aspectRatio,
+                duration = sourceClip.durationLabel,
+                previousInteractionId = sourceClip.interactionId,
+                onStatusUpdate = { status ->
+                    _videoGenerationStatus.value = status
+                }
+            ).fold(
+                onSuccess = { clip ->
+                    _generatedVideos.value = listOf(clip) + _generatedVideos.value
+                    _videoGenerationStatus.value = null
+                },
+                onFailure = { err ->
+                    _videoError.value = err.localizedMessage ?: "Video refinement failed."
+                    _videoGenerationStatus.value = null
+                }
+            )
+            _isVideoGenerating.value = false
+        }
+    }
+
+    fun deleteGeneratedVideo(clip: GeneratedVideoClip) {
+        videoGenerationRepository.deleteClipFile(clip)
+        _generatedVideos.value = _generatedVideos.value.filterNot { it.id == clip.id }
+    }
+
+    fun clearVideoError() {
+        _videoError.value = null
     }
 
     fun playMusicTrack(track: GeneratedMusicTrack) {
@@ -2666,6 +2759,7 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
                     "vision" -> ScreenDestination.VISION_SCANNER
                     "research" -> ScreenDestination.RESEARCH_STUDIO
                     "music" -> ScreenDestination.MUSIC_STUDIO
+                    "video" -> ScreenDestination.VIDEO_STUDIO
                     "automation" -> ScreenDestination.AUTOMATION_HUB
                     "orbital" -> ScreenDestination.ORBITAL_GAME
                     "ultron" -> ScreenDestination.ULTRON_HOLOGRAM

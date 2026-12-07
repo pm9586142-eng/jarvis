@@ -126,6 +126,7 @@ object AndroidCanonicalCommandEngine {
                 listOf("smart home") to Triple("smart_home", null, null),
                 listOf("vision", "vision scanner") to Triple("vision", null, null),
                 listOf("music studio") to Triple("music", null, null),
+                listOf("video studio", "video generator", "text to video") to Triple("video", null, null),
                 listOf("orbital", "orbital game") to Triple("orbital", null, null),
                 listOf("ultron", "ultron assistant", "ultron hologram") to Triple("ultron", null, null),
                 listOf("openjarvis", "open jarvis", "openjarvis core") to Triple("open_jarvis", null, null),

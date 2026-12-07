@@ -189,6 +189,125 @@ export function buildThinkingConfig(modelName = DEFAULT_GEMINI_MODEL, reasoningM
   return { thinkingBudget: 0 };
 }
 
+export const VIDEO_GENERATION_MODEL = 'gemini-omni-1.2-flash';
+export const GEMINI_INTERACTIONS_API_URL = 'https://generativelanguage.googleapis.com/v1beta/interactions';
+export const ALLOWED_VIDEO_ASPECT_RATIOS = ['16:9', '9:16'];
+export const ALLOWED_VIDEO_DURATIONS = ['5s', '8s', '10s'];
+
+export function normalizeVideoAspectRatio(raw) {
+  const cleaned = String(raw || '').trim().toLowerCase();
+  if (cleaned === '16:9' || cleaned === 'landscape' || cleaned === 'widescreen' || cleaned === 'horizontal') {
+    return '16:9';
+  }
+  if (cleaned === '9:16' || cleaned === 'portrait' || cleaned === 'vertical' || cleaned === 'reels' || cleaned === 'shorts') {
+    return '9:16';
+  }
+  return null;
+}
+
+export function normalizeVideoDuration(raw) {
+  const cleaned = String(raw || '').trim().toLowerCase();
+  if (cleaned === '8s' || cleaned === '8') return '8s';
+  if (cleaned === '10s' || cleaned === '10') return '10s';
+  return '5s';
+}
+
+export function buildVideoInteractionRequestBody({
+  prompt,
+  aspectRatio = '16:9',
+  duration = '5s',
+  previousInteractionId = '',
+}) {
+  const normalizedRatio = normalizeVideoAspectRatio(aspectRatio);
+  if (!normalizedRatio) {
+    throw new Error("Unsupported aspect ratio. Must be '16:9' (landscape) or '9:16' (portrait).");
+  }
+  const cleanPrompt = String(prompt || '').trim();
+  if (!cleanPrompt) {
+    throw new Error('A non-empty video prompt is required.');
+  }
+  const body = {
+    model: VIDEO_GENERATION_MODEL,
+    input: cleanPrompt,
+    response_format: {
+      type: 'video',
+      aspect_ratio: normalizedRatio,
+      duration: normalizeVideoDuration(duration),
+      resolution: '720p',
+    },
+  };
+  const prevId = String(previousInteractionId || '').trim();
+  if (prevId) {
+    body.previous_interaction_id = prevId;
+  }
+  return body;
+}
+
+export function extractVideoOutputFromInteraction(interaction) {
+  const id = String(interaction?.id || '').trim();
+  const status = String(interaction?.status || 'completed').trim().toLowerCase();
+  const isPending = ['in_progress', 'pending', 'processing', 'queued', 'running'].includes(status);
+  const isFailed = ['failed', 'cancelled', 'error'].includes(status);
+  const errorMessage =
+    (typeof interaction?.error?.message === 'string' && interaction.error.message.trim()) ||
+    (typeof interaction?.error === 'string' && interaction.error.trim()) ||
+    '';
+
+  let videoBase64 = '';
+  let videoUri = '';
+  let mimeType = 'video/mp4';
+  const notes = [];
+
+  const outputs = Array.isArray(interaction?.outputs) ? interaction.outputs : [];
+  for (const block of outputs) {
+    if (!block || typeof block !== 'object') continue;
+    const blockType = String(block.type || '').trim().toLowerCase();
+    if (blockType === 'video') {
+      const bMime = block.mime_type || block.mimeType;
+      if (typeof bMime === 'string' && bMime.trim()) {
+        mimeType = bMime.trim();
+      }
+      if (typeof block.data === 'string' && block.data.trim() && !videoBase64) {
+        videoBase64 = block.data.trim();
+      }
+      const bUri = block.uri || block.url;
+      if (typeof bUri === 'string' && bUri.trim() && !videoUri) {
+        videoUri = bUri.trim();
+      }
+    } else if (blockType === 'text' && typeof block.text === 'string' && block.text.trim()) {
+      notes.push(block.text.trim());
+    }
+  }
+
+  if (!videoBase64 && !videoUri) {
+    const topVideo = interaction?.output_video || interaction?.outputVideo;
+    if (topVideo && typeof topVideo === 'object') {
+      const tMime = topVideo.mime_type || topVideo.mimeType;
+      if (typeof tMime === 'string' && tMime.trim()) mimeType = tMime.trim();
+      if (typeof topVideo.data === 'string' && topVideo.data.trim()) videoBase64 = topVideo.data.trim();
+      const tUri = topVideo.uri || topVideo.url;
+      if (typeof tUri === 'string' && tUri.trim()) videoUri = tUri.trim();
+    }
+  }
+
+  if (typeof interaction?.output_text === 'string' && interaction.output_text.trim()) {
+    const trimmed = interaction.output_text.trim();
+    if (!notes.includes(trimmed)) notes.push(trimmed);
+  }
+
+  return {
+    interactionId: id,
+    status,
+    isPending,
+    isFailed,
+    errorMessage,
+    videoBase64,
+    videoUri,
+    mimeType,
+    notes: notes.join('\n\n'),
+  };
+}
+
 function inspectAndClassifyGeminiError(err) {
   const details = err?.geminiDetails || extractGeminiErrorDetails(err);
   const classified =
@@ -844,6 +963,7 @@ export function createApp(options = {}) {
         'structured-ai-actions',
         'neural-female-tts',
         'elevenlabs-monika-sogam',
+        'video-generation-interactions-api',
       ],
       uptimeSeconds: Math.floor(process.uptime()),
       timestamp: new Date().toISOString(),
@@ -3275,6 +3395,301 @@ expressApp.post('/api/music/generate', async (req, res) => {
     logUpstreamGeminiError('Lyria Music Error', err);
     const { classified, httpStatus, payload } = buildGeminiErrorPayload(err);
     quotaTracker.recordError(classified);
+    return res.status(httpStatus).json(payload);
+  }
+});
+
+// Gemini Interactions API Text-to-Video Endpoint (gemini-omni-1.2-flash, strict 16:9 or 9:16)
+const resolveVideoGeminiApiKey = () => {
+  const key = String(
+    options.geminiApiKey !== undefined ? options.geminiApiKey : process.env.GEMINI_API_KEY || ''
+  ).trim();
+  if (!key || key === 'MY_GEMINI_API_KEY' || key === 'your_api_key_here' || key === 'UNSET') {
+    return '';
+  }
+  return key;
+};
+
+const activeVideoFetch = (...args) => (options.fetchImpl || fetch)(...args);
+
+const resolveExtractedVideoPayload = async (extracted, apiKey) => {
+  let videoBase64 = extracted.videoBase64;
+  let mimeType = extracted.mimeType || 'video/mp4';
+
+  if (!videoBase64 && extracted.videoUri) {
+    let parsedUrl;
+    try {
+      parsedUrl = new URL(extracted.videoUri);
+    } catch {
+      throw new Error('Invalid video URI returned by Gemini Interactions API.');
+    }
+    if (parsedUrl.protocol !== 'https:') {
+      throw new Error('Blocked non-HTTPS video download URI.');
+    }
+    const headers = {};
+    if (parsedUrl.hostname.toLowerCase().endsWith('googleapis.com')) {
+      headers['x-goog-api-key'] = apiKey;
+    }
+    const fileRes = await activeVideoFetch(parsedUrl.toString(), { headers });
+    if (!fileRes.ok) {
+      throw new Error(`Failed to fetch generated video file (HTTP ${fileRes.status}).`);
+    }
+    const arrBuf = await fileRes.arrayBuffer();
+    videoBase64 = Buffer.from(arrBuf).toString('base64');
+    const headerMime = fileRes.headers?.get?.('content-type');
+    if (headerMime && headerMime.startsWith('video/')) {
+      mimeType = headerMime.split(';')[0].trim();
+    }
+  }
+
+  return { videoBase64, mimeType };
+};
+
+expressApp.post('/api/video/generate', async (req, res) => {
+  const {
+    prompt,
+    aspectRatio = '16:9',
+    duration = '5s',
+    previousInteractionId = '',
+  } = req.body || {};
+
+  if (!prompt || typeof prompt !== 'string' || !prompt.trim()) {
+    return res.status(400).json({
+      code: 'INVALID_REQUEST',
+      error: 'A non-empty video prompt is required.',
+    });
+  }
+  if (isPromptTooLong(prompt)) {
+    return res.status(400).json({
+      code: 'PROMPT_TOO_LONG',
+      error: `Prompt exceeds maximum allowed length of ${MAX_PROMPT_CHARS} characters.`,
+    });
+  }
+
+  const normalizedRatio = normalizeVideoAspectRatio(aspectRatio);
+  if (!normalizedRatio) {
+    return res.status(400).json({
+      code: 'INVALID_ASPECT_RATIO',
+      error: "Only '16:9' (landscape) and '9:16' (portrait) aspect ratios are supported.",
+      allowedAspectRatios: ALLOWED_VIDEO_ASPECT_RATIOS,
+    });
+  }
+  const normalizedDuration = normalizeVideoDuration(duration);
+
+  const apiKey = resolveVideoGeminiApiKey();
+  if (!apiKey) {
+    return res.status(424).json({
+      code: 'MISSING_API_KEY',
+      error: `GEMINI_API_KEY is not configured on the server. Add GEMINI_API_KEY to generate videos with ${VIDEO_GENERATION_MODEL}.`,
+    });
+  }
+
+  const requestBody = buildVideoInteractionRequestBody({
+    prompt,
+    aspectRatio: normalizedRatio,
+    duration: normalizedDuration,
+    previousInteractionId,
+  });
+
+  try {
+    const abortCtrl = new AbortController();
+    const createRes = await runWithGeminiTimeout(
+      activeVideoFetch(GEMINI_INTERACTIONS_API_URL, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+          'x-goog-api-key': apiKey,
+        },
+        body: JSON.stringify(requestBody),
+        signal: abortCtrl.signal,
+      }),
+      'Video Interactions Create',
+      abortCtrl
+    );
+
+    const createRaw = await createRes.text();
+    let createJson = {};
+    try {
+      createJson = createRaw ? JSON.parse(createRaw) : {};
+    } catch {
+      createJson = {};
+    }
+
+    if (!createRes.ok) {
+      const upstreamMsg =
+        createJson?.error?.message || createJson?.message || `Gemini Interactions API error (${createRes.status})`;
+      const err = new Error(upstreamMsg);
+      err.status = createRes.status;
+      logUpstreamGeminiError('Video Generation Error', err);
+      const { httpStatus, payload } = buildGeminiErrorPayload(err);
+      return res.status(httpStatus).json(payload);
+    }
+
+    let extracted = extractVideoOutputFromInteraction(createJson);
+    if (extracted.isFailed) {
+      return res.status(502).json({
+        code: 'VIDEO_GENERATION_FAILED',
+        error: extracted.errorMessage || 'Video generation failed.',
+      });
+    }
+
+    const pollDelayMs = Number.isFinite(options.videoPollDelayMs) ? options.videoPollDelayMs : 2500;
+    const maxPolls = Number.isFinite(options.videoMaxInitialPolls)
+      ? options.videoMaxInitialPolls
+      : process.env.VERCEL
+        ? 4
+        : 10;
+
+    let polls = 0;
+    while (extracted.isPending && extracted.interactionId && polls < maxPolls) {
+      polls += 1;
+      if (pollDelayMs > 0) {
+        await new Promise((r) => setTimeout(r, pollDelayMs));
+      }
+      const pollRes = await activeVideoFetch(
+        `${GEMINI_INTERACTIONS_API_URL}/${encodeURIComponent(extracted.interactionId)}`,
+        {
+          method: 'GET',
+          headers: {
+            Accept: 'application/json',
+            'x-goog-api-key': apiKey,
+          },
+        }
+      );
+      if (!pollRes.ok) break;
+      const pollJson = await pollRes.json();
+      extracted = extractVideoOutputFromInteraction(pollJson);
+      if (extracted.isFailed) {
+        return res.status(502).json({
+          code: 'VIDEO_GENERATION_FAILED',
+          error: extracted.errorMessage || 'Video generation failed during rendering.',
+        });
+      }
+    }
+
+    if (extracted.isPending) {
+      return res.status(202).json({
+        pending: true,
+        interactionId: extracted.interactionId,
+        status: extracted.status,
+        model: VIDEO_GENERATION_MODEL,
+        aspectRatio: normalizedRatio,
+        duration: normalizedDuration,
+        prompt: prompt.trim(),
+      });
+    }
+
+    const { videoBase64, mimeType } = await resolveExtractedVideoPayload(extracted, apiKey);
+    if (!videoBase64) {
+      return res.status(500).json({
+        code: 'EMPTY_VIDEO',
+        error: `${VIDEO_GENERATION_MODEL} completed without returning playable video data.`,
+      });
+    }
+
+    return res.status(200).json({
+      pending: false,
+      interactionId: extracted.interactionId,
+      status: extracted.status,
+      videoBase64,
+      mimeType,
+      notes: extracted.notes,
+      model: VIDEO_GENERATION_MODEL,
+      aspectRatio: normalizedRatio,
+      duration: normalizedDuration,
+      prompt: prompt.trim(),
+      previousInteractionId: String(previousInteractionId || '').trim() || undefined,
+    });
+  } catch (err) {
+    logUpstreamGeminiError('Video Generation Error', err);
+    const { httpStatus, payload } = buildGeminiErrorPayload(err);
+    return res.status(httpStatus).json(payload);
+  }
+});
+
+expressApp.get('/api/video/interactions/:id', async (req, res) => {
+  const interactionId = String(req.params?.id || '').trim();
+  if (!interactionId || !/^[A-Za-z0-9_.-]{3,160}$/.test(interactionId)) {
+    return res.status(400).json({
+      code: 'INVALID_INTERACTION_ID',
+      error: 'A valid Gemini interaction ID is required.',
+    });
+  }
+
+  const apiKey = resolveVideoGeminiApiKey();
+  if (!apiKey) {
+    return res.status(424).json({
+      code: 'MISSING_API_KEY',
+      error: `GEMINI_API_KEY is not configured on the server.`,
+    });
+  }
+
+  try {
+    const pollRes = await activeVideoFetch(
+      `${GEMINI_INTERACTIONS_API_URL}/${encodeURIComponent(interactionId)}`,
+      {
+        method: 'GET',
+        headers: {
+          Accept: 'application/json',
+          'x-goog-api-key': apiKey,
+        },
+      }
+    );
+
+    const pollRaw = await pollRes.text();
+    let pollJson = {};
+    try {
+      pollJson = pollRaw ? JSON.parse(pollRaw) : {};
+    } catch {
+      pollJson = {};
+    }
+
+    if (!pollRes.ok) {
+      const upstreamMsg =
+        pollJson?.error?.message || pollJson?.message || `Gemini Interactions poll failed (${pollRes.status})`;
+      const err = new Error(upstreamMsg);
+      err.status = pollRes.status;
+      const { httpStatus, payload } = buildGeminiErrorPayload(err);
+      return res.status(httpStatus).json(payload);
+    }
+
+    const extracted = extractVideoOutputFromInteraction(pollJson);
+    if (extracted.isFailed) {
+      return res.status(502).json({
+        code: 'VIDEO_GENERATION_FAILED',
+        error: extracted.errorMessage || 'Video generation failed.',
+      });
+    }
+    if (extracted.isPending) {
+      return res.status(202).json({
+        pending: true,
+        interactionId: extracted.interactionId || interactionId,
+        status: extracted.status,
+        model: VIDEO_GENERATION_MODEL,
+      });
+    }
+
+    const { videoBase64, mimeType } = await resolveExtractedVideoPayload(extracted, apiKey);
+    if (!videoBase64) {
+      return res.status(500).json({
+        code: 'EMPTY_VIDEO',
+        error: `${VIDEO_GENERATION_MODEL} completed without returning playable video data.`,
+      });
+    }
+
+    return res.status(200).json({
+      pending: false,
+      interactionId: extracted.interactionId || interactionId,
+      status: extracted.status,
+      videoBase64,
+      mimeType,
+      notes: extracted.notes,
+      model: VIDEO_GENERATION_MODEL,
+    });
+  } catch (err) {
+    logUpstreamGeminiError('Video Poll Error', err);
+    const { httpStatus, payload } = buildGeminiErrorPayload(err);
     return res.status(httpStatus).json(payload);
   }
 });

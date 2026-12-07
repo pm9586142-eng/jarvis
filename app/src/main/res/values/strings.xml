@@ -112,4 +112,22 @@
     <string name="macro_template_append">+ APPEND</string>
     <string name="smart_home_scene_focus">LAB FOCUS</string>
     <string name="smart_home_scene_stealth">NIGHT OWL</string>
+    <string name="video_studio_title">AM VIDEO STUDIO</string>
+    <string name="video_studio_subtitle">Gemini Omni 1.2 Flash • 16:9 &amp; 9:16 Text-to-Video</string>
+    <string name="video_studio_prompt_label">Describe the scene, camera motion, lighting &amp; mood</string>
+    <string name="video_studio_prompt_placeholder">Cinematic aerial tracking shot over a neon cyberpunk metropolis in heavy rain, reflections on wet asphalt</string>
+    <string name="video_studio_aspect_landscape">16:9 Landscape</string>
+    <string name="video_studio_aspect_portrait">9:16 Portrait</string>
+    <string name="video_studio_generate">GENERATE VIDEO</string>
+    <string name="video_studio_generating">RENDERING VIDEO…</string>
+    <string name="video_studio_edit_label">Follow-up edit (refine selected clip)</string>
+    <string name="video_studio_edit_placeholder">Add golden hour lens flare and slow-motion rain droplets</string>
+    <string name="video_studio_edit_btn">REFINE VIDEO</string>
+    <string name="video_studio_save">SAVE MP4</string>
+    <string name="video_studio_share">SHARE</string>
+    <string name="video_studio_play">PLAY</string>
+    <string name="video_studio_pause">PAUSE</string>
+    <string name="video_studio_replay">REPLAY</string>
+    <string name="video_studio_delete">Delete clip</string>
+    <string name="video_studio_empty">No generated videos yet. Enter a prompt and choose 16:9 Landscape or 9:16 Portrait to synthesize a video with Gemini Omni 1.2 Flash.</string>
 </resources>

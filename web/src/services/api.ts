@@ -863,6 +863,133 @@ export async function generateLyriaMusic(params: {
   }
 }
 
+export interface GenerateVideoResponse {
+  pending?: boolean;
+  interactionId: string;
+  status?: string;
+  videoBase64: string;
+  mimeType: string;
+  notes?: string;
+  model: 'gemini-omni-1.2-flash';
+  aspectRatio: '16:9' | '9:16';
+  duration: '5s' | '8s' | '10s';
+  prompt: string;
+  previousInteractionId?: string;
+}
+
+export function base64ToVideoBlobUrl(base64: string, mimeType = 'video/mp4'): string {
+  if (!base64) return '';
+  const binary = atob(base64);
+  const len = binary.length;
+  const bytes = new Uint8Array(len);
+  for (let i = 0; i < len; i += 1) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  const blob = new Blob([bytes], { type: mimeType || 'video/mp4' });
+  return URL.createObjectURL(blob);
+}
+
+export async function getVideoInteractionStatus(
+  interactionId: string,
+  signal?: AbortSignal
+): Promise<GenerateVideoResponse> {
+  const res = await fetch(
+    resolveApiUrl(`/api/video/interactions/${encodeURIComponent(interactionId)}`),
+    {
+      method: 'GET',
+      headers: buildJsonHeaders(),
+      signal,
+    }
+  );
+  const parsed = await safeReadJson<GenerateVideoResponse & { error?: string }>(res);
+  if (!res.ok && res.status !== 202) {
+    throw new Error(parsed.data?.error || `Video polling error (${res.status})`);
+  }
+  if (!parsed.ok || !parsed.data) {
+    throw new Error('Video polling endpoint returned an invalid response.');
+  }
+  return parsed.data as GenerateVideoResponse;
+}
+
+export async function generateOmniVideo(params: {
+  prompt: string;
+  aspectRatio: '16:9' | '9:16';
+  duration?: '5s' | '8s' | '10s';
+  previousInteractionId?: string;
+  onStatus?: (message: string) => void;
+  signal?: AbortSignal;
+}): Promise<GenerateVideoResponse> {
+  if (params.aspectRatio !== '16:9' && params.aspectRatio !== '9:16') {
+    throw new Error("Only '16:9' (landscape) and '9:16' (portrait) aspect ratios are supported.");
+  }
+
+  const controller = new AbortController();
+  const timeoutMs = 150_000;
+  const timer = window.setTimeout(() => controller.abort(), timeoutMs);
+
+  const onExternalAbort = () => controller.abort();
+  if (params.signal) {
+    if (params.signal.aborted) controller.abort();
+    else params.signal.addEventListener('abort', onExternalAbort, { once: true });
+  }
+
+  try {
+    params.onStatus?.(`Creating gemini-omni-1.2-flash interaction (${params.aspectRatio})...`);
+    const res = await fetch(resolveApiUrl('/api/video/generate'), {
+      method: 'POST',
+      headers: buildJsonHeaders(),
+      body: JSON.stringify({
+        prompt: params.prompt,
+        aspectRatio: params.aspectRatio,
+        duration: params.duration ?? '5s',
+        previousInteractionId: params.previousInteractionId ?? '',
+      }),
+      signal: controller.signal,
+    });
+
+    const parsed = await safeReadJson<GenerateVideoResponse & { error?: string }>(res);
+    if (!res.ok && res.status !== 202) {
+      throw new Error(parsed.data?.error || `Video generation error (${res.status})`);
+    }
+    if (!parsed.ok || !parsed.data) {
+      throw new Error('Video generation endpoint returned an invalid response.');
+    }
+
+    let current = parsed.data as GenerateVideoResponse;
+    let pollAttempts = 0;
+    while ((res.status === 202 || current.pending) && current.interactionId && pollAttempts < 40) {
+      if (controller.signal.aborted) {
+        throw new Error('Video generation cancelled.');
+      }
+      pollAttempts += 1;
+      params.onStatus?.(`Rendering video (${params.aspectRatio})... step ${pollAttempts}`);
+      await new Promise((r) => window.setTimeout(r, 2500));
+      const polled = await getVideoInteractionStatus(current.interactionId, controller.signal);
+      current = {
+        ...current,
+        ...polled,
+        aspectRatio: params.aspectRatio,
+        duration: params.duration ?? '5s',
+        prompt: params.prompt,
+      };
+      if (!current.pending && current.videoBase64) {
+        break;
+      }
+    }
+
+    if (current.pending || !current.videoBase64) {
+      throw new Error('Video generation timed out before receiving playable video output.');
+    }
+
+    return current;
+  } finally {
+    window.clearTimeout(timer);
+    if (params.signal) {
+      params.signal.removeEventListener('abort', onExternalAbort);
+    }
+  }
+}
+
 export async function fetchAiBriefingLine(params: {
   tasksSummary: string;
   weatherSummary: string;

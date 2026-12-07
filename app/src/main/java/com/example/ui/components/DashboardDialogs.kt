@@ -513,6 +513,7 @@ fun CommandSearchDialog(
             "Ultron 3D Holographic AI" to ScreenDestination.ULTRON_HOLOGRAM,
             "Orbital Aegis 3D Space Game" to ScreenDestination.ORBITAL_GAME,
             "Music Studio" to ScreenDestination.MUSIC_STUDIO,
+            "Video Studio (Text to Video)" to ScreenDestination.VIDEO_STUDIO,
             "Web Automation Hub" to ScreenDestination.AUTOMATION_HUB,
             "YouTube & Safe Web Browser" to ScreenDestination.YOUTUBE_MEDIA,
             "Ecosystem Sync & Diagnostics" to ScreenDestination.ECOSYSTEM_DIAGNOSTICS,

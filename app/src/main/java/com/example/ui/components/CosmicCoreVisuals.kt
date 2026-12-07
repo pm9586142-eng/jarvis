@@ -39,6 +39,7 @@ import androidx.compose.material.icons.filled.LibraryMusic
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.ManageSearch
 import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.RocketLaunch
@@ -111,6 +112,7 @@ private val CORE_DOCK_MODULES = listOf(
     DockModuleItem("Ultron 3D", Icons.Default.ViewInAr, ScreenDestination.ULTRON_HOLOGRAM, "dock_ultron"),
     DockModuleItem("Orbital 3D", Icons.Default.SportsEsports, ScreenDestination.ORBITAL_GAME, "dock_orbital"),
     DockModuleItem("Music", Icons.Default.LibraryMusic, ScreenDestination.MUSIC_STUDIO, "dock_music"),
+    DockModuleItem("Video", Icons.Default.Movie, ScreenDestination.VIDEO_STUDIO, "dock_video"),
     DockModuleItem("YouTube", Icons.Default.PlayArrow, ScreenDestination.YOUTUBE_MEDIA, "dock_youtube"),
     DockModuleItem("Web Hub", Icons.Default.Public, ScreenDestination.AUTOMATION_HUB, "dock_automation"),
     DockModuleItem("Voice", Icons.Default.Mic, ScreenDestination.VOICE_HUD, "dock_voice"),

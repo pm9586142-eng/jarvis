@@ -153,6 +153,7 @@ import {
   CustomAgent,
   DailyBriefingData,
   GeneratedMusicTrack,
+  GeneratedVideoItem,
   HudThemePresetId,
   JarvisSettings,
   LanguageCode,
@@ -193,6 +194,9 @@ const MultiAiControlCenterView = React.lazy(() =>
 );
 const MusicStudioView = React.lazy(() =>
   import('./views/MusicStudioView').then((m) => ({ default: m.MusicStudioView }))
+);
+const VideoStudioView = React.lazy(() =>
+  import('./views/VideoStudioView').then((m) => ({ default: m.VideoStudioView }))
 );
 const OrbitalGameView = React.lazy(() =>
   import('./views/OrbitalGameView').then((m) => ({ default: m.OrbitalGameView }))
@@ -258,6 +262,7 @@ const SCREEN_META: Record<Exclude<ScreenId, 'opening'>, { title: string; subtitl
   vision: { title: 'OPTICAL VISION SCANNER', subtitle: 'Webcam Capture, File Upload & Gemini Vision OCR' },
   orbital_game: { title: 'ORBITAL AEGIS 3D', subtitle: 'Three.js 3D Tactical Arena & Lyria Audio' },
   music_studio: { title: 'LYRIA MUSIC CORE', subtitle: 'Gemini Lyria 3 Clip & Full-Track Composer' },
+  video_studio: { title: 'OMNI VIDEO STUDIO', subtitle: 'Gemini Omni 1.2 Flash • 16:9 & 9:16 Text-to-Video' },
   ultron: {
     title: 'ULTRON HOLOGRAPHIC AI',
     subtitle: '3D Morphing Holographic Avatar • Bilingual Voice • Gemini Free Core',
@@ -297,6 +302,7 @@ const VALID_SCREENS = new Set<ScreenId>([
   'vision',
   'orbital_game',
   'music_studio',
+  'video_studio',
   'ultron',
   'openjarvis',
   'phone_bridge',
@@ -992,6 +998,7 @@ export const App: React.FC = () => {
   // Lyria 3 music library shared between MusicStudioView & OrbitalGameView
   const [generatedTracks, setGeneratedTracks] = useState<GeneratedMusicTrack[]>([]);
   const [activeGameTrackId, setActiveGameTrackId] = useState<string | null>(null);
+  const [generatedVideos, setGeneratedVideos] = useState<GeneratedVideoItem[]>([]);
 
   // Automatic memory extraction toast + ref to latest memories
   const memoriesRef = useRef<MemoryItem[]>(memories);
@@ -5804,6 +5811,21 @@ export const App: React.FC = () => {
                   if (activeGameTrackId === trackId) setActiveGameTrackId(null);
                 }}
                 onLaunchGame={() => navigateTo('orbital_game')}
+              />
+            </Suspense>
+          )}
+
+          {activeScreen === 'video_studio' && (
+            <Suspense fallback={<div className="p-8 font-mono-hud text-xs text-cyan-300">Loading Omni Video Studio...</div>}>
+              <VideoStudioView
+                connectionState={connectionState}
+                videos={generatedVideos}
+                onVideoGenerated={(video) => {
+                  setGeneratedVideos((prev) => [video, ...prev]);
+                }}
+                onDeleteVideo={(videoId) => {
+                  setGeneratedVideos((prev) => prev.filter((v) => v.id !== videoId));
+                }}
               />
             </Suspense>
           )}

@@ -12,6 +12,7 @@ import {
   Compass,
   Cpu,
   Database,
+  Film,
   Gamepad2,
   Globe,
   Home,
@@ -136,6 +137,7 @@ const SUBSYSTEM_ITEMS: SubsystemNavItem[] = [
   { id: 'smart_home', label: 'Smart Home', icon: LayoutDashboard },
   { id: 'vision', label: 'Vision Scanner', icon: Camera },
   { id: 'music_studio', label: 'Lyria Music Core', icon: Music2 },
+  { id: 'video_studio', label: 'Omni Video Studio', icon: Film },
   { id: 'orbital_game', label: 'Orbital Aegis 3D', icon: Gamepad2 },
 ];
 

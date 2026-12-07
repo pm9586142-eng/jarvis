@@ -46,6 +46,7 @@ import androidx.compose.material.icons.filled.LibraryMusic
 import androidx.compose.material.icons.filled.ManageSearch
 import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Public
@@ -158,6 +159,7 @@ fun CommandCenterDrawerContent(
             CommandDrawerEntry("Smart Home", Icons.Default.Home, ScreenDestination.SMART_HOME, "drawer_smart_home"),
             CommandDrawerEntry("Vision Scanner", Icons.Default.CameraAlt, ScreenDestination.VISION_SCANNER, "drawer_vision"),
             CommandDrawerEntry("Music Studio", Icons.Default.LibraryMusic, ScreenDestination.MUSIC_STUDIO, "drawer_music_studio"),
+            CommandDrawerEntry("Video Studio", Icons.Default.Movie, ScreenDestination.VIDEO_STUDIO, "drawer_video_studio"),
             CommandDrawerEntry("Orbital Aegis 3D", Icons.Default.SportsEsports, ScreenDestination.ORBITAL_GAME, "drawer_orbital"),
             CommandDrawerEntry("Ecosystem Sync", Icons.Default.CloudSync, ScreenDestination.ECOSYSTEM_DIAGNOSTICS, "drawer_ecosystem_sync")
         )

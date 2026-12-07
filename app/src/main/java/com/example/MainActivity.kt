@@ -76,6 +76,7 @@ import com.example.ui.screens.MultiAiControlCenterScreen
 import com.example.ui.screens.MusicStudioScreen
 import com.example.ui.screens.OpenJarvisScreen
 import com.example.ui.screens.OrbitalGameScreen
+import com.example.ui.screens.VideoStudioScreen
 import com.example.ui.screens.PluginsScreen
 import com.example.ui.screens.ProductivityScreen
 import com.example.ui.screens.ProfileScreen
@@ -294,6 +295,7 @@ class MainActivity : ComponentActivity() {
                                     ScreenDestination.RESEARCH_STUDIO -> ResearchStudioScreen(viewModel)
                                     ScreenDestination.AUTOMATION_HUB -> AutomationScreen(viewModel)
                                     ScreenDestination.MUSIC_STUDIO -> MusicStudioScreen(viewModel)
+                                    ScreenDestination.VIDEO_STUDIO -> VideoStudioScreen(viewModel)
                                     ScreenDestination.ORBITAL_GAME -> OrbitalGameScreen(viewModel)
                                     ScreenDestination.ULTRON_HOLOGRAM -> UltronAssistantScreen(viewModel)
                                     ScreenDestination.ECOSYSTEM_DIAGNOSTICS -> EcosystemDiagnosticsScreen(viewModel)

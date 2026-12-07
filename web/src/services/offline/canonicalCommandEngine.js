@@ -165,6 +165,7 @@ export function parseCanonicalOfflineCommand(rawText) {
       { keys: ['smart home'], screen: 'smart_home' },
       { keys: ['vision', 'vision scanner'], screen: 'vision' },
       { keys: ['music studio'], screen: 'music_studio' },
+      { keys: ['video studio', 'video generator', 'text to video'], screen: 'video_studio' },
       { keys: ['orbital', 'orbital game'], screen: 'orbital_game' },
       { keys: ['ultron', 'ultron assistant', 'ultron hologram'], screen: 'ultron' },
       { keys: ['openjarvis', 'open jarvis', 'openjarvis core'], screen: 'openjarvis' },

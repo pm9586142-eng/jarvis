@@ -220,6 +220,7 @@ export const HeaderHud: React.FC<HeaderHudProps> = ({
       { label: 'Smart Home', screen: 'smart_home' },
       { label: 'Vision Scanner', screen: 'vision' },
       { label: 'Lyria Music Core', screen: 'music_studio' },
+      { label: 'Omni Video Studio', screen: 'video_studio' },
       { label: 'Settings & Local AI', screen: 'settings' },
     ];
 

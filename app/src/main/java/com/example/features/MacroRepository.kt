@@ -76,6 +76,7 @@ object MacroEngine {
         MacroOptionItem("research", "Research Studio"),
         MacroOptionItem("brain_center", "Multi-AI Center"),
         MacroOptionItem("music_studio", "Music Studio"),
+        MacroOptionItem("video_studio", "Video Studio"),
         MacroOptionItem("media_control", "YouTube & Media"),
         MacroOptionItem("security", "Security Center"),
         MacroOptionItem("telemetry", "System Telemetry")

@@ -16,6 +16,7 @@ export const MACRO_SCREEN_OPTIONS: Array<{ value: ScreenId; label: string }> = [
   { value: 'brain_center', label: 'Multi-AI Control Center' },
   { value: 'phone_bridge', label: 'Phone Connect & Mirror' },
   { value: 'music_studio', label: 'Music Studio' },
+  { value: 'video_studio', label: 'Video Studio' },
   { value: 'media_control', label: 'YouTube & Media' },
   { value: 'security', label: 'Security Center' },
   { value: 'telemetry', label: 'System Telemetry' },
