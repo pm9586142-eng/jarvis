@@ -13,8 +13,15 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -27,6 +34,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.BatteryChargingFull
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.FiberManualRecord
 import androidx.compose.material.icons.filled.Psychology
@@ -61,6 +70,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import com.example.ui.JarvisViewModel
 import com.example.ui.ScreenDestination
+import com.example.ui.VoiceModeType
 import com.example.ui.components.CinematicOpeningScreen
 import com.example.ui.components.PhoneBridgeDialog
 import com.example.ui.screens.AiChatScreen
@@ -113,6 +123,8 @@ class MainActivity : ComponentActivity() {
                 val tokens = LocalJarvisTokens.current
                 val currentScreen by viewModel.currentScreen.collectAsState()
                 val memoryBanner by viewModel.memorySavedBanner.collectAsState()
+                val voiceModeToast by viewModel.voiceModeToastBanner.collectAsState()
+                val effectiveReducedMotion = userPrefs.reducedMotion || userPrefs.powerSaving
                 val isListening by viewModel.voiceManager.isListening.collectAsState()
                 val isSpeaking by viewModel.voiceManager.isSpeaking.collectAsState()
                 val isAiThinking by viewModel.isAiThinking.collectAsState()
@@ -208,7 +220,7 @@ class MainActivity : ComponentActivity() {
                         key(authState.user?.id ?: "signed_out") {
                             Crossfade(
                                 targetState = currentScreen,
-                                animationSpec = tween(400),
+                                animationSpec = tween(if (effectiveReducedMotion) 0 else 400),
                                 label = "screen_crossfade"
                             ) { screen ->
                                 when (screen) {
@@ -390,6 +402,130 @@ class MainActivity : ComponentActivity() {
                                         fontFamily = FontFamily.Monospace,
                                         fontWeight = FontWeight.Bold
                                     )
+                                }
+                            }
+                        }
+
+                        AnimatedVisibility(
+                            visible = voiceModeToast != null,
+                            enter = if (effectiveReducedMotion) {
+                                EnterTransition.None
+                            } else {
+                                fadeIn(tween(220)) + slideInVertically(tween(220)) { it / 2 }
+                            },
+                            exit = if (effectiveReducedMotion) {
+                                ExitTransition.None
+                            } else {
+                                fadeOut(tween(180)) + slideOutVertically(tween(180)) { it / 2 }
+                            },
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .padding(
+                                    start = 16.dp,
+                                    end = 16.dp,
+                                    bottom = if (memoryBanner != null) 144.dp else 72.dp
+                                )
+                        ) {
+                            voiceModeToast?.let { toast ->
+                                val badgeColor = when {
+                                    !toast.enabled -> tokens.textMuted
+                                    toast.mode == VoiceModeType.POWER_SAVING -> SentinelEmerald
+                                    else -> tokens.accentBright
+                                }
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .background(tokens.surfaceBg.copy(alpha = 0.96f))
+                                        .border(
+                                            1.dp,
+                                            if (toast.enabled) badgeColor.copy(alpha = 0.65f) else tokens.glassBorder,
+                                            RoundedCornerShape(14.dp)
+                                        )
+                                        .padding(start = 12.dp, top = 8.dp, bottom = 8.dp, end = 4.dp)
+                                        .testTag("voice_mode_toast"),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Box(
+                                        contentAlignment = Alignment.Center,
+                                        modifier = Modifier
+                                            .size(34.dp)
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(badgeColor.copy(alpha = 0.16f))
+                                            .border(1.dp, badgeColor.copy(alpha = 0.45f), RoundedCornerShape(10.dp))
+                                    ) {
+                                        Icon(
+                                            imageVector = if (toast.mode == VoiceModeType.POWER_SAVING) {
+                                                Icons.Default.BatteryChargingFull
+                                            } else {
+                                                Icons.Default.AutoAwesome
+                                            },
+                                            contentDescription = toast.title,
+                                            tint = badgeColor,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            Text(
+                                                text = stringResource(R.string.voice_mode_toast_header),
+                                                color = tokens.textMuted,
+                                                fontSize = 10.sp,
+                                                fontFamily = FontFamily.Monospace,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                            Box(
+                                                modifier = Modifier
+                                                    .clip(RoundedCornerShape(4.dp))
+                                                    .background(badgeColor.copy(alpha = 0.18f))
+                                                    .border(1.dp, badgeColor.copy(alpha = 0.45f), RoundedCornerShape(4.dp))
+                                                    .padding(horizontal = 5.dp, vertical = 1.dp)
+                                            ) {
+                                                Text(
+                                                    text = stringResource(
+                                                        if (toast.enabled) R.string.voice_mode_state_enabled
+                                                        else R.string.voice_mode_state_disabled
+                                                    ),
+                                                    color = badgeColor,
+                                                    fontSize = 9.5.sp,
+                                                    fontFamily = FontFamily.Monospace,
+                                                    fontWeight = FontWeight.Bold
+                                                )
+                                            }
+                                        }
+                                        Text(
+                                            text = toast.title,
+                                            color = tokens.textPrimary,
+                                            fontSize = 12.5.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = toast.summary,
+                                            color = tokens.textMuted,
+                                            fontSize = 11.sp,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    IconButton(
+                                        onClick = { viewModel.dismissVoiceModeToast() },
+                                        modifier = Modifier
+                                            .size(48.dp)
+                                            .testTag("voice_mode_toast_dismiss")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Close,
+                                            contentDescription = stringResource(R.string.voice_mode_toast_dismiss_desc),
+                                            tint = tokens.textPrimary,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
                                 }
                             }
                         }

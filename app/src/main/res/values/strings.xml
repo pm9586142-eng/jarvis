@@ -130,4 +130,13 @@
     <string name="video_studio_replay">REPLAY</string>
     <string name="video_studio_delete">Delete clip</string>
     <string name="video_studio_empty">No generated videos yet. Enter a prompt and choose 16:9 Landscape or 9:16 Portrait to synthesize a video with Gemini Omni 1.2 Flash.</string>
+    <string name="settings_power_saving_title">Power Saving Mode</string>
+    <string name="settings_power_saving_subtitle">Scale down HUD transitions and background motion to conserve battery</string>
+    <string name="settings_reduced_motion_title">Reduced Motion Mode</string>
+    <string name="settings_reduced_motion_subtitle">Minimize screen crossfades, pulses, and animated HUD transitions</string>
+    <string name="settings_reduced_motion_active_via_power_saving">Minimize screen crossfades and animated transitions (also active via Power Saving)</string>
+    <string name="voice_mode_toast_header">MODE UPDATED</string>
+    <string name="voice_mode_state_enabled">ENABLED</string>
+    <string name="voice_mode_state_disabled">DISABLED</string>
+    <string name="voice_mode_toast_dismiss_desc">Dismiss mode update notice</string>
 </resources>

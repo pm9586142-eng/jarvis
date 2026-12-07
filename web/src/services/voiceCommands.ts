@@ -5,6 +5,8 @@ export {
   ULTRON_SHAPE_ORDER,
 } from './ultronCommands.js';
 export type { UltronCommandAction } from './ultronCommands.js';
+export { parseLocalVoiceCommand } from './localVoiceCommands.js';
+import { normalizeVoiceText } from './localVoiceCommands.js';
 
 export type LocalVoiceCommand =
   | 'OPEN_SECURITY'
@@ -15,7 +17,13 @@ export type LocalVoiceCommand =
   | 'OPEN_BRAIN_CENTER'
   | 'OPEN_MEDIA_CONTROL'
   | 'CHECK_PROVIDER_HEALTH'
-  | 'REPLAY_WELCOME';
+  | 'REPLAY_WELCOME'
+  | 'TOGGLE_POWER_SAVING'
+  | 'ENABLE_POWER_SAVING'
+  | 'DISABLE_POWER_SAVING'
+  | 'TOGGLE_REDUCED_MOTION'
+  | 'ENABLE_REDUCED_MOTION'
+  | 'DISABLE_REDUCED_MOTION';
 
 export type BrainVoiceAction =
   | { type: 'SWITCH_PROVIDER'; providerId: string }
@@ -67,104 +75,6 @@ const SPECIALIST_VOICE_ALIASES: Record<string, string> = {
   planner: 'planning',
   automation: 'automation',
 };
-
-function normalizeVoiceText(rawText: string): string {
-  return String(rawText || '')
-    .toLowerCase()
-    .trim()
-    .replace(/[^\w\s'-]/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
-}
-
-export function parseLocalVoiceCommand(rawText: string): LocalVoiceCommand | null {
-  const normalized = normalizeVoiceText(rawText);
-  if (!normalized) return null;
-
-  if (
-    normalized === 'stop' ||
-    normalized === 'stop listening' ||
-    normalized === 'stop speaking' ||
-    normalized === 'stop voice' ||
-    normalized === 'exit voice' ||
-    normalized === 'exit hands free' ||
-    normalized === 'exit hands-free'
-  ) {
-    return 'STOP';
-  }
-
-  if (
-    normalized.includes('open security') ||
-    normalized.includes('show security') ||
-    normalized.includes('go to security')
-  ) {
-    return 'OPEN_SECURITY';
-  }
-
-  if (
-    normalized.includes('toggle lockdown') ||
-    normalized.includes('emergency lockdown') ||
-    normalized === 'lockdown'
-  ) {
-    return 'TOGGLE_LOCKDOWN';
-  }
-
-  if (
-    normalized.includes("what's my battery") ||
-    normalized.includes('whats my battery') ||
-    normalized.includes('what is my battery') ||
-    normalized.includes('battery status') ||
-    normalized.includes('battery level')
-  ) {
-    return 'CHECK_BATTERY';
-  }
-
-  if (
-    normalized === 'new chat' ||
-    normalized.includes('start a new chat') ||
-    normalized.includes('start new chat') ||
-    normalized.includes('create new chat')
-  ) {
-    return 'NEW_CHAT';
-  }
-
-  if (
-    normalized.includes('open brain center') ||
-    normalized.includes('open multi ai') ||
-    normalized.includes('open control center') ||
-    normalized.includes('show brain center')
-  ) {
-    return 'OPEN_BRAIN_CENTER';
-  }
-
-  if (
-    normalized.includes('open media control') ||
-    normalized.includes('open media player') ||
-    normalized.includes('open media hud') ||
-    normalized.includes('show media control')
-  ) {
-    return 'OPEN_MEDIA_CONTROL';
-  }
-
-  if (
-    normalized.includes('check provider health') ||
-    normalized.includes('check ai health') ||
-    normalized.includes('system health status') ||
-    normalized.includes('provider health')
-  ) {
-    return 'CHECK_PROVIDER_HEALTH';
-  }
-
-  if (
-    normalized.includes('replay welcome') ||
-    normalized.includes('play welcome') ||
-    normalized.includes('welcome greeting')
-  ) {
-    return 'REPLAY_WELCOME';
-  }
-
-  return null;
-}
 
 /**
  * Parses Phase 8 voice-controlled Multi-AI Brain directives (provider switching,

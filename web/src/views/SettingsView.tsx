@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
+  BatteryCharging,
   Bell,
   Bot,
   Brain,
@@ -1370,6 +1371,34 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           </div>
         </div>
 
+        {/* Power Saving & Reduced Motion */}
+        <div className="flex items-center justify-between gap-4 pt-4 border-t border-slate-800">
+          <div className="flex items-center gap-2.5">
+            <BatteryCharging className="w-4 h-4 text-emerald-300" />
+            <div>
+              <p className="text-sm font-semibold text-slate-100">Power Saving Mode</p>
+              <p className="text-xs text-slate-400">
+                Throttles telemetry refresh cadence and applies <code className="text-emerald-300">.power-saving</code> + <code className="text-emerald-300">.reduced-motion</code> to save battery
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={Boolean(settings.powerSaving)}
+            aria-label="Toggle Power Saving Mode"
+            data-testid="power-saving-toggle"
+            onClick={() => onUpdateSettings({ ...settings, powerSaving: !settings.powerSaving })}
+            className={`min-h-[40px] px-3.5 py-1.5 rounded-lg font-mono-hud text-xs font-bold border cursor-pointer transition-colors ${
+              settings.powerSaving
+                ? 'bg-emerald-500/20 border-emerald-400 text-emerald-200'
+                : 'bg-[#040812] border-slate-700 text-slate-300 hover:border-slate-500'
+            }`}
+          >
+            {settings.powerSaving ? 'ON' : 'OFF'}
+          </button>
+        </div>
+
         {/* Reduced Motion */}
         <div className="flex items-center justify-between gap-4 pt-4 border-t border-slate-800">
           <div className="flex items-center gap-2.5">
@@ -1378,6 +1407,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               <p className="text-sm font-semibold text-slate-100">Reduced Motion Mode</p>
               <p className="text-xs text-slate-400">
                 Applies the root <code className="text-violet-300">.reduced-motion</code> class to disable HUD scanlines, pulses, and core rotation
+                {settings.powerSaving && !settings.reducedMotion
+                  ? ' (currently active via Power Saving Mode)'
+                  : ''}
               </p>
             </div>
           </div>

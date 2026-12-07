@@ -31,6 +31,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.BatteryChargingFull
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CloudSync
 import androidx.compose.material.icons.filled.DeleteForever
@@ -578,6 +580,30 @@ fun SettingsScreen(viewModel: JarvisViewModel) {
                             }
                         }
                     }
+
+                    SettingsToggleRow(
+                        icon = Icons.Default.BatteryChargingFull,
+                        title = stringResource(R.string.settings_power_saving_title),
+                        subtitle = stringResource(R.string.settings_power_saving_subtitle),
+                        checked = prefs.powerSaving,
+                        accent = SentinelEmerald,
+                        tag = "settings_power_saving_toggle",
+                        onCheckedChange = { viewModel.updatePowerSaving(it) }
+                    )
+
+                    SettingsToggleRow(
+                        icon = Icons.Default.AutoAwesome,
+                        title = stringResource(R.string.settings_reduced_motion_title),
+                        subtitle = if (prefs.powerSaving && !prefs.reducedMotion) {
+                            stringResource(R.string.settings_reduced_motion_active_via_power_saving)
+                        } else {
+                            stringResource(R.string.settings_reduced_motion_subtitle)
+                        },
+                        checked = prefs.reducedMotion,
+                        accent = accent,
+                        tag = "settings_reduced_motion_toggle",
+                        onCheckedChange = { viewModel.updateReducedMotion(it) }
+                    )
                 }
             }
 

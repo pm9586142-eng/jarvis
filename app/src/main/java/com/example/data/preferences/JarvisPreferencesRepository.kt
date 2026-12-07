@@ -173,7 +173,9 @@ data class JarvisUserPreferences(
     val cachedRemoteConfigJson: String = "",
     val weatherCityName: String = JarvisPreferencesRepository.DEFAULT_WEATHER_CITY,
     val weatherLatitude: Double = JarvisPreferencesRepository.DEFAULT_WEATHER_LAT,
-    val weatherLongitude: Double = JarvisPreferencesRepository.DEFAULT_WEATHER_LON
+    val weatherLongitude: Double = JarvisPreferencesRepository.DEFAULT_WEATHER_LON,
+    val powerSaving: Boolean = false,
+    val reducedMotion: Boolean = false
 )
 
 class JarvisPreferencesRepository(context: Context) {
@@ -223,7 +225,9 @@ class JarvisPreferencesRepository(context: Context) {
                 cachedRemoteConfigJson = prefs[KEY_CACHED_REMOTE_CONFIG_JSON] ?: "",
                 weatherCityName = prefs[KEY_WEATHER_CITY_NAME]?.takeIf { it.isNotBlank() } ?: DEFAULT_WEATHER_CITY,
                 weatherLatitude = prefs[KEY_WEATHER_LAT] ?: DEFAULT_WEATHER_LAT,
-                weatherLongitude = prefs[KEY_WEATHER_LON] ?: DEFAULT_WEATHER_LON
+                weatherLongitude = prefs[KEY_WEATHER_LON] ?: DEFAULT_WEATHER_LON,
+                powerSaving = prefs[KEY_POWER_SAVING] ?: false,
+                reducedMotion = prefs[KEY_REDUCED_MOTION] ?: false
             )
         }
 
@@ -331,6 +335,14 @@ class JarvisPreferencesRepository(context: Context) {
         }
     }
 
+    suspend fun setPowerSaving(enabled: Boolean) {
+        dataStore.edit { it[KEY_POWER_SAVING] = enabled }
+    }
+
+    suspend fun setReducedMotion(enabled: Boolean) {
+        dataStore.edit { it[KEY_REDUCED_MOTION] = enabled }
+    }
+
     companion object {
         const val DEFAULT_WEATHER_CITY = "Surat, India"
         const val DEFAULT_WEATHER_LAT = 21.1702
@@ -363,5 +375,7 @@ class JarvisPreferencesRepository(context: Context) {
         private val KEY_WEATHER_CITY_NAME = stringPreferencesKey("weather_city_name")
         private val KEY_WEATHER_LAT = doublePreferencesKey("weather_lat")
         private val KEY_WEATHER_LON = doublePreferencesKey("weather_lon")
+        private val KEY_POWER_SAVING = booleanPreferencesKey("power_saving")
+        private val KEY_REDUCED_MOTION = booleanPreferencesKey("reduced_motion")
     }
 }

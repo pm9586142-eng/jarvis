@@ -1,5 +1,5 @@
 import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AlarmClock, Brain, Check, Clock, Lock, RotateCcw, X } from 'lucide-react';
+import { AlarmClock, BatteryCharging, Brain, Check, Clock, Lock, RotateCcw, Sparkles, X } from 'lucide-react';
 import { AuthScreen } from './components/AuthScreen';
 import { BackupImportModal } from './components/BackupImportModal';
 import { DashboardLayoutMode, HeaderHud } from './components/HeaderHud';
@@ -1005,8 +1005,60 @@ export const App: React.FC = () => {
   useEffect(() => {
     memoriesRef.current = memories;
   }, [memories]);
+  const settingsRef = useRef<JarvisSettings>(settings);
+  useEffect(() => {
+    settingsRef.current = settings;
+  }, [settings]);
+
   const [memoryToast, setMemoryToast] = useState<{ id: string; items: MemoryItem[] } | null>(null);
   const memoryToastTimerRef = useRef<number | null>(null);
+  const [voiceModeToast, setVoiceModeToast] = useState<{
+    id: string;
+    mode: 'POWER_SAVING' | 'REDUCED_MOTION';
+    enabled: boolean;
+    title: string;
+    detail: string;
+  } | null>(null);
+  const voiceModeToastTimerRef = useRef<number | null>(null);
+
+  const dismissVoiceModeToast = useCallback(() => {
+    if (voiceModeToastTimerRef.current !== null) {
+      window.clearTimeout(voiceModeToastTimerRef.current);
+      voiceModeToastTimerRef.current = null;
+    }
+    setVoiceModeToast(null);
+  }, []);
+
+  const showVoiceModeToast = useCallback(
+    (payload: {
+      mode: 'POWER_SAVING' | 'REDUCED_MOTION';
+      enabled: boolean;
+      title: string;
+      detail: string;
+    }) => {
+      if (voiceModeToastTimerRef.current !== null) {
+        window.clearTimeout(voiceModeToastTimerRef.current);
+      }
+      setVoiceModeToast({
+        id: `${payload.mode}_${Date.now()}`,
+        ...payload,
+      });
+      voiceModeToastTimerRef.current = window.setTimeout(() => {
+        voiceModeToastTimerRef.current = null;
+        setVoiceModeToast(null);
+      }, 4000);
+    },
+    []
+  );
+
+  useEffect(() => {
+    return () => {
+      if (voiceModeToastTimerRef.current !== null) {
+        window.clearTimeout(voiceModeToastTimerRef.current);
+        voiceModeToastTimerRef.current = null;
+      }
+    };
+  }, []);
 
   // Smart reminder open-tab timers & active alert notification
   const [activeReminderAlert, setActiveReminderAlert] = useState<TaskItem | null>(null);
@@ -3674,6 +3726,67 @@ export const App: React.FC = () => {
         case 'REPLAY_WELCOME':
           playWelcomeSequence({ isAuto: false });
           return true;
+
+        case 'TOGGLE_POWER_SAVING':
+        case 'ENABLE_POWER_SAVING':
+        case 'DISABLE_POWER_SAVING': {
+          const currentPowerSaving = Boolean(settingsRef.current.powerSaving);
+          const nextEnabled =
+            cmd === 'TOGGLE_POWER_SAVING' ? !currentPowerSaving : cmd === 'ENABLE_POWER_SAVING';
+          const nextSettings: JarvisSettings = {
+            ...settingsRef.current,
+            powerSaving: nextEnabled,
+          };
+          settingsRef.current = nextSettings;
+          setSettings(nextSettings);
+          const title = nextEnabled ? 'Power Saving Mode Enabled' : 'Power Saving Mode Disabled';
+          const detail = nextEnabled
+            ? 'Animations scaled down and telemetry polling throttled to conserve battery.'
+            : nextSettings.reducedMotion
+              ? 'Battery throttling lifted. Reduced Motion remains enabled.'
+              : 'Full telemetry cadence and cosmic cockpit visuals restored.';
+          const spoken = nextEnabled
+            ? 'Power saving mode enabled. Background telemetry and HUD animations scaled down, Sir.'
+            : nextSettings.reducedMotion
+              ? 'Power saving mode disabled. Reduced motion remains active, Sir.'
+              : 'Power saving mode disabled. Full HUD performance restored, Sir.';
+          setStartupCommandFeedback(title);
+          addSystemEvent('COMMAND', cmd, detail, 'success');
+          showVoiceModeToast({ mode: 'POWER_SAVING', enabled: nextEnabled, title, detail });
+          speakText(spoken);
+          return true;
+        }
+
+        case 'TOGGLE_REDUCED_MOTION':
+        case 'ENABLE_REDUCED_MOTION':
+        case 'DISABLE_REDUCED_MOTION': {
+          const currentReducedMotion = Boolean(settingsRef.current.reducedMotion);
+          const nextEnabled =
+            cmd === 'TOGGLE_REDUCED_MOTION' ? !currentReducedMotion : cmd === 'ENABLE_REDUCED_MOTION';
+          const nextSettings: JarvisSettings = {
+            ...settingsRef.current,
+            reducedMotion: nextEnabled,
+          };
+          settingsRef.current = nextSettings;
+          setSettings(nextSettings);
+          const powerSavingStillOn = !nextEnabled && Boolean(nextSettings.powerSaving);
+          const title = nextEnabled ? 'Reduced Motion Enabled' : 'Reduced Motion Disabled';
+          const detail = nextEnabled
+            ? 'HUD scanlines, pulses, and core rotation animations minimized.'
+            : powerSavingStillOn
+              ? 'Reduced Motion turned off, though Power Saving still limits animations.'
+              : 'HUD motion and orbital animations restored.';
+          const spoken = nextEnabled
+            ? 'Reduced motion mode enabled. Visual animations minimized, Sir.'
+            : powerSavingStillOn
+              ? 'Reduced motion disabled, though power saving is still limiting HUD animations, Sir.'
+              : 'Reduced motion mode disabled. Visual animations restored, Sir.';
+          setStartupCommandFeedback(title);
+          addSystemEvent('COMMAND', cmd, detail, 'success');
+          showVoiceModeToast({ mode: 'REDUCED_MOTION', enabled: nextEnabled, title, detail });
+          speakText(spoken);
+          return true;
+        }
         }
       }
 
@@ -3796,6 +3909,7 @@ export const App: React.FC = () => {
       localModelReady,
       addSystemEvent,
       executeVoiceMacro,
+      showVoiceModeToast,
     ]
   );
 
@@ -6155,6 +6269,68 @@ export const App: React.FC = () => {
             </button>
           </div>
         )}
+
+      {/* Voice Mode Toggle HUD Toast Banner */}
+      {voiceModeToast && (
+        <div
+          key={voiceModeToast.id}
+          role="status"
+          aria-live="polite"
+          data-testid="voice-mode-toast"
+          className={`fixed bottom-4 right-4 z-[60] max-w-sm glass-panel-glow rounded-2xl px-4 py-3 shadow-2xl flex items-start gap-3 border ${
+            voiceModeToast.enabled
+              ? voiceModeToast.mode === 'POWER_SAVING'
+                ? 'border-emerald-400/60'
+                : 'border-cyan-400/60'
+              : 'border-slate-600/70'
+          } ${effectiveReducedMotion ? '' : 'transition-all duration-200'}`}
+        >
+          <div
+            className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 border ${
+              voiceModeToast.enabled
+                ? voiceModeToast.mode === 'POWER_SAVING'
+                  ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-300'
+                  : 'bg-cyan-500/20 border-cyan-400/50 text-cyan-300'
+                : 'bg-slate-800/80 border-slate-600/60 text-slate-300'
+            }`}
+          >
+            {voiceModeToast.mode === 'POWER_SAVING' ? (
+              <BatteryCharging className="w-4 h-4" />
+            ) : (
+              <Sparkles className="w-4 h-4" />
+            )}
+          </div>
+          <div className="flex-1 min-w-0">
+            <div className="flex items-center gap-2">
+              <span className="font-mono-hud text-[10px] font-bold tracking-wider text-slate-400 uppercase">
+                MODE UPDATED
+              </span>
+              <span
+                className={`px-1.5 py-0.5 rounded font-mono-hud text-[10px] font-bold border ${
+                  voiceModeToast.enabled
+                    ? voiceModeToast.mode === 'POWER_SAVING'
+                      ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-200'
+                      : 'bg-cyan-500/20 border-cyan-400/50 text-cyan-200'
+                    : 'bg-slate-800 border-slate-600 text-slate-300'
+                }`}
+              >
+                {voiceModeToast.enabled ? 'ENABLED' : 'DISABLED'}
+              </span>
+            </div>
+            <p className="text-xs font-semibold text-slate-100 mt-1">{voiceModeToast.title}</p>
+            <p className="text-[11px] text-slate-300 mt-0.5 leading-snug">{voiceModeToast.detail}</p>
+          </div>
+          <button
+            type="button"
+            onClick={dismissVoiceModeToast}
+            aria-label="Dismiss mode change notice"
+            data-testid="voice-mode-toast-dismiss"
+            className="min-w-[32px] min-h-[32px] flex items-center justify-center rounded-lg text-slate-400 hover:text-white hover:bg-slate-800/70 cursor-pointer shrink-0"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
 
       {/* Memory Saved Toast with Undo */}
       {memoryToast && (

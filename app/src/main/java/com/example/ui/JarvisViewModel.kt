@@ -128,6 +128,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -215,6 +216,19 @@ data class MemorySavedBanner(
     val savedIds: List<Long>
 )
 
+enum class VoiceModeType {
+    POWER_SAVING,
+    REDUCED_MOTION
+}
+
+data class VoiceModeToastBanner(
+    val mode: VoiceModeType,
+    val enabled: Boolean,
+    val title: String,
+    val summary: String,
+    val timestampMs: Long = System.currentTimeMillis()
+)
+
 data class PendingChatAttachment(
     val name: String,
     val mimeType: String,
@@ -241,8 +255,22 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
     private val mediaItemDao = db.mediaItemDao()
     private val preferencesRepo = JarvisPreferencesRepository(application)
 
-    val userPreferences: StateFlow<JarvisUserPreferences> = preferencesRepo.preferencesFlow
-        .stateIn(viewModelScope, SharingStarted.Eagerly, JarvisUserPreferences())
+    private val _pendingPowerSaving = MutableStateFlow<Boolean?>(null)
+    private val _pendingReducedMotion = MutableStateFlow<Boolean?>(null)
+
+    private val _userPreferences = MutableStateFlow(JarvisUserPreferences())
+    val userPreferences: StateFlow<JarvisUserPreferences> = _userPreferences.asStateFlow()
+
+    init {
+        viewModelScope.launch {
+            preferencesRepo.preferencesFlow.collect { stored ->
+                _userPreferences.value = stored.copy(
+                    powerSaving = _pendingPowerSaving.value ?: stored.powerSaving,
+                    reducedMotion = _pendingReducedMotion.value ?: stored.reducedMotion
+                )
+            }
+        }
+    }
     private var hasAppliedInitialDefaultAgent = false
     private var lastAppliedRemoteVersion = 0
 
@@ -591,6 +619,10 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
     private val _memorySavedBanner = MutableStateFlow<MemorySavedBanner?>(null)
     val memorySavedBanner: StateFlow<MemorySavedBanner?> = _memorySavedBanner.asStateFlow()
     private var memoryBannerJob: Job? = null
+
+    private val _voiceModeToastBanner = MutableStateFlow<VoiceModeToastBanner?>(null)
+    val voiceModeToastBanner: StateFlow<VoiceModeToastBanner?> = _voiceModeToastBanner.asStateFlow()
+    private var voiceModeToastJob: Job? = null
 
     private val _memoryActionError = MutableStateFlow<String?>(null)
     val memoryActionError: StateFlow<String?> = _memoryActionError.asStateFlow()
@@ -1417,6 +1449,28 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
 
     fun updateCoreVisualMode(mode: CoreVisualMode) {
         viewModelScope.launch { preferencesRepo.setCoreVisualMode(mode) }
+    }
+
+    fun updatePowerSaving(enabled: Boolean) {
+        _pendingPowerSaving.value = enabled
+        _userPreferences.value = _userPreferences.value.copy(powerSaving = enabled)
+        viewModelScope.launch {
+            preferencesRepo.setPowerSaving(enabled)
+            if (_pendingPowerSaving.value == enabled) {
+                _pendingPowerSaving.value = null
+            }
+        }
+    }
+
+    fun updateReducedMotion(enabled: Boolean) {
+        _pendingReducedMotion.value = enabled
+        _userPreferences.value = _userPreferences.value.copy(reducedMotion = enabled)
+        viewModelScope.launch {
+            preferencesRepo.setReducedMotion(enabled)
+            if (_pendingReducedMotion.value == enabled) {
+                _pendingReducedMotion.value = null
+            }
+        }
     }
 
     fun updateCustomBackendUrl(url: String) {
@@ -3138,6 +3192,30 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
         _memorySavedBanner.value = null
     }
 
+    private fun showVoiceModeToast(
+        mode: VoiceModeType,
+        enabled: Boolean,
+        title: String,
+        summary: String
+    ) {
+        _voiceModeToastBanner.value = VoiceModeToastBanner(
+            mode = mode,
+            enabled = enabled,
+            title = title,
+            summary = summary
+        )
+        voiceModeToastJob?.cancel()
+        voiceModeToastJob = viewModelScope.launch {
+            delay(4000L)
+            _voiceModeToastBanner.value = null
+        }
+    }
+
+    fun dismissVoiceModeToast() {
+        voiceModeToastJob?.cancel()
+        _voiceModeToastBanner.value = null
+    }
+
     // Voice recognition & Continuous Hands-Free Mode
     fun clearVoiceError() {
         _voiceErrorMessage.value = null
@@ -4071,6 +4149,58 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
             LocalVoiceCommand.STOP -> {
                 _lastVoiceCommandFeedback.value = "LOCAL CMD: Stopped"
                 exitContinuousVoiceMode()
+            }
+            LocalVoiceCommand.TOGGLE_POWER_SAVING,
+            LocalVoiceCommand.ENABLE_POWER_SAVING,
+            LocalVoiceCommand.DISABLE_POWER_SAVING -> {
+                val currentPowerSaving = _pendingPowerSaving.value ?: userPreferences.value.powerSaving
+                val nextEnabled = when (command) {
+                    LocalVoiceCommand.TOGGLE_POWER_SAVING -> !currentPowerSaving
+                    LocalVoiceCommand.ENABLE_POWER_SAVING -> true
+                    else -> false
+                }
+                updatePowerSaving(nextEnabled)
+                val reducedMotionActive = _pendingReducedMotion.value ?: userPreferences.value.reducedMotion
+                val title = if (nextEnabled) "Power Saving Mode Enabled" else "Power Saving Mode Disabled"
+                val summary = when {
+                    nextEnabled -> "Animations scaled down and HUD transitions minimized."
+                    reducedMotionActive -> "Battery saving disabled. Reduced Motion remains enabled."
+                    else -> "Full HUD transitions and visual motion restored."
+                }
+                val spoken = when {
+                    nextEnabled -> "Power saving mode enabled. HUD animations scaled down, Sir."
+                    reducedMotionActive -> "Power saving mode disabled. Reduced motion remains active, Sir."
+                    else -> "Power saving mode disabled. Full HUD performance restored, Sir."
+                }
+                _lastVoiceCommandFeedback.value = "LOCAL CMD: $title"
+                showVoiceModeToast(VoiceModeType.POWER_SAVING, nextEnabled, title, summary)
+                speakCommandAck(spoken)
+            }
+            LocalVoiceCommand.TOGGLE_REDUCED_MOTION,
+            LocalVoiceCommand.ENABLE_REDUCED_MOTION,
+            LocalVoiceCommand.DISABLE_REDUCED_MOTION -> {
+                val currentReducedMotion = _pendingReducedMotion.value ?: userPreferences.value.reducedMotion
+                val nextEnabled = when (command) {
+                    LocalVoiceCommand.TOGGLE_REDUCED_MOTION -> !currentReducedMotion
+                    LocalVoiceCommand.ENABLE_REDUCED_MOTION -> true
+                    else -> false
+                }
+                updateReducedMotion(nextEnabled)
+                val powerSavingStillOn = !nextEnabled && (_pendingPowerSaving.value ?: userPreferences.value.powerSaving)
+                val title = if (nextEnabled) "Reduced Motion Enabled" else "Reduced Motion Disabled"
+                val summary = when {
+                    nextEnabled -> "Screen transitions, pulses, and core motion minimized."
+                    powerSavingStillOn -> "Reduced Motion turned off, though Power Saving still limits animations."
+                    else -> "Screen transitions and HUD motion restored."
+                }
+                val spoken = when {
+                    nextEnabled -> "Reduced motion mode enabled. Visual animations minimized, Sir."
+                    powerSavingStillOn -> "Reduced motion disabled, though power saving is still limiting animations, Sir."
+                    else -> "Reduced motion mode disabled. Visual animations restored, Sir."
+                }
+                _lastVoiceCommandFeedback.value = "LOCAL CMD: $title"
+                showVoiceModeToast(VoiceModeType.REDUCED_MOTION, nextEnabled, title, summary)
+                speakCommandAck(spoken)
             }
         }
     }

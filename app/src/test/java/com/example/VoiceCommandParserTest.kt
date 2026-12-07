@@ -27,8 +27,47 @@ class VoiceCommandParserTest {
     }
 
     @Test
+    fun parse_recognizesPowerSavingAndReducedMotionToggleEnableDisable() {
+        // Power Saving — Toggle
+        assertEquals(LocalVoiceCommand.TOGGLE_POWER_SAVING, VoiceCommandParser.parse("toggle power saving"))
+        assertEquals(LocalVoiceCommand.TOGGLE_POWER_SAVING, VoiceCommandParser.parse("power saving"))
+        assertEquals(LocalVoiceCommand.TOGGLE_POWER_SAVING, VoiceCommandParser.parse("Hey AM, battery saver mode"))
+
+        // Power Saving — Enable
+        assertEquals(LocalVoiceCommand.ENABLE_POWER_SAVING, VoiceCommandParser.parse("enable power saving"))
+        assertEquals(LocalVoiceCommand.ENABLE_POWER_SAVING, VoiceCommandParser.parse("turn on power saving mode"))
+        assertEquals(LocalVoiceCommand.ENABLE_POWER_SAVING, VoiceCommandParser.parse("Hey Jarvis, activate low power mode"))
+        assertEquals(LocalVoiceCommand.ENABLE_POWER_SAVING, VoiceCommandParser.parse("power saving on"))
+
+        // Power Saving — Disable
+        assertEquals(LocalVoiceCommand.DISABLE_POWER_SAVING, VoiceCommandParser.parse("disable power saving"))
+        assertEquals(LocalVoiceCommand.DISABLE_POWER_SAVING, VoiceCommandParser.parse("turn off power saving"))
+        assertEquals(LocalVoiceCommand.DISABLE_POWER_SAVING, VoiceCommandParser.parse("Hey AM AI, deactivate battery saver"))
+        assertEquals(LocalVoiceCommand.DISABLE_POWER_SAVING, VoiceCommandParser.parse("power saving off"))
+
+        // Reduced Motion — Toggle
+        assertEquals(LocalVoiceCommand.TOGGLE_REDUCED_MOTION, VoiceCommandParser.parse("toggle reduced motion"))
+        assertEquals(LocalVoiceCommand.TOGGLE_REDUCED_MOTION, VoiceCommandParser.parse("reduced motion"))
+        assertEquals(LocalVoiceCommand.TOGGLE_REDUCED_MOTION, VoiceCommandParser.parse("motion reduction mode"))
+
+        // Reduced Motion — Enable
+        assertEquals(LocalVoiceCommand.ENABLE_REDUCED_MOTION, VoiceCommandParser.parse("enable reduced motion"))
+        assertEquals(LocalVoiceCommand.ENABLE_REDUCED_MOTION, VoiceCommandParser.parse("turn on reduced motion"))
+        assertEquals(LocalVoiceCommand.ENABLE_REDUCED_MOTION, VoiceCommandParser.parse("reduce motion"))
+        assertEquals(LocalVoiceCommand.ENABLE_REDUCED_MOTION, VoiceCommandParser.parse("reduced motion on"))
+
+        // Reduced Motion — Disable
+        assertEquals(LocalVoiceCommand.DISABLE_REDUCED_MOTION, VoiceCommandParser.parse("disable reduced motion"))
+        assertEquals(LocalVoiceCommand.DISABLE_REDUCED_MOTION, VoiceCommandParser.parse("turn off reduced motion"))
+        assertEquals(LocalVoiceCommand.DISABLE_REDUCED_MOTION, VoiceCommandParser.parse("disable reduce motion"))
+        assertEquals(LocalVoiceCommand.DISABLE_REDUCED_MOTION, VoiceCommandParser.parse("reduced motion off"))
+    }
+
+    @Test
     fun parse_returnsNullForGeneralQueries() {
         assertNull(VoiceCommandParser.parse("Explain quantum computing in simple terms"))
+        assertNull(VoiceCommandParser.parse("How does power saving mode save battery?"))
+        assertNull(VoiceCommandParser.parse("What is reduced motion mode?"))
         assertNull(VoiceCommandParser.parse("   "))
     }
 
