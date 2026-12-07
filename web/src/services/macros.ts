@@ -65,6 +65,20 @@ export function createFocusPresetSteps(): MacroStep[] {
   ];
 }
 
+export function reorderMacroSteps(
+  steps: MacroStep[],
+  fromIndex: number,
+  toIndex: number
+): MacroStep[] {
+  if (fromIndex === toIndex) return steps;
+  if (fromIndex < 0 || fromIndex >= steps.length) return steps;
+  if (toIndex < 0 || toIndex >= steps.length) return steps;
+  const copy = [...steps];
+  const [moved] = copy.splice(fromIndex, 1);
+  copy.splice(toIndex, 0, moved);
+  return copy;
+}
+
 export function normalizeMacroPhrase(rawText: string): string {
   return String(rawText || '')
     .trim()

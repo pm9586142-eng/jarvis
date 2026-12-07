@@ -113,3 +113,24 @@ test('Web Macro Builder exposes Focus preset, live recording, step editor, and v
   assert.match(appTsx, /matchMacroByVoiceOrText/);
   assert.match(appTsx, /macro-recording-banner/);
 });
+
+test('Web Macro Builder uses @dnd-kit/react sortable drag handles alongside arrow fallbacks', () => {
+  const pkgJson = JSON.parse(fs.readFileSync(path.join(webRoot, 'package.json'), 'utf8'));
+  const macrosTs = fs.readFileSync(path.join(webRoot, 'src/services/macros.ts'), 'utf8');
+  const panelTsx = fs.readFileSync(path.join(webRoot, 'src/components/MacroBuilderPanel.tsx'), 'utf8');
+
+  assert.ok(pkgJson.dependencies['@dnd-kit/react']);
+  assert.ok(pkgJson.dependencies['@dnd-kit/helpers']);
+  assert.match(macrosTs, /export function reorderMacroSteps/);
+
+  assert.match(panelTsx, /from '@dnd-kit\/react'/);
+  assert.match(panelTsx, /from '@dnd-kit\/react\/sortable'/);
+  assert.match(panelTsx, /from '@dnd-kit\/helpers'/);
+  assert.match(panelTsx, /<DragDropProvider/);
+  assert.match(panelTsx, /useSortable/);
+  assert.match(panelTsx, /handleRef/);
+  assert.match(panelTsx, /isDragging/);
+  assert.match(panelTsx, /macro-step-drag-handle-/);
+  assert.match(panelTsx, /Move step \$\{index \+ 1\} up/);
+  assert.match(panelTsx, /Move step \$\{index \+ 1\} down/);
+});

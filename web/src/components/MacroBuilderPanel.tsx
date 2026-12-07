@@ -1,9 +1,13 @@
 import React, { useEffect, useState } from 'react';
+import { DragDropProvider } from '@dnd-kit/react';
+import { useSortable } from '@dnd-kit/react/sortable';
+import { move } from '@dnd-kit/helpers';
 import {
   ArrowDown,
   ArrowUp,
   Circle,
   Edit3,
+  GripVertical,
   Mic,
   MicOff,
   Play,
@@ -19,9 +23,103 @@ import {
   getStepTypeBadgeLabel,
   MACRO_SCREEN_OPTIONS,
   MACRO_SMART_HOME_SCENE_OPTIONS,
+  reorderMacroSteps,
 } from '../services/macros';
 import { APPROVED_WEBSITES, validateSafeWebUrl } from '../services/automation';
 import { MacroStep, MacroStepType, SmartDevice, VoiceMacro } from '../types/jarvis';
+
+interface SortableMacroStepRowProps {
+  step: MacroStep;
+  index: number;
+  totalCount: number;
+  onMoveUp: () => void;
+  onMoveDown: () => void;
+  onRemove: () => void;
+}
+
+const SortableMacroStepRow: React.FC<SortableMacroStepRowProps> = ({
+  step,
+  index,
+  totalCount,
+  onMoveUp,
+  onMoveDown,
+  onRemove,
+}) => {
+  const { ref, handleRef, isDragging } = useSortable({
+    id: step.id,
+    index,
+    disabled: totalCount <= 1,
+  });
+
+  return (
+    <div
+      ref={ref}
+      data-testid={`macro-step-row-${index}`}
+      className={`p-2.5 rounded-xl bg-[#040812] border flex items-center justify-between gap-2 transition-[border-color,box-shadow,background-color] duration-150 ${
+        isDragging
+          ? 'relative z-20 border-cyan-300 bg-[#081226] shadow-[0_0_24px_rgba(34,211,238,0.32)] ring-1 ring-cyan-400/60'
+          : 'border-slate-800 hover:border-slate-700'
+      }`}
+    >
+      <div className="flex items-center gap-2 min-w-0">
+        <button
+          ref={handleRef}
+          type="button"
+          disabled={totalCount <= 1}
+          aria-label={`Drag to reorder step ${index + 1}`}
+          title="Drag to reorder step"
+          data-testid={`macro-step-drag-handle-${index}`}
+          className={`p-1.5 rounded-lg transition-colors shrink-0 ${
+            totalCount > 1
+              ? isDragging
+                ? 'text-cyan-300 cursor-grabbing'
+                : 'text-slate-400 hover:text-cyan-300 cursor-grab active:cursor-grabbing'
+              : 'text-slate-700 cursor-not-allowed opacity-40'
+          }`}
+        >
+          <GripVertical className="w-4 h-4" />
+        </button>
+        <span className="w-6 h-6 rounded-lg bg-cyan-500/15 text-cyan-300 font-mono-hud text-[11px] font-bold flex items-center justify-center shrink-0">
+          {index + 1}
+        </span>
+        <span className="font-mono-hud text-[10px] px-2 py-0.5 rounded bg-violet-500/15 text-violet-200 shrink-0">
+          {getStepTypeBadgeLabel(step.type)}
+        </span>
+        <span className="text-xs text-slate-100 truncate">
+          {formatStepSummary(step)}
+        </span>
+      </div>
+      <div className="flex items-center gap-1 shrink-0">
+        <button
+          type="button"
+          onClick={onMoveUp}
+          disabled={index === 0}
+          aria-label={`Move step ${index + 1} up`}
+          className="p-1.5 rounded-lg text-slate-400 hover:text-white disabled:opacity-30 cursor-pointer"
+        >
+          <ArrowUp className="w-3.5 h-3.5" />
+        </button>
+        <button
+          type="button"
+          onClick={onMoveDown}
+          disabled={index === totalCount - 1}
+          aria-label={`Move step ${index + 1} down`}
+          className="p-1.5 rounded-lg text-slate-400 hover:text-white disabled:opacity-30 cursor-pointer"
+        >
+          <ArrowDown className="w-3.5 h-3.5" />
+        </button>
+        <button
+          type="button"
+          onClick={onRemove}
+          aria-label={`Remove step ${index + 1}`}
+          className="p-1.5 rounded-lg text-slate-400 hover:text-rose-400 cursor-pointer"
+        >
+          <Trash2 className="w-3.5 h-3.5" />
+        </button>
+      </div>
+    </div>
+  );
+};
 
 interface MacroBuilderPanelProps {
   macros: VoiceMacro[];
@@ -208,13 +306,11 @@ export const MacroBuilderPanel: React.FC<MacroBuilderPanelProps> = ({
   };
 
   const moveStep = (index: number, delta: -1 | 1) => {
-    const targetIdx = index + delta;
-    if (targetIdx < 0 || targetIdx >= draftSteps.length) return;
-    const copy = [...draftSteps];
-    const [removed] = copy.splice(index, 1);
-    copy.splice(targetIdx, 0, removed);
-    setDraftSteps(copy);
-    onUpdateRecordedSteps(copy);
+    const next = reorderMacroSteps(draftSteps, index, index + delta);
+    if (next !== draftSteps) {
+      setDraftSteps(next);
+      onUpdateRecordedSteps(next);
+    }
   };
 
   const removeStep = (stepId: string) => {
@@ -411,54 +507,30 @@ export const MacroBuilderPanel: React.FC<MacroBuilderPanelProps> = ({
               No steps yet. Click <span className="text-cyan-300 font-semibold">RECORD LIVE MACRO</span>, load the <span className="text-amber-300 font-semibold">FOCUS PRESET</span>, or add actions below.
             </div>
           ) : (
-            <div className="space-y-2">
-              {draftSteps.map((step, index) => (
-                <div
-                  key={step.id}
-                  className="p-2.5 rounded-xl bg-[#040812] border border-slate-800 flex items-center justify-between gap-2"
-                >
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <span className="w-6 h-6 rounded-lg bg-cyan-500/15 text-cyan-300 font-mono-hud text-[11px] font-bold flex items-center justify-center shrink-0">
-                      {index + 1}
-                    </span>
-                    <span className="font-mono-hud text-[10px] px-2 py-0.5 rounded bg-violet-500/15 text-violet-200 shrink-0">
-                      {getStepTypeBadgeLabel(step.type)}
-                    </span>
-                    <span className="text-xs text-slate-100 truncate">
-                      {formatStepSummary(step)}
-                    </span>
-                  </div>
-                  <div className="flex items-center gap-1 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => moveStep(index, -1)}
-                      disabled={index === 0}
-                      aria-label={`Move step ${index + 1} up`}
-                      className="p-1.5 rounded-lg text-slate-400 hover:text-white disabled:opacity-30 cursor-pointer"
-                    >
-                      <ArrowUp className="w-3.5 h-3.5" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => moveStep(index, 1)}
-                      disabled={index === draftSteps.length - 1}
-                      aria-label={`Move step ${index + 1} down`}
-                      className="p-1.5 rounded-lg text-slate-400 hover:text-white disabled:opacity-30 cursor-pointer"
-                    >
-                      <ArrowDown className="w-3.5 h-3.5" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => removeStep(step.id)}
-                      aria-label={`Remove step ${index + 1}`}
-                      className="p-1.5 rounded-lg text-slate-400 hover:text-rose-400 cursor-pointer"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                </div>
-              ))}
-            </div>
+            <DragDropProvider
+              onDragEnd={(event) => {
+                if (event.canceled) return;
+                const next = move(draftSteps, event);
+                if (next !== draftSteps) {
+                  setDraftSteps(next);
+                  onUpdateRecordedSteps(next);
+                }
+              }}
+            >
+              <div className="space-y-2" data-testid="macro-steps-reorderable-list">
+                {draftSteps.map((step, index) => (
+                  <SortableMacroStepRow
+                    key={step.id}
+                    step={step}
+                    index={index}
+                    totalCount={draftSteps.length}
+                    onMoveUp={() => moveStep(index, -1)}
+                    onMoveDown={() => moveStep(index, 1)}
+                    onRemove={() => removeStep(step.id)}
+                  />
+                ))}
+              </div>
+            </DragDropProvider>
           )}
         </div>
 

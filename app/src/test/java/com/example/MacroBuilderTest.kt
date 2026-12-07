@@ -157,4 +157,22 @@ class MacroBuilderTest {
         assertEquals("Cloud Updated Name", survivor.name)
         assertTrue(merged.none { it.id == "m_deleted" })
     }
+
+    @Test
+    fun reorderSteps_movesItemsAndIgnoresOutOfBounds() {
+        val stepA = MacroStep("s1", MacroStepType.OPEN_SCREEN, "Open Smart Home", "smart_home")
+        val stepB = MacroStep("s2", MacroStepType.SMART_HOME_SCENE, "Set Lights to Focus", "LAB_FOCUS")
+        val stepC = MacroStep("s3", MacroStepType.SPEAK_STATUS, "Speak: Ready", "Focus ready")
+        val initial = listOf(stepA, stepB, stepC)
+
+        val movedForward = MacroEngine.reorderSteps(initial, 0, 2)
+        assertEquals(listOf("s2", "s3", "s1"), movedForward.map { it.id })
+
+        val movedBackward = MacroEngine.reorderSteps(movedForward, 2, 0)
+        assertEquals(listOf("s1", "s2", "s3"), movedBackward.map { it.id })
+
+        assertEquals(initial, MacroEngine.reorderSteps(initial, 1, 1))
+        assertEquals(initial, MacroEngine.reorderSteps(initial, -1, 1))
+        assertEquals(initial, MacroEngine.reorderSteps(initial, 0, 99))
+    }
 }

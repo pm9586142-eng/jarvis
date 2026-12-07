@@ -107,6 +107,19 @@ object MacroEngine {
         )
     }
 
+    fun reorderSteps(
+        steps: List<MacroStep>,
+        fromIndex: Int,
+        toIndex: Int
+    ): List<MacroStep> {
+        if (fromIndex == toIndex) return steps
+        if (fromIndex !in steps.indices || toIndex !in steps.indices) return steps
+        val mutable = steps.toMutableList()
+        val moved = mutable.removeAt(fromIndex)
+        mutable.add(toIndex, moved)
+        return mutable.toList()
+    }
+
     fun normalizeMacroPhrase(rawText: String): String {
         return rawText
             .trim()

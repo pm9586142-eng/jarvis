@@ -105,6 +105,7 @@
     <string name="macro_update">UPDATE MACRO</string>
     <string name="macro_sync_now">SYNC</string>
     <string name="macro_recording_banner_hint">Recording live: navigate &amp; trigger actions, then tap Stop &amp; Save.</string>
+    <string name="macro_drag_step_desc">Drag to reorder step %1$d</string>
     <string name="smart_home_scene_focus">LAB FOCUS</string>
     <string name="smart_home_scene_stealth">NIGHT OWL</string>
 </resources>

@@ -4,8 +4,10 @@ import android.Manifest
 import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -26,6 +28,7 @@ import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.DragIndicator
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.FiberManualRecord
 import androidx.compose.material.icons.filled.Mic
@@ -49,13 +52,17 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
@@ -63,7 +70,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import androidx.core.content.ContextCompat
+import sh.calvin.reorderable.ReorderableColumn
 import com.example.R
 import com.example.features.AutomationRepository
 import com.example.features.MacroEngine
@@ -81,6 +90,7 @@ import java.util.UUID
 @Composable
 fun MacroBuilderPanel(viewModel: JarvisViewModel) {
     val context = LocalContext.current
+    val haptic = LocalHapticFeedback.current
     val tokens = LocalJarvisTokens.current
     val macros by viewModel.macros.collectAsState()
     val devices by viewModel.smartDevices.collectAsState()
@@ -197,14 +207,16 @@ fun MacroBuilderPanel(viewModel: JarvisViewModel) {
         }
     }
 
+    fun reorderSteps(fromIndex: Int, toIndex: Int) {
+        val next = MacroEngine.reorderSteps(draftSteps, fromIndex, toIndex)
+        if (next != draftSteps) {
+            draftSteps = next
+            viewModel.updateRecordedMacroSteps(next)
+        }
+    }
+
     fun moveStep(index: Int, delta: Int) {
-        val nextIndex = index + delta
-        if (nextIndex !in draftSteps.indices) return
-        val mutable = draftSteps.toMutableList()
-        val removed = mutable.removeAt(index)
-        mutable.add(nextIndex, removed)
-        draftSteps = mutable
-        viewModel.updateRecordedMacroSteps(mutable)
+        reorderSteps(index, index + delta)
     }
 
     fun removeStep(stepId: String) {
@@ -482,80 +494,133 @@ fun MacroBuilderPanel(viewModel: JarvisViewModel) {
                         .padding(12.dp)
                 )
             } else {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    draftSteps.forEachIndexed { index, step ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .background(tokens.glassBg, RoundedCornerShape(10.dp))
-                                .border(1.dp, tokens.glassBorder, RoundedCornerShape(10.dp))
-                                .padding(horizontal = 10.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Text(
-                                text = "${index + 1}.",
-                                color = tokens.accentBright,
-                                fontSize = 12.sp,
-                                fontFamily = FontFamily.Monospace,
-                                fontWeight = FontWeight.Bold
+                ReorderableColumn(
+                    list = draftSteps,
+                    onSettle = { fromIndex, toIndex ->
+                        reorderSteps(fromIndex, toIndex)
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    },
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("macro_steps_reorderable_list")
+                ) { index, step, isDragging ->
+                    key(step.id) {
+                        ReorderableItem {
+                            val handleInteractionSource = remember { MutableInteractionSource() }
+                            val dragElevation by animateDpAsState(
+                                targetValue = if (isDragging) 14.dp else 0.dp,
+                                label = "macroStepDragElevation"
                             )
-                            Column(modifier = Modifier.weight(1f)) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .zIndex(if (isDragging) 1f else 0f)
+                                    .shadow(
+                                        elevation = dragElevation,
+                                        shape = RoundedCornerShape(10.dp),
+                                        ambientColor = tokens.accentBright,
+                                        spotColor = tokens.accentBright
+                                    )
+                                    .background(
+                                        color = if (isDragging) tokens.surfaceBg else tokens.glassBg,
+                                        shape = RoundedCornerShape(10.dp)
+                                    )
+                                    .border(
+                                        width = if (isDragging) 1.5.dp else 1.dp,
+                                        color = if (isDragging) tokens.accentBright else tokens.glassBorder,
+                                        shape = RoundedCornerShape(10.dp)
+                                    )
+                                    .padding(horizontal = 6.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                IconButton(
+                                    onClick = {},
+                                    interactionSource = handleInteractionSource,
+                                    enabled = draftSteps.size > 1,
+                                    modifier = Modifier
+                                        .draggableHandle(
+                                            enabled = draftSteps.size > 1,
+                                            interactionSource = handleInteractionSource,
+                                            onDragStarted = {
+                                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                            }
+                                        )
+                                        .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                                        .testTag("macro_step_drag_handle_$index")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.DragIndicator,
+                                        contentDescription = stringResource(R.string.macro_drag_step_desc, index + 1),
+                                        tint = if (isDragging) tokens.accentBright else tokens.textMuted,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
                                 Text(
-                                    text = MacroEngine.getStepTypeBadgeLabel(step.type),
-                                    color = QuantumGold,
-                                    fontSize = 9.5.sp,
+                                    text = "${index + 1}.",
+                                    color = tokens.accentBright,
+                                    fontSize = 12.sp,
                                     fontFamily = FontFamily.Monospace,
                                     fontWeight = FontWeight.Bold
                                 )
-                                Text(
-                                    text = MacroEngine.formatStepSummary(step),
-                                    color = tokens.textPrimary,
-                                    fontSize = 12.sp,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                            IconButton(
-                                onClick = { moveStep(index, -1) },
-                                enabled = index > 0,
-                                modifier = Modifier
-                                    .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                                    .testTag("macro_step_up_$index")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.ArrowUpward,
-                                    contentDescription = "Move step up",
-                                    tint = if (index > 0) tokens.textPrimary else tokens.textMuted,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                            }
-                            IconButton(
-                                onClick = { moveStep(index, 1) },
-                                enabled = index < draftSteps.lastIndex,
-                                modifier = Modifier
-                                    .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                                    .testTag("macro_step_down_$index")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.ArrowDownward,
-                                    contentDescription = "Move step down",
-                                    tint = if (index < draftSteps.lastIndex) tokens.textPrimary else tokens.textMuted,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                            }
-                            IconButton(
-                                onClick = { removeStep(step.id) },
-                                modifier = Modifier
-                                    .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                                    .testTag("macro_step_remove_$index")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Delete,
-                                    contentDescription = "Remove step",
-                                    tint = AlertCrimson,
-                                    modifier = Modifier.size(16.dp)
-                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = MacroEngine.getStepTypeBadgeLabel(step.type),
+                                        color = QuantumGold,
+                                        fontSize = 9.5.sp,
+                                        fontFamily = FontFamily.Monospace,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Text(
+                                        text = MacroEngine.formatStepSummary(step),
+                                        color = tokens.textPrimary,
+                                        fontSize = 12.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                IconButton(
+                                    onClick = { moveStep(index, -1) },
+                                    enabled = index > 0,
+                                    modifier = Modifier
+                                        .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                                        .testTag("macro_step_up_$index")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.ArrowUpward,
+                                        contentDescription = "Move step up",
+                                        tint = if (index > 0) tokens.textPrimary else tokens.textMuted,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                                IconButton(
+                                    onClick = { moveStep(index, 1) },
+                                    enabled = index < draftSteps.lastIndex,
+                                    modifier = Modifier
+                                        .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                                        .testTag("macro_step_down_$index")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.ArrowDownward,
+                                        contentDescription = "Move step down",
+                                        tint = if (index < draftSteps.lastIndex) tokens.textPrimary else tokens.textMuted,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                                IconButton(
+                                    onClick = { removeStep(step.id) },
+                                    modifier = Modifier
+                                        .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                                        .testTag("macro_step_remove_$index")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Delete,
+                                        contentDescription = "Remove step",
+                                        tint = AlertCrimson,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
                             }
                         }
                     }
