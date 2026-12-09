@@ -1,4 +1,5 @@
 import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { AnimatePresence, MotionConfig, motion, useAnimationControls } from 'framer-motion';
 import { AlarmClock, BatteryCharging, Brain, Check, Clock, Lock, RotateCcw, Sparkles, X } from 'lucide-react';
 import { AuthScreen } from './components/AuthScreen';
 import { BackupImportModal } from './components/BackupImportModal';
@@ -100,6 +101,7 @@ import {
   PreflightDiagnosticsReport,
   runPreflightDiagnostics,
 } from './services/diagnostics';
+import { applyAccentColorToDocument } from './services/accentHelper.js';
 import {
   getNextUltronShape,
   parseBrainVoiceAction,
@@ -1096,8 +1098,8 @@ export const App: React.FC = () => {
     void amIndexedDbStore.saveNotes(notes);
   }, [notes]);
   useEffect(() => {
-    document.documentElement.setAttribute('data-accent', settings.accentTheme || 'cyan');
-  }, [settings.accentTheme]);
+    applyAccentColorToDocument(settings.accentTheme, settings.customAccentHex);
+  }, [settings.accentTheme, settings.customAccentHex]);
   useEffect(() => {
     setActiveUserNamespace(settings.userNamespace || 'default');
   }, [settings.userNamespace]);
@@ -1121,6 +1123,41 @@ export const App: React.FC = () => {
   }, [settings.themeMode]);
   const effectiveReducedMotion = Boolean(settings.reducedMotion || settings.powerSaving);
   const telemetryIntervalMs = getTelemetryRefreshIntervalMs(Boolean(settings.powerSaving));
+
+  const sidebarControls = useAnimationControls();
+  const headerControls = useAnimationControls();
+  const prevNavScreenRef = useRef<ScreenId>(activeScreen);
+
+  useEffect(() => {
+    const screenChanged = prevNavScreenRef.current !== activeScreen;
+    prevNavScreenRef.current = activeScreen;
+
+    if (effectiveReducedMotion) {
+      sidebarControls.set({ x: 0, opacity: 1 });
+      headerControls.set({ y: 0, opacity: 1 });
+      return;
+    }
+
+    if (activeScreen === 'opening' || activeScreen === 'chat' || activeScreen === 'orbital_game') {
+      return;
+    }
+
+    if (screenChanged) {
+      sidebarControls.set({ x: -28, opacity: 0 });
+      headerControls.set({ y: -20, opacity: 0 });
+    }
+
+    void sidebarControls.start({
+      x: 0,
+      opacity: 1,
+      transition: { duration: 0.3, ease: [0.22, 1, 0.36, 1] },
+    });
+    void headerControls.start({
+      y: 0,
+      opacity: 1,
+      transition: { duration: 0.28, ease: [0.22, 1, 0.36, 1] },
+    });
+  }, [activeScreen, effectiveReducedMotion, effectiveClassicMode, sidebarControls, headerControls]);
 
   useEffect(() => {
     document.documentElement.classList.toggle('reduced-motion', effectiveReducedMotion);
@@ -4692,19 +4729,21 @@ export const App: React.FC = () => {
   };
 
   const withSharedAiState = (node: React.ReactNode) => (
-    <SharedAiStateProvider
-      isListening={isListening}
-      isThinking={isThinking || briefingLoading}
-      isSpeaking={isSpeaking}
-      isSpeechPaused={isSpeechPaused}
-      audioLevel={audioLevel}
-      reducedMotion={effectiveReducedMotion}
-      hudThemePreset={activeHudThemePreset}
-      themeMode={settings.themeMode || 'dark'}
-      accentTheme={settings.accentTheme || 'cyan'}
-    >
-      {node}
-    </SharedAiStateProvider>
+    <MotionConfig reducedMotion={effectiveReducedMotion ? 'always' : 'user'}>
+      <SharedAiStateProvider
+        isListening={isListening}
+        isThinking={isThinking || briefingLoading}
+        isSpeaking={isSpeaking}
+        isSpeechPaused={isSpeechPaused}
+        audioLevel={audioLevel}
+        reducedMotion={effectiveReducedMotion}
+        hudThemePreset={activeHudThemePreset}
+        themeMode={settings.themeMode || 'dark'}
+        accentTheme={settings.accentTheme || 'cyan'}
+      >
+        {node}
+      </SharedAiStateProvider>
+    </MotionConfig>
   );
 
   // Root container carries reduced-motion & power-saving classes and data attributes
@@ -5067,112 +5106,144 @@ export const App: React.FC = () => {
         </div>
       ) : (
         <>
-          <SidebarNav
-            activeScreen={activeScreen}
-            activeNavKey={activeNavKey}
-            mediaSection={mediaSection}
-            isOpenMobile={mobileMenuOpen}
-            reducedMotion={effectiveReducedMotion}
-            onSelect={(scr: ScreenId, action?: NavCommandAction, navKey?: string) => {
-              navigateTo(scr, {
-                navKey: navKey || (scr === 'dashboard' ? 'command_center' : scr),
-                productivityFilter:
-                  action && 'productivityFilter' in action ? action.productivityFilter : undefined,
-                productivityTab:
-                  action && 'productivityTab' in action ? action.productivityTab : undefined,
-                mediaSection:
-                  action && 'section' in action ? action.section : undefined,
-                openSessionsDrawer:
-                  action && 'openSessionsDrawer' in action ? action.openSessionsDrawer : undefined,
-              });
-            }}
-            onCloseMobile={() => setMobileMenuOpen(false)}
-            onLockScreen={() => {
-              stopVoiceCapture();
-              stopSpeaking();
-              navigateTo('opening');
-            }}
-          />
+          <motion.div
+            data-testid="sidebar-nav-motion"
+            initial={effectiveReducedMotion ? false : { x: -28, opacity: 0 }}
+            animate={sidebarControls}
+            transition={
+              effectiveReducedMotion
+                ? { duration: 0 }
+                : { duration: 0.3, ease: [0.22, 1, 0.36, 1] }
+            }
+            className="shrink-0 z-30 lg:z-20 lg:sticky lg:top-0 lg:h-screen max-lg:!transform-none"
+          >
+            <SidebarNav
+              activeScreen={activeScreen}
+              activeNavKey={activeNavKey}
+              mediaSection={mediaSection}
+              isOpenMobile={mobileMenuOpen}
+              reducedMotion={effectiveReducedMotion}
+              onSelect={(scr: ScreenId, action?: NavCommandAction, navKey?: string) => {
+                navigateTo(scr, {
+                  navKey: navKey || (scr === 'dashboard' ? 'command_center' : scr),
+                  productivityFilter:
+                    action && 'productivityFilter' in action ? action.productivityFilter : undefined,
+                  productivityTab:
+                    action && 'productivityTab' in action ? action.productivityTab : undefined,
+                  mediaSection:
+                    action && 'section' in action ? action.section : undefined,
+                  openSessionsDrawer:
+                    action && 'openSessionsDrawer' in action ? action.openSessionsDrawer : undefined,
+                });
+              }}
+              onCloseMobile={() => setMobileMenuOpen(false)}
+              onLockScreen={() => {
+                stopVoiceCapture();
+                stopSpeaking();
+                navigateTo('opening');
+              }}
+            />
+          </motion.div>
 
           <div className="flex-1 min-w-0 flex flex-col">
-            {!(activeScreen === 'dashboard' && !effectiveClassicMode) && (
-              <HeaderHud
-                title={meta.title}
-                subtitle={meta.subtitle}
-                connectionState={connectionState}
-                telemetry={telemetry}
-                securityReport={securityReport}
-                language={language}
-                phoneSession={phoneSession}
-                onOpenPhonePanel={() => navigateTo('phone_bridge', { navKey: 'phone_bridge' })}
-                reducedMotion={effectiveReducedMotion}
-                isListening={isListening}
-                isSpeaking={isSpeaking}
-                audioLevel={audioLevel}
-                layoutMode={layoutMode}
-                themeMode={settings.themeMode || 'dark'}
-                hudThemePreset={activeHudThemePreset}
-                resolvedTheme={resolvedTheme}
-                tasks={tasks}
-                memories={memories}
-                sessions={sessions}
-                securityLogs={securityLogs}
-                activeEngine={activeEngine}
-                localModelReady={localModelReady}
-                pendingSyncCount={pendingSyncCount}
-                classicMode={effectiveClassicMode}
-                wakeWordLegacyJarvis={Boolean(settings.wakeWordLegacyJarvisAlias)}
-                canInstallPwa={canInstallPwa}
-                onInstallPwa={() => void triggerPwaInstallPrompt().then(() => setCanInstallPwa(false))}
-                onToggleClassicMode={() => {
-                  if (classicUrlOverride && typeof window !== 'undefined') {
-                    setClassicUrlOverride(false);
-                    try {
-                      const url = new URL(window.location.href);
-                      url.searchParams.delete('classic');
-                      window.history.replaceState({}, '', url.toString());
-                    } catch {
-                      // ignore
-                    }
+            <AnimatePresence mode="wait">
+              {!(activeScreen === 'dashboard' && !effectiveClassicMode) && (
+                <motion.div
+                  key="header-hud-container"
+                  data-testid="header-hud-motion"
+                  initial={effectiveReducedMotion ? false : { y: -20, opacity: 0 }}
+                  animate={headerControls}
+                  exit={
+                    effectiveReducedMotion
+                      ? { opacity: 1 }
+                      : { y: -16, opacity: 0, transition: { duration: 0.16, ease: 'easeIn' } }
                   }
-                  setSettings((prev) => ({ ...prev, classicMode: !effectiveClassicMode }));
-                }}
-                onStopAudio={() => {
-                  if (isListening) stopVoiceCapture();
-                  if (isSpeaking) stopSpeaking();
-                }}
-                onLanguageChange={(lang) => setLanguage(lang)}
-                onToggleLayoutMode={() =>
-                  setLayoutMode((prev) =>
-                    prev === 'command' ? 'compact' : prev === 'compact' ? 'focus' : 'command'
-                  )
-                }
-                onSelectHudThemePreset={handleSelectHudThemePreset}
-                onToggleTheme={() =>
-                  setSettings((prev) => {
-                    const nextTheme = resolvedTheme === 'dark' ? 'light' : 'dark';
-                    return {
-                      ...prev,
-                      themeMode: nextTheme,
-                      hudThemePreset: nextTheme === 'light' ? 'light_hud' : 'cosmic',
-                    };
-                  })
-                }
-                onRetryConnection={refreshHealth}
-                onNavigate={(scr) => navigateTo(scr)}
-                onSelectSession={(sid) => selectChatSession(sid)}
-                onOpenMenu={() => setMobileMenuOpen(true)}
-                mediaPlayingTitle={
-                  mediaState.isPlayerVisible && mediaState.currentTrack
-                    ? mediaState.currentTrack.title
-                    : null
-                }
-                isMediaPlaying={mediaState.status === 'playing'}
-                isWakeWordActive={isWakeWordActive}
-                reactorState={reactorState}
-                currentUser={currentUser}
-              />
-            )}
+                  transition={
+                    effectiveReducedMotion
+                      ? { duration: 0 }
+                      : { duration: 0.28, ease: [0.22, 1, 0.36, 1] }
+                  }
+                  className="sticky top-0 z-30"
+                >
+                  <HeaderHud
+                    title={meta.title}
+                    subtitle={meta.subtitle}
+                    connectionState={connectionState}
+                    telemetry={telemetry}
+                    securityReport={securityReport}
+                    language={language}
+                    phoneSession={phoneSession}
+                    onOpenPhonePanel={() => navigateTo('phone_bridge', { navKey: 'phone_bridge' })}
+                    reducedMotion={effectiveReducedMotion}
+                    isListening={isListening}
+                    isSpeaking={isSpeaking}
+                    audioLevel={audioLevel}
+                    layoutMode={layoutMode}
+                    themeMode={settings.themeMode || 'dark'}
+                    hudThemePreset={activeHudThemePreset}
+                    resolvedTheme={resolvedTheme}
+                    tasks={tasks}
+                    memories={memories}
+                    sessions={sessions}
+                    securityLogs={securityLogs}
+                    activeEngine={activeEngine}
+                    localModelReady={localModelReady}
+                    pendingSyncCount={pendingSyncCount}
+                    classicMode={effectiveClassicMode}
+                    wakeWordLegacyJarvis={Boolean(settings.wakeWordLegacyJarvisAlias)}
+                    canInstallPwa={canInstallPwa}
+                    onInstallPwa={() => void triggerPwaInstallPrompt().then(() => setCanInstallPwa(false))}
+                    onToggleClassicMode={() => {
+                      if (classicUrlOverride && typeof window !== 'undefined') {
+                        setClassicUrlOverride(false);
+                        try {
+                          const url = new URL(window.location.href);
+                          url.searchParams.delete('classic');
+                          window.history.replaceState({}, '', url.toString());
+                        } catch {
+                          // ignore
+                        }
+                      }
+                      setSettings((prev) => ({ ...prev, classicMode: !effectiveClassicMode }));
+                    }}
+                    onStopAudio={() => {
+                      if (isListening) stopVoiceCapture();
+                      if (isSpeaking) stopSpeaking();
+                    }}
+                    onLanguageChange={(lang) => setLanguage(lang)}
+                    onToggleLayoutMode={() =>
+                      setLayoutMode((prev) =>
+                        prev === 'command' ? 'compact' : prev === 'compact' ? 'focus' : 'command'
+                      )
+                    }
+                    onSelectHudThemePreset={handleSelectHudThemePreset}
+                    onToggleTheme={() =>
+                      setSettings((prev) => {
+                        const nextTheme = resolvedTheme === 'dark' ? 'light' : 'dark';
+                        return {
+                          ...prev,
+                          themeMode: nextTheme,
+                          hudThemePreset: nextTheme === 'light' ? 'light_hud' : 'cosmic',
+                        };
+                      })
+                    }
+                    onRetryConnection={refreshHealth}
+                    onNavigate={(scr) => navigateTo(scr)}
+                    onSelectSession={(sid) => selectChatSession(sid)}
+                    onOpenMenu={() => setMobileMenuOpen(true)}
+                    mediaPlayingTitle={
+                      mediaState.isPlayerVisible && mediaState.currentTrack
+                        ? mediaState.currentTrack.title
+                        : null
+                    }
+                    isMediaPlaying={mediaState.status === 'playing'}
+                    isWakeWordActive={isWakeWordActive}
+                    reactorState={reactorState}
+                    currentUser={currentUser}
+                  />
+                </motion.div>
+              )}
+            </AnimatePresence>
 
             <main
               className={

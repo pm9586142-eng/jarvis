@@ -606,7 +606,7 @@ export interface BackendHealth {
   timestamp: string;
 }
 
-export type AccentThemeId = 'cyan' | 'violet' | 'emerald' | 'amber' | 'rose';
+export type AccentThemeId = 'cyan' | 'violet' | 'emerald' | 'amber' | 'rose' | 'custom';
 
 export type SharedAiState = 'idle' | 'listening' | 'thinking' | 'speaking';
 
@@ -651,6 +651,7 @@ export interface JarvisSettings {
   quickActions: QuickActionItem[];
   defaultAgent: AgentId;
   accentTheme: AccentThemeId;
+  customAccentHex?: string;
   pinProtected: boolean;
   userPin: string;
   classicMode?: boolean;

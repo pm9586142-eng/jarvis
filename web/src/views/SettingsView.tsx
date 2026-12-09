@@ -43,6 +43,7 @@ import {
   syncLatestCloudBuild,
 } from '../services/nativeBridge';
 import { LocalModelManagerPanel } from '../components/LocalModelManagerPanel';
+import { applyAccentColorToDocument } from '../services/accentHelper.js';
 import { HUD_THEME_PRESET_LIST } from '../services/sharedAiState.js';
 import {
   AccentThemeId,
@@ -64,6 +65,7 @@ const ACCENT_OPTIONS: Array<{ id: AccentThemeId; label: string; hex: string }> =
   { id: 'emerald', label: 'Sentinel Emerald', hex: '#10B981' },
   { id: 'amber', label: 'Mark Gold', hex: '#FBBF24' },
   { id: 'rose', label: 'Defense Crimson', hex: '#F43F5E' },
+  { id: 'custom', label: 'Custom Accent', hex: '#00F0FF' },
 ];
 
 interface SettingsViewProps {
@@ -147,7 +149,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     getAvailableVoices(settings.femaleVoiceEnabled ?? true)
   );
   const [previewAccent, setPreviewAccent] = useState<AccentThemeId | null>(null);
+  const [customHexDraft, setCustomHexDraft] = useState(settings.customAccentHex || '#00F0FF');
   const savedAccentRef = useRef<AccentThemeId>(settings.accentTheme || 'cyan');
+  const savedCustomHexRef = useRef<string>(settings.customAccentHex || '#00F0FF');
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
@@ -172,16 +176,19 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
   useEffect(() => {
     savedAccentRef.current = settings.accentTheme || 'cyan';
-  }, [settings.accentTheme]);
+    savedCustomHexRef.current = settings.customAccentHex || '#00F0FF';
+    setCustomHexDraft(settings.customAccentHex || '#00F0FF');
+  }, [settings.accentTheme, settings.customAccentHex]);
 
   useEffect(() => {
     const targetAccent = previewAccent ?? settings.accentTheme ?? 'cyan';
-    document.documentElement.setAttribute('data-accent', targetAccent);
-  }, [previewAccent, settings.accentTheme]);
+    const activeHex = targetAccent === 'custom' ? customHexDraft : undefined;
+    applyAccentColorToDocument(targetAccent, activeHex);
+  }, [previewAccent, settings.accentTheme, customHexDraft]);
 
   useEffect(() => {
     return () => {
-      document.documentElement.setAttribute('data-accent', savedAccentRef.current || 'cyan');
+      applyAccentColorToDocument(savedAccentRef.current, savedCustomHexRef.current);
     };
   }, []);
 
@@ -1192,6 +1199,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               const displayedAccent = previewAccent ?? settings.accentTheme;
               const active = displayedAccent === opt.id;
               const isSaved = settings.accentTheme === opt.id;
+              const displayHex = opt.id === 'custom' ? customHexDraft : opt.hex;
               return (
                 <button
                   key={opt.id}
@@ -1199,8 +1207,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   data-testid={`accent-option-${opt.id}`}
                   aria-pressed={active}
                   onClick={() => {
-                    document.documentElement.setAttribute('data-accent', opt.id);
-                    setPreviewAccent(opt.id === settings.accentTheme ? null : opt.id);
+                    const nextAccent = opt.id;
+                    const activeHex = nextAccent === 'custom' ? customHexDraft : undefined;
+                    applyAccentColorToDocument(nextAccent, activeHex);
+                    setPreviewAccent(nextAccent === settings.accentTheme && (nextAccent !== 'custom' || customHexDraft === settings.customAccentHex) ? null : nextAccent);
                   }}
                   className={`flex items-center gap-2 px-3 py-2 rounded-xl border font-mono-hud text-xs cursor-pointer transition-all ${
                     active
@@ -1209,10 +1219,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   }`}
                 >
                   <span
-                    className="w-3.5 h-3.5 rounded-full flex items-center justify-center"
-                    style={{ backgroundColor: opt.hex }}
+                    className="w-3.5 h-3.5 rounded-full flex items-center justify-center shadow-sm"
+                    style={{ backgroundColor: displayHex }}
                   >
-                    {isSaved && <Check className="w-2.5 h-2.5 text-[#02040A]" />}
+                    {isSaved && opt.id !== 'custom' && <Check className="w-2.5 h-2.5 text-[#02040A]" />}
                   </span>
                   <span>{opt.label}</span>
                   {previewAccent === opt.id && (
@@ -1224,6 +1234,51 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               );
             })}
           </div>
+
+          {((previewAccent ?? settings.accentTheme) === 'custom') && (
+            <div data-testid="custom-hud-color-picker-box" className="mt-3 rounded-xl border border-cyan-500/30 bg-[#040812] p-3.5 space-y-2.5">
+              <div className="flex items-center justify-between">
+                <span className="font-mono-hud text-xs font-bold text-cyan-200 uppercase tracking-wide">
+                  Custom HUD Color &amp; CSS Variables Adjuster
+                </span>
+                <span className="font-mono-hud text-[11px] text-slate-400">
+                  {customHexDraft.toUpperCase()}
+                </span>
+              </div>
+              <div className="flex items-center gap-3">
+                <input
+                  type="color"
+                  data-testid="custom-color-input"
+                  value={customHexDraft}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setCustomHexDraft(val);
+                    if (!previewAccent) setPreviewAccent('custom');
+                    applyAccentColorToDocument('custom', val);
+                  }}
+                  className="w-10 h-10 rounded-lg bg-transparent cursor-pointer border border-slate-700"
+                />
+                <input
+                  type="text"
+                  data-testid="custom-hex-text-input"
+                  value={customHexDraft}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setCustomHexDraft(val);
+                    if (!previewAccent) setPreviewAccent('custom');
+                    if (/^#[0-9a-fA-F]{6}$/.test(val) || /^#[0-9a-fA-F]{3}$/.test(val)) {
+                      applyAccentColorToDocument('custom', val);
+                    }
+                  }}
+                  placeholder="#00F0FF"
+                  className="flex-1 bg-[#070D18] border border-slate-700 focus:border-cyan-400 rounded-lg px-3 py-1.5 font-mono-hud text-xs text-cyan-200 focus:outline-none"
+                />
+              </div>
+              <p className="text-[11px] text-slate-400">
+                Instantly tunes CSS variables (<code className="text-cyan-300">--cyan-primary</code>, <code className="text-cyan-300">--accent-rgb</code>) across all glass panels, reactor glows, and scanlines.
+              </p>
+            </div>
+          )}
 
           {previewAccent && previewAccent !== settings.accentTheme && (
             <div
@@ -1268,10 +1323,15 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   type="button"
                   data-testid="confirm-accent-btn"
                   onClick={() => {
-                    const chosen = previewAccent;
-                    const label = ACCENT_OPTIONS.find((o) => o.id === chosen)?.label || chosen;
+                    const chosen = previewAccent || settings.accentTheme;
+                    const label = chosen === 'custom' ? `Custom (${customHexDraft})` : (ACCENT_OPTIONS.find((o) => o.id === chosen)?.label || chosen);
                     savedAccentRef.current = chosen;
-                    onUpdateSettings({ ...settings, accentTheme: chosen });
+                    savedCustomHexRef.current = customHexDraft;
+                    onUpdateSettings({
+                      ...settings,
+                      accentTheme: chosen,
+                      customAccentHex: customHexDraft,
+                    });
                     setPreviewAccent(null);
                     triggerNotice(`HUD accent theme updated to ${label}.`);
                   }}

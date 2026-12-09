@@ -212,6 +212,7 @@ export const DEFAULT_SETTINGS: JarvisSettings = {
   quickActions: DEFAULT_QUICK_ACTIONS,
   defaultAgent: 'JARVIS_PRIME',
   accentTheme: 'cyan',
+  customAccentHex: '#00F0FF',
   pinProtected: true,
   userPin: '1000',
   classicMode: false,

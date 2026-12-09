@@ -198,30 +198,6 @@ export const MacroBuilderPanel: React.FC<MacroBuilderPanelProps> = ({
     setFormError(null);
     setShowTemplateLibrary(false);
   };
-  const [showTemplateLibrary, setShowTemplateLibrary] = useState(false);
-  const [selectedTemplateCategory, setSelectedTemplateCategory] = useState<string>('ALL');
-
-  const handleImportTemplate = (template: MacroTemplate, append: boolean) => {
-    const freshSteps = instantiateTemplateSteps(template);
-    if (append && draftSteps.length > 0) {
-      const combined = [...draftSteps, ...freshSteps];
-      setDraftSteps(combined);
-      onUpdateRecordedSteps(combined);
-      if (!macroName.trim()) setMacroName(template.name);
-      if (!triggerKeyword.trim()) setTriggerKeyword(template.suggestedKeyword);
-      onFlashNotice(`Appended ${freshSteps.length} steps from "${template.name}".`);
-    } else {
-      setEditingMacroId(null);
-      setMacroName(template.name);
-      setTriggerKeyword(template.suggestedKeyword);
-      setMacroEnabled(true);
-      setDraftSteps(freshSteps);
-      onUpdateRecordedSteps(freshSteps);
-      onFlashNotice(`Imported "${template.name}" (${freshSteps.length} steps) into new macro.`);
-    }
-    setFormError(null);
-    setShowTemplateLibrary(false);
-  };
 
   // Sync live recorded steps into the editor whenever recording captures actions
   useEffect(() => {
