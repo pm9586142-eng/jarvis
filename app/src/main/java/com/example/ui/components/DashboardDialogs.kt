@@ -510,7 +510,6 @@ fun CommandSearchDialog(
             "AI Core / Neural Chat" to ScreenDestination.CHAT,
             "Multi-AI Brain Control Center" to ScreenDestination.MULTI_AI_CENTER,
             "Research & Report Studio" to ScreenDestination.RESEARCH_STUDIO,
-            "Ultron 3D Holographic AI" to ScreenDestination.ULTRON_HOLOGRAM,
             "Orbital Aegis 3D Space Game" to ScreenDestination.ORBITAL_GAME,
             "Music Studio" to ScreenDestination.MUSIC_STUDIO,
             "Video Studio (Text to Video)" to ScreenDestination.VIDEO_STUDIO,

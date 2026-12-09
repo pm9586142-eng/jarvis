@@ -178,7 +178,7 @@ export const SPECIALIST_AGENT_DEFINITIONS = Object.freeze([
   {
     id: 'automation',
     name: 'Automation Agent',
-    codename: 'ULTRON-GUARD-AUTO',
+    codename: 'AEGIS-GUARD-AUTO',
     domain: 'automation',
     accentColor: '#FBBF24',
     role: 'Safe workflow automation, quick commands, and explicit user-confirmation gating.',

@@ -171,7 +171,6 @@ enum class ScreenDestination {
     MUSIC_STUDIO,
     VIDEO_STUDIO,
     ORBITAL_GAME,
-    ULTRON_HOLOGRAM,
     ECOSYSTEM_DIAGNOSTICS,
     AUTH,
     PROFILE
@@ -2816,7 +2815,6 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
                     "video" -> ScreenDestination.VIDEO_STUDIO
                     "automation" -> ScreenDestination.AUTOMATION_HUB
                     "orbital" -> ScreenDestination.ORBITAL_GAME
-                    "ultron" -> ScreenDestination.ULTRON_HOLOGRAM
                     "open_jarvis" -> ScreenDestination.OPEN_JARVIS
                     "diagnostics" -> ScreenDestination.ECOSYSTEM_DIAGNOSTICS
                     else -> null

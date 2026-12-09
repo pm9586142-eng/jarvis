@@ -60,8 +60,7 @@ data class EcosystemConfigSnapshot(
             "multiAiCenter" to true,
             "researchStudio" to true,
             "musicStudio" to true,
-            "orbitalGame" to true,
-            "ultronHologram" to true
+            "orbitalGame" to true
         )
     }
 }

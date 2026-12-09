@@ -24,7 +24,7 @@ sealed interface OpenJarvisVoiceDirective {
 object VoiceCommandParser {
 
     private val WAKE_PREFIX_REGEX = Regex(
-        "^(?:(?:hey|hi|ok|okay)\\s+)?(?:am\\s+ai|am|jarvis|ultron)(?:\\s+please)?\\s+"
+        "^(?:(?:hey|hi|ok|okay)\\s+)?(?:am\\s+ai|am|jarvis)(?:\\s+please)?\\s+"
     )
     private val QUESTION_LEAD_REGEX = Regex(
         "^(?:what|why|how|when|where|who|explain|describe|define|tell me about)\\b"

@@ -23,7 +23,6 @@ export type ScreenId =
   | 'music_studio'
   | 'video_studio'
   | 'media_control'
-  | 'ultron'
   | 'openjarvis'
   | 'phone_bridge'
   | 'profile'
@@ -955,33 +954,6 @@ export interface GeneratedVideoItem {
   notes?: string;
   previousInteractionId?: string;
   createdAt: number;
-}
-
-export type UltronVisualMode =
-  | 'normal'
-  | 'listening'
-  | 'thinking'
-  | 'speaking'
-  | 'answering'
-  | 'energy'
-  | 'hologram';
-
-export type UltronShapeForm =
-  | 'sphere'
-  | 'icosahedron'
-  | 'octahedron'
-  | 'torus_knot'
-  | 'helix';
-
-export interface UltronChatTurn {
-  id: string;
-  role: 'user' | 'ultron';
-  text: string;
-  timestamp: number;
-  isVoice?: boolean;
-  isError?: boolean;
-  provider?: string;
-  model?: string;
 }
 
 export interface AmAiUserProfile {

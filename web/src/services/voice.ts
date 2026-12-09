@@ -264,7 +264,7 @@ export interface WakeWordMonitorOptions {
   onWakeWord: (payload: {
     inlineCommand: string;
     rawTranscript: string;
-    wakeTarget?: 'ultron' | 'am' | 'jarvis';
+    wakeTarget?: 'am' | 'jarvis';
   }) => void;
   onStatusChange?: (active: boolean) => void;
   onError?: (message: string, code?: string) => void;

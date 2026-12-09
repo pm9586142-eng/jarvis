@@ -15,7 +15,7 @@ export function normalizeVoiceText(rawText) {
 export function stripWakeWordPrefixes(normalized) {
   let text = String(normalized || '').trim();
   const wakePrefixRegex =
-    /^(?:(?:hey|hi|ok|okay)\s+)?(?:am\s+ai|am|jarvis|ultron)(?:\s+please)?\s+/i;
+    /^(?:(?:hey|hi|ok|okay)\s+)?(?:am\s+ai|am|jarvis)(?:\s+please)?\s+/i;
   for (let i = 0; i < 2; i++) {
     const stripped = text.replace(wakePrefixRegex, '').trim();
     if (!stripped || stripped === text) break;

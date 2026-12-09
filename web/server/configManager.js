@@ -56,7 +56,6 @@ export const DEFAULT_CONFIG = {
     researchStudio: true,
     musicStudio: true,
     orbitalGame: true,
-    ultronHologram: true,
   },
 };
 

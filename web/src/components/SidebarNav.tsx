@@ -23,7 +23,6 @@ import {
   Settings,
   ShieldAlert,
   Smartphone,
-  Sparkles,
   StickyNote,
   UserCheck,
   Wrench,
@@ -125,7 +124,6 @@ interface SubsystemNavItem {
 const SUBSYSTEM_ITEMS: SubsystemNavItem[] = [
   { id: 'phone_bridge', label: 'Connect Phone', icon: Smartphone },
   { id: 'openjarvis', label: 'OpenJarvis Core', icon: Cpu },
-  { id: 'ultron', label: 'ULTRON Hologram AI', icon: Sparkles },
   { id: 'brain_center', label: 'Multi-AI Brain', icon: Database },
   { id: 'multi_agent', label: 'Agents & Workflows', icon: Bot },
   { id: 'research', label: 'Research Studio', icon: Compass },

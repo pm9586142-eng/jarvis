@@ -173,7 +173,7 @@ object AutomationRepository {
         "telemetry", "system telemetry", "plugins", "memory", "memory vault",
         "productivity", "tasks", "reminders", "planner", "notes", "notes vault",
         "insights", "smart home", "vision", "vision scanner", "music studio",
-        "orbital", "orbital game", "ultron", "openjarvis", "open jarvis",
+        "orbital", "orbital game", "openjarvis", "open jarvis",
         "diagnostics", "ecosystem diagnostics", "settings", "preferences", "models"
     )
 

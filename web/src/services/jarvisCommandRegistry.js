@@ -1018,7 +1018,7 @@ export function parseJarvisDeviceCommand(rawText, uiLanguage = 'EN') {
   if (candidateApp) {
     // Do not intercept pure AI workspace navigation commands handled elsewhere unless explicit phone target
     const internalScreenGuard =
-      /^(?:security|brain center|multi ai|control center|media control|media player|media hud|openjarvis|open jarvis|new chat|memory vault|tasks|notes|planner|insights|research|telemetry|plugins|ultron)$/i;
+      /^(?:security|brain center|multi ai|control center|media control|media player|media hud|openjarvis|open jarvis|new chat|memory vault|tasks|notes|planner|insights|research|telemetry|plugins)$/i;
     if (!explicitPhone && internalScreenGuard.test(candidateApp.trim())) {
       return null;
     }

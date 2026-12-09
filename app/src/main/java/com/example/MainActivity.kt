@@ -95,7 +95,6 @@ import com.example.ui.screens.SecurityCenterScreen
 import com.example.ui.screens.SettingsScreen
 import com.example.ui.screens.SmartHomeScreen
 import com.example.ui.screens.SystemTelemetryScreen
-import com.example.ui.screens.UltronAssistantScreen
 import com.example.ui.screens.VisionScannerScreen
 import com.example.ui.screens.VoiceHudScreen
 import com.example.ui.screens.YouTubeMediaScreen
@@ -309,7 +308,6 @@ class MainActivity : ComponentActivity() {
                                     ScreenDestination.MUSIC_STUDIO -> MusicStudioScreen(viewModel)
                                     ScreenDestination.VIDEO_STUDIO -> VideoStudioScreen(viewModel)
                                     ScreenDestination.ORBITAL_GAME -> OrbitalGameScreen(viewModel)
-                                    ScreenDestination.ULTRON_HOLOGRAM -> UltronAssistantScreen(viewModel)
                                     ScreenDestination.ECOSYSTEM_DIAGNOSTICS -> EcosystemDiagnosticsScreen(viewModel)
                                     ScreenDestination.AUTH -> AuthScreen(viewModel)
                                     ScreenDestination.PROFILE -> ProfileScreen(viewModel)

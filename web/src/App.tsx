@@ -103,12 +103,9 @@ import {
 } from './services/diagnostics';
 import { applyAccentColorToDocument } from './services/accentHelper.js';
 import {
-  getNextUltronShape,
   parseBrainVoiceAction,
   parseLocalVoiceCommand,
   parseOpenJarvisVoiceCommand,
-  parseUltronVoiceCommand,
-  ULTRON_SHAPE_LABELS,
 } from './services/voiceCommands';
 import {
   parseDashboardPermissionReply,
@@ -169,8 +166,6 @@ import {
   SyncConflictItem,
   SystemEventEntry,
   TaskItem,
-  UltronShapeForm,
-  UltronVisualMode,
   UploadedDocumentItem,
   VoiceMacro,
 } from './types/jarvis';
@@ -217,9 +212,6 @@ import { TelemetryCliView } from './views/TelemetryCliView';
 const VisionScannerView = React.lazy(() =>
   import('./views/VisionScannerView').then((m) => ({ default: m.VisionScannerView }))
 );
-const UltronAssistantView = React.lazy(() =>
-  import('./views/UltronAssistantView').then((m) => ({ default: m.UltronAssistantView }))
-);
 const OpenJarvisWorkspaceView = React.lazy(() =>
   import('./views/OpenJarvisWorkspaceView').then((m) => ({ default: m.OpenJarvisWorkspaceView }))
 );
@@ -265,10 +257,6 @@ const SCREEN_META: Record<Exclude<ScreenId, 'opening'>, { title: string; subtitl
   orbital_game: { title: 'ORBITAL AEGIS 3D', subtitle: 'Three.js 3D Tactical Arena & Lyria Audio' },
   music_studio: { title: 'LYRIA MUSIC CORE', subtitle: 'Gemini Lyria 3 Clip & Full-Track Composer' },
   video_studio: { title: 'OMNI VIDEO STUDIO', subtitle: 'Gemini Omni 1.2 Flash • 16:9 & 9:16 Text-to-Video' },
-  ultron: {
-    title: 'ULTRON HOLOGRAPHIC AI',
-    subtitle: '3D Morphing Holographic Avatar • Bilingual Voice • Gemini Free Core',
-  },
   openjarvis: {
     title: 'OPENJARVIS CORE WORKSPACE',
     subtitle: '10 Assistants • 6 Engines • Hybrid RAG (BM25/Vector/ColBERT) • Learning Traces',
@@ -305,7 +293,6 @@ const VALID_SCREENS = new Set<ScreenId>([
   'orbital_game',
   'music_studio',
   'video_studio',
-  'ultron',
   'openjarvis',
   'phone_bridge',
   'profile',
@@ -717,12 +704,6 @@ export const App: React.FC = () => {
   const [voiceError, setVoiceError] = useState<string | null>(null);
   const [voicePermissionDenied, setVoicePermissionDenied] = useState(false);
   const [audioLevel, setAudioLevel] = useState(0);
-
-  // ULTRON AI Holographic Avatar state & voice prompt bridge
-  const [ultronVisualMode, setUltronVisualMode] = useState<UltronVisualMode>('normal');
-  const [ultronShapeForm, setUltronShapeForm] = useState<UltronShapeForm>('sphere');
-  const [ultronCommandNotice, setUltronCommandNotice] = useState<string | null>(null);
-  const ultronVoiceHandlerRef = useRef<((text: string) => void) | null>(null);
 
   // Universal Media & Web Control System (singleton playback controller + command executor)
   const mediaControllerRef = useRef<MediaPlaybackController | null>(null);
@@ -3556,56 +3537,6 @@ export const App: React.FC = () => {
         }
       }
 
-      const ultronAction = parseUltronVoiceCommand(rawText);
-      if (ultronAction) {
-        switch (ultronAction.type) {
-          case 'OPEN_ASSISTANT_MODE':
-            navigateTo('ultron', { navKey: 'ultron' });
-            setUltronVisualMode('normal');
-            setUltronCommandNotice('ASSISTANT MODE ACTIVE');
-            speakText('ULTRON Holographic Assistant mode activated, Sir.');
-            return true;
-          case 'CYCLE_SHAPE':
-            setUltronShapeForm((prev) => {
-              const next = getNextUltronShape(prev);
-              setUltronCommandNotice(`SHAPE → ${ULTRON_SHAPE_LABELS[next].toUpperCase()}`);
-              speakText(`Transforming holographic shape to ${ULTRON_SHAPE_LABELS[next]}, Sir.`);
-              return next;
-            });
-            return true;
-          case 'SET_SHAPE':
-            setUltronShapeForm(ultronAction.shape);
-            setUltronCommandNotice(`SHAPE → ${ULTRON_SHAPE_LABELS[ultronAction.shape].toUpperCase()}`);
-            speakText(`Holographic shape set to ${ULTRON_SHAPE_LABELS[ultronAction.shape]}, Sir.`);
-            return true;
-          case 'SET_MODE':
-            setUltronVisualMode(ultronAction.mode);
-            setUltronCommandNotice(`${ultronAction.mode.toUpperCase()} MODE`);
-            if (ultronAction.mode === 'energy') {
-              speakText('Energy core mode activated, Sir.');
-            } else if (ultronAction.mode === 'hologram') {
-              speakText('Transparent hologram mode activated, Sir.');
-            } else if (ultronAction.mode === 'thinking') {
-              speakText('Entering thinking mode, Sir.');
-            } else {
-              setUltronShapeForm('sphere');
-              speakText('Returned to normal holographic mode, Sir.');
-            }
-            return true;
-          case 'START_LISTENING':
-            startVoiceCaptureRef.current({ autoNavigateToChat: false });
-            setUltronCommandNotice('LISTENING ACTIVE');
-            return true;
-          case 'STOP_LISTENING':
-            voiceEngineRef.current?.stopListening();
-            setIsListening(false);
-            setAudioLevel(0);
-            exitHandsFreeMode();
-            setUltronCommandNotice('MICROPHONE PAUSED');
-            return true;
-        }
-      }
-
       const ojAction = parseOpenJarvisVoiceCommand(rawText);
       if (ojAction) {
         if (ojAction.type === 'OPEN_OPENJARVIS') {
@@ -4415,13 +4346,8 @@ export const App: React.FC = () => {
         }
         setSettings((prev) => (prev.wakeWordEnabled ? { ...prev, wakeWordEnabled: false } : prev));
       },
-      onWakeWord: ({ inlineCommand, wakeTarget }) => {
+      onWakeWord: ({ inlineCommand }) => {
         if (standbyMode) setStandbyMode(false);
-        const isUltronWake = wakeTarget === 'ultron';
-        if (isUltronWake) {
-          navigateTo('ultron', { navKey: 'ultron' });
-          setUltronCommandNotice('WAKE WORD: HEY ULTRON');
-        }
         const trimmed = inlineCommand.trim();
         if (trimmed) {
           setTranscript(trimmed);
@@ -4429,28 +4355,21 @@ export const App: React.FC = () => {
             .current(trimmed, 'wake_word', { allowAiActionFallback: true, isVoice: true })
             .then((outcome) => {
               if (!outcome.handled) {
-                if (isUltronWake && ultronVoiceHandlerRef.current) {
-                  ultronVoiceHandlerRef.current(trimmed);
-                } else {
-                  void sendPromptToGeminiRef.current(trimmed, true);
-                }
+                void sendPromptToGeminiRef.current(trimmed, true);
               }
             });
           return;
         }
 
-        // Bare wake word ("Hey AM" / "Hey Ultron"): acknowledge clearly and then listen
+        // Bare wake word ("Hey AM"): acknowledge clearly and then listen
         const voicePrefs = wakeWordVoiceRef.current;
-        setTranscript(isUltronWake ? 'Hey Ultron' : 'Hey AM');
+        setTranscript('Hey AM');
         if (voicePrefs.voiceMuted || !isSpeechSynthesisSupported()) {
           startVoiceCaptureRef.current({ autoNavigateToChat: false });
           return;
         }
-        const ackText = isUltronWake
-          ? voicePrefs.language === 'HINDI'
-            ? 'जी सर, अल्ट्रॉन होलोग्राफिक कोर सुन रहा है।'
-            : 'ULTRON Holographic Core online and listening, Sir.'
-          : voicePrefs.language === 'HINDI'
+        const ackText =
+          voicePrefs.language === 'HINDI'
             ? 'जी सर, मैं सुन रही हूँ।'
             : "Yes, Sir. I'm listening.";
         engine.speak({
@@ -4491,7 +4410,6 @@ export const App: React.FC = () => {
     settings.wakeWordLegacyJarvisAlias,
     resolvedVoiceBcp47,
     standbyMode,
-    navigateTo,
   ]);
 
   const toggleWakeWord = useCallback(() => {
@@ -4618,10 +4536,6 @@ export const App: React.FC = () => {
             .current(captured, 'voice_hud', { allowAiActionFallback: true, isVoice: true })
             .then((outcome) => {
               if (outcome.handled) return;
-              if (ultronVoiceHandlerRef.current) {
-                ultronVoiceHandlerRef.current(captured);
-                return;
-              }
               if (opts.autoNavigateToChat && !handsFreeRef.current) {
                 navigateTo('chat');
               }
@@ -6010,77 +5924,6 @@ export const App: React.FC = () => {
                 }}
                 onDeleteVideo={(videoId) => {
                   setGeneratedVideos((prev) => prev.filter((v) => v.id !== videoId));
-                }}
-              />
-            </Suspense>
-          )}
-
-          {activeScreen === 'ultron' && (
-            <Suspense fallback={<div className="p-8 font-mono-hud text-xs text-cyan-300">Initializing ULTRON 3D Hologram...</div>}>
-              <UltronAssistantView
-                connectionState={connectionState}
-                telemetry={telemetry}
-                language={language}
-                memories={memories}
-                isListening={isListening}
-                isSpeaking={isSpeaking}
-                isVoiceMuted={settings.voiceMuted}
-                isWakeWordActive={isWakeWordActive}
-                isHandsFreeMode={isHandsFreeMode}
-                audioLevel={audioLevel}
-                transcript={transcript}
-                voiceError={voiceError}
-                reducedMotion={effectiveReducedMotion}
-                visualMode={ultronVisualMode}
-                shapeForm={ultronShapeForm}
-                lastCommandNotice={ultronCommandNotice}
-                activeModelLabel={
-                  backendHealth?.activeModel
-                    ? `${backendHealth.activeProviderLabel || 'Gemini'} • ${backendHealth.activeModel}`
-                    : undefined
-                }
-                onVisualModeChange={(m) => {
-                  setUltronVisualMode(m);
-                  setUltronCommandNotice(`${m.toUpperCase()} MODE`);
-                }}
-                onShapeFormChange={(s) => {
-                  setUltronShapeForm(s);
-                  setUltronCommandNotice(`SHAPE → ${ULTRON_SHAPE_LABELS[s].toUpperCase()}`);
-                }}
-                onCycleShape={() =>
-                  setUltronShapeForm((prev) => {
-                    const next = getNextUltronShape(prev);
-                    setUltronCommandNotice(`SHAPE → ${ULTRON_SHAPE_LABELS[next].toUpperCase()}`);
-                    return next;
-                  })
-                }
-                onLanguageChange={(nextLang) => {
-                  setLanguage(nextLang);
-                  setSettings((prev) => ({ ...prev, voiceLanguagePreference: nextLang }));
-                }}
-                onStartListening={() => startVoiceCapture({ autoNavigateToChat: false })}
-                onStopListening={stopVoiceCapture}
-                onToggleContinuousMode={() =>
-                  isHandsFreeMode ? exitHandsFreeMode() : startHandsFreeMode()
-                }
-                onToggleWakeWord={toggleWakeWord}
-                onToggleMute={() =>
-                  setSettings((prev) => {
-                    const nextMuted = !prev.voiceMuted;
-                    if (nextMuted) stopSpeaking();
-                    return { ...prev, voiceMuted: nextMuted };
-                  })
-                }
-                onSpeakText={(txt) => speakText(txt)}
-                onStopSpeaking={stopSpeaking}
-                onResetToNormal={() => {
-                  setUltronVisualMode('normal');
-                  setUltronShapeForm('sphere');
-                  setUltronCommandNotice('NORMAL HOLOGRAM MODE');
-                }}
-                onExitUltron={() => navigateTo('dashboard')}
-                onRegisterVoiceSubmit={(fn) => {
-                  ultronVoiceHandlerRef.current = fn;
                 }}
               />
             </Suspense>

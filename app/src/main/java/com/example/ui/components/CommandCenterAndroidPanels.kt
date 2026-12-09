@@ -148,7 +148,6 @@ fun CommandCenterDrawerContent(
     val subsystemsNav = remember {
         listOf(
             CommandDrawerEntry("OpenJarvis Core", Icons.Default.RocketLaunch, ScreenDestination.OPEN_JARVIS, "drawer_openjarvis"),
-            CommandDrawerEntry("Ultron 3D Hologram", Icons.Default.ViewInAr, ScreenDestination.ULTRON_HOLOGRAM, "drawer_ultron"),
             CommandDrawerEntry("Multi-AI Brain", Icons.Default.Hub, ScreenDestination.MULTI_AI_CENTER, "drawer_multi_ai"),
             CommandDrawerEntry("Multi-Agent Workflows", Icons.Default.SmartToy, ScreenDestination.MULTI_AGENT, "drawer_agents"),
             CommandDrawerEntry("Research Studio", Icons.Default.ManageSearch, ScreenDestination.RESEARCH_STUDIO, "drawer_research_studio"),

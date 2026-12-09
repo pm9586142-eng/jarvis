@@ -765,7 +765,7 @@ object JarvisDeviceCommandRegistry {
         val candidateApp = (openLeading?.groupValues?.getOrNull(1) ?: openTrailing?.groupValues?.getOrNull(1))?.trim()
 
         if (!candidateApp.isNullOrBlank()) {
-            val internalGuard = Regex("^(?:security|brain center|multi ai|control center|media control|media player|media hud|openjarvis|open jarvis|new chat|memory vault|tasks|notes|planner|insights|research|telemetry|plugins|ultron)$", RegexOption.IGNORE_CASE)
+            val internalGuard = Regex("^(?:security|brain center|multi ai|control center|media control|media player|media hud|openjarvis|open jarvis|new chat|memory vault|tasks|notes|planner|insights|research|telemetry|plugins)$", RegexOption.IGNORE_CASE)
             if (!explicitPhone && internalGuard.matches(candidateApp)) {
                 return null
             }

@@ -81,10 +81,6 @@ class VoiceCommandParserTest {
         assertEquals("OPEN_SCREEN", automation?.intent)
         assertEquals("automation", automation?.screen)
 
-        val ultron = AndroidCanonicalCommandEngine.parse("open ultron")
-        assertEquals("OPEN_SCREEN", ultron?.intent)
-        assertEquals("ultron", ultron?.screen)
-
         val multiAi = AndroidCanonicalCommandEngine.parse("open multi ai")
         assertEquals("OPEN_SCREEN", multiAi?.intent)
         assertEquals("multi_ai", multiAi?.screen)

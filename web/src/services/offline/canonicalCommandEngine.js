@@ -167,7 +167,6 @@ export function parseCanonicalOfflineCommand(rawText) {
       { keys: ['music studio'], screen: 'music_studio' },
       { keys: ['video studio', 'video generator', 'text to video'], screen: 'video_studio' },
       { keys: ['orbital', 'orbital game'], screen: 'orbital_game' },
-      { keys: ['ultron', 'ultron assistant', 'ultron hologram'], screen: 'ultron' },
       { keys: ['openjarvis', 'open jarvis', 'openjarvis core'], screen: 'openjarvis' },
     ];
     for (const entry of map) {

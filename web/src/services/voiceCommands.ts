@@ -1,10 +1,3 @@
-export {
-  getNextUltronShape,
-  parseUltronVoiceCommand,
-  ULTRON_SHAPE_LABELS,
-  ULTRON_SHAPE_ORDER,
-} from './ultronCommands.js';
-export type { UltronCommandAction } from './ultronCommands.js';
 export { parseLocalVoiceCommand } from './localVoiceCommands.js';
 import { normalizeVoiceText } from './localVoiceCommands.js';
 
