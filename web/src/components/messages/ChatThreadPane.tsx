@@ -1,10 +1,9 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import {
   ArrowLeft,
   Ban,
   Camera,
-  Check,
-  CheckCheck,
   Download,
   Edit3,
   FileText,
@@ -64,6 +63,86 @@ interface ChatThreadPaneProps {
   onOpenGroupManage: () => void;
   onStartCall: (callType: CallType, calleeUid: string, calleeName: string) => void;
 }
+
+type DeliveryStage = 'sent' | 'delivered' | 'read';
+
+const MorphingStatusTicks: React.FC<{
+  stage: DeliveryStage;
+  reducedMotion: boolean;
+}> = ({ stage, reducedMotion }) => {
+  const label = stage === 'read' ? 'Read' : stage === 'delivered' ? 'Delivered' : 'Sent';
+  const isDouble = stage === 'delivered' || stage === 'read';
+  const strokeColor =
+    stage === 'read' ? '#00E5FF' : stage === 'delivered' ? '#E2E8F0' : '#94A3B8';
+
+  return (
+    <motion.span
+      className="inline-flex items-center justify-center shrink-0"
+      aria-label={label}
+      data-status={stage}
+      animate={{ scale: stage === 'read' ? 1.06 : 1 }}
+      transition={
+        reducedMotion
+          ? { duration: 0 }
+          : { type: 'spring', stiffness: 460, damping: 24 }
+      }
+    >
+      <svg
+        viewBox="0 0 18 14"
+        className="w-4 h-3.5 overflow-visible"
+        style={{
+          filter:
+            stage === 'read' ? 'drop-shadow(0 0 6px rgba(0, 229, 255, 0.55))' : undefined,
+        }}
+      >
+        <motion.path
+          d="M2.2 7.5 L5.3 10.6 L11.4 3.5"
+          fill="none"
+          strokeWidth={1.85}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          initial={false}
+          animate={{
+            x: isDouble ? -1.1 : 1.5,
+            stroke: strokeColor,
+          }}
+          transition={
+            reducedMotion
+              ? { duration: 0 }
+              : {
+                  x: { type: 'spring', stiffness: 420, damping: 28 },
+                  stroke: { duration: 0.22 },
+                }
+          }
+        />
+        <motion.path
+          d="M7.2 8.1 L9.7 10.6 L15.8 3.5"
+          fill="none"
+          strokeWidth={1.85}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          initial={false}
+          animate={{
+            pathLength: isDouble ? 1 : 0,
+            opacity: isDouble ? 1 : 0,
+            x: isDouble ? 0 : -2,
+            stroke: strokeColor,
+          }}
+          transition={
+            reducedMotion
+              ? { duration: 0 }
+              : {
+                  pathLength: { type: 'spring', stiffness: 360, damping: 26 },
+                  opacity: { duration: 0.16 },
+                  x: { type: 'spring', stiffness: 380, damping: 26 },
+                  stroke: { duration: 0.22 },
+                }
+          }
+        />
+      </svg>
+    </motion.span>
+  );
+};
 
 const VoiceNoteBubblePlayer: React.FC<{
   url: string;
@@ -154,6 +233,7 @@ export const ChatThreadPane: React.FC<ChatThreadPaneProps> = ({
   onOpenGroupManage,
   onStartCall,
 }) => {
+  const shouldReduceMotion = Boolean(useReducedMotion());
   const [draft, setDraft] = useState('');
   const [replyingTo, setReplyingTo] = useState<MessagingChatMessage | null>(null);
   const [editingMsg, setEditingMsg] = useState<MessagingChatMessage | null>(null);
@@ -376,16 +456,15 @@ export const ChatThreadPane: React.FC<ChatThreadPaneProps> = ({
   };
 
   const renderTicks = (msg: MessagingChatMessage) => {
-    if (msg.senderUid !== myUid) return null;
+    if (msg.senderUid !== myUid || msg.deletedForEveryone) return null;
     const readByOther = msg.readByUids.some((u) => u !== myUid);
     const deliveredToOther = msg.deliveredToUids.some((u) => u !== myUid);
-    if (readByOther) {
-      return <CheckCheck className="w-3.5 h-3.5 text-[#00E5FF] shrink-0" aria-label="Read" />;
-    }
-    if (deliveredToOther || !msg.pendingLocal) {
-      return <CheckCheck className="w-3.5 h-3.5 text-slate-300 shrink-0" aria-label="Delivered" />;
-    }
-    return <Check className="w-3.5 h-3.5 text-slate-400 shrink-0" aria-label="Sent" />;
+    const stage: DeliveryStage = readByOther
+      ? 'read'
+      : deliveredToOther || !msg.pendingLocal
+        ? 'delivered'
+        : 'sent';
+    return <MorphingStatusTicks stage={stage} reducedMotion={shouldReduceMotion} />;
   };
 
   return (
@@ -554,30 +633,77 @@ export const ChatThreadPane: React.FC<ChatThreadPaneProps> = ({
             No messages in this conversation yet. Send a message or voice note below.
           </div>
         ) : (
-          visibleMessages.map((msg) => {
-            if (msg.type === 'SYSTEM' || msg.type === 'CALL_LOG') {
+          <AnimatePresence initial={true}>
+            {visibleMessages.map((msg) => {
+              if (msg.type === 'SYSTEM' || msg.type === 'CALL_LOG') {
+                return (
+                  <motion.div
+                    key={msg.id}
+                    layout="position"
+                    initial={shouldReduceMotion ? false : { opacity: 0, scale: 0.94, y: 8 }}
+                    animate={{ opacity: 1, scale: 1, y: 0 }}
+                    transition={
+                      shouldReduceMotion
+                        ? { duration: 0 }
+                        : {
+                            type: 'spring',
+                            stiffness: 400,
+                            damping: 30,
+                            opacity: { duration: 0.16, ease: 'easeOut' },
+                          }
+                    }
+                    className="flex justify-center"
+                  >
+                    <span className="px-3 py-1 rounded-full bg-[#071326] border border-cyan-500/25 font-mono-hud text-[10px] text-cyan-200">
+                      {msg.text}
+                    </span>
+                  </motion.div>
+                );
+              }
+
+              const isMine = msg.senderUid === myUid;
+              const timeLabel = new Date(msg.clientCreatedAtMillis).toLocaleTimeString([], {
+                hour: '2-digit',
+                minute: '2-digit',
+              });
+              const reactionEntries = Object.entries(msg.reactions || {});
+
               return (
-                <div key={msg.id} className="flex justify-center">
-                  <span className="px-3 py-1 rounded-full bg-[#071326] border border-cyan-500/25 font-mono-hud text-[10px] text-cyan-200">
-                    {msg.text}
-                  </span>
-                </div>
-              );
-            }
-
-            const isMine = msg.senderUid === myUid;
-            const timeLabel = new Date(msg.clientCreatedAtMillis).toLocaleTimeString([], {
-              hour: '2-digit',
-              minute: '2-digit',
-            });
-            const reactionEntries = Object.entries(msg.reactions || {});
-
-            return (
-              <div
-                key={msg.id}
-                data-testid={`message-bubble-${msg.id}`}
-                className={`flex flex-col ${isMine ? 'items-end' : 'items-start'}`}
-              >
+                <motion.div
+                  key={msg.id}
+                  layout="position"
+                  data-testid={`message-bubble-${msg.id}`}
+                  data-bubble-direction={isMine ? 'outgoing' : 'incoming'}
+                  initial={
+                    shouldReduceMotion
+                      ? false
+                      : isMine
+                        ? { opacity: 0, x: 18, y: 20, scale: 0.9 }
+                        : { opacity: 0, x: -20, y: 12, scale: 0.92 }
+                  }
+                  animate={{ opacity: 1, x: 0, y: 0, scale: 1 }}
+                  transition={
+                    shouldReduceMotion
+                      ? { duration: 0 }
+                      : isMine
+                        ? {
+                            type: 'spring',
+                            stiffness: 480,
+                            damping: 27,
+                            mass: 0.72,
+                            opacity: { duration: 0.16, ease: 'easeOut' },
+                          }
+                        : {
+                            type: 'spring',
+                            stiffness: 360,
+                            damping: 25,
+                            mass: 0.85,
+                            opacity: { duration: 0.2, ease: 'easeOut' },
+                          }
+                  }
+                  style={{ transformOrigin: isMine ? 'bottom right' : 'bottom left' }}
+                  className={`flex flex-col ${isMine ? 'items-end' : 'items-start'}`}
+                >
                 <div className="group relative max-w-[82%] sm:max-w-[70%]">
                   <div
                     onClick={() =>
@@ -794,9 +920,10 @@ export const ChatThreadPane: React.FC<ChatThreadPaneProps> = ({
                     </div>
                   )}
                 </div>
-              </div>
+              </motion.div>
             );
-          })
+            })}
+          </AnimatePresence>
         )}
         <div ref={messagesEndRef} />
       </div>
