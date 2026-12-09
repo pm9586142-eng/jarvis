@@ -35,6 +35,11 @@
 -keep class com.google.ai.edge.litertlm.** { *; }
 -dontwarn com.google.ai.edge.litertlm.**
 
+# Keep AM AI Messages models, FCM service, and WebRTC native bindings
+-keep class com.example.messaging.** { *; }
+-keep class org.webrtc.** { *; }
+-dontwarn org.webrtc.**
+
 # OkHttp / Conscrypt optional platform classes
 -dontwarn okhttp3.**
 -dontwarn okio.**

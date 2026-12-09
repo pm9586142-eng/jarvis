@@ -173,6 +173,17 @@ jobs:
             rm -f app/google-services.json
           fi
 
+      - name: Upload Build & Test Reports on Failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: am-ai-release-failure-reports
+          path: |
+            app/build/reports/
+            app/build/test-results/
+          if-no-files-found: ignore
+          retention-days: 14
+
       - name: Verify APK Signature, Non-Debuggable Manifest & SHA-256
         if: steps.check_secrets.outputs.ready == 'true'
         run: |
@@ -306,6 +317,17 @@ jobs:
       - name: Clean up secret google-services.json if decoded from Secrets
         if: always() && steps.google_services_debug.outputs.from_secret == 'true'
         run: rm -f app/google-services.json
+
+      - name: Upload Build & Test Reports on Failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: jarvis-android-debug-failure-reports
+          path: |
+            app/build/reports/
+            app/build/test-results/
+          if-no-files-found: ignore
+          retention-days: 14
 
       - name: Upload Debug CI APK (Internal Testing Only)
         uses: actions/upload-artifact@v4

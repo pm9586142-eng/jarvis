@@ -7,6 +7,7 @@ import {
   Globe,
   LayoutGrid,
   Menu,
+  MessageCircle,
   Moon,
   Palette,
   RefreshCw,
@@ -88,6 +89,7 @@ interface HeaderHudProps {
   phoneSession?: PhoneBridgeSessionSummary | null;
   onOpenPhonePanel?: () => void;
   currentUser?: AmAiUserProfile | null;
+  messagingUnreadCount?: number;
 }
 
 export const HeaderHud: React.FC<HeaderHudProps> = ({
@@ -133,6 +135,7 @@ export const HeaderHud: React.FC<HeaderHudProps> = ({
   phoneSession = null,
   onOpenPhonePanel,
   currentUser = null,
+  messagingUnreadCount = 0,
 }) => {
   const { aiState, stateLabel, stateDetail, themePreset } = useSharedAiState();
   const [now, setNow] = useState(() => new Date());
@@ -203,6 +206,7 @@ export const HeaderHud: React.FC<HeaderHudProps> = ({
     const quickRoutes: Array<{ label: string; screen: ScreenId }> = [
       { label: 'Home / AM Cosmic Cockpit', screen: 'dashboard' },
       { label: 'AI Chat', screen: 'chat' },
+      { label: 'AM AI Messages', screen: 'messages' },
       { label: 'Voice Assistant', screen: 'voice' },
       { label: 'YouTube & Browser', screen: 'media_control' },
       { label: 'Memory Vault', screen: 'memory' },
@@ -638,6 +642,22 @@ export const HeaderHud: React.FC<HeaderHudProps> = ({
               ))}
             </select>
           </div>
+
+          <button
+            type="button"
+            data-testid="header-messages-btn"
+            onClick={() => onNavigate('messages')}
+            aria-label="Open AM AI Messages"
+            title="AM AI Messages"
+            className="relative p-2 rounded-lg bg-[#071326] border border-slate-800 hover:border-cyan-400/50 text-cyan-300 cursor-pointer"
+          >
+            <MessageCircle className="w-4 h-4" />
+            {messagingUnreadCount > 0 && (
+              <span className="absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full bg-gradient-to-r from-[#00E5FF] to-[#7C3AED] text-white font-mono-hud text-[9px] font-bold flex items-center justify-center">
+                {messagingUnreadCount > 99 ? '99+' : messagingUnreadCount}
+              </span>
+            )}
+          </button>
 
           <button
             type="button"

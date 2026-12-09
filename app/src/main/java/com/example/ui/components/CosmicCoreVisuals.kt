@@ -34,6 +34,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.CloudSync
+import androidx.compose.material.icons.filled.Forum
 import androidx.compose.material.icons.filled.Hub
 import androidx.compose.material.icons.filled.LibraryMusic
 import androidx.compose.material.icons.filled.Lock
@@ -107,6 +108,7 @@ data class DockModuleItem(
 
 private val CORE_DOCK_MODULES = listOf(
     DockModuleItem("Chat", Icons.Default.AutoAwesome, ScreenDestination.CHAT, "dock_chat"),
+    DockModuleItem("Messages", Icons.Default.Forum, ScreenDestination.MESSAGES, "dock_messages"),
     DockModuleItem("Multi-AI", Icons.Default.Hub, ScreenDestination.MULTI_AI_CENTER, "dock_multi_ai"),
     DockModuleItem("Research", Icons.Default.ManageSearch, ScreenDestination.RESEARCH_STUDIO, "dock_research"),
     DockModuleItem("Orbital 3D", Icons.Default.SportsEsports, ScreenDestination.ORBITAL_GAME, "dock_orbital"),

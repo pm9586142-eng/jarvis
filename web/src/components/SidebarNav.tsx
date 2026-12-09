@@ -17,6 +17,7 @@ import {
   Globe,
   Home,
   LayoutDashboard,
+  MessageCircle,
   MessageSquare,
   Mic,
   Music2,
@@ -36,6 +37,7 @@ import { AMReactor } from './AMReactor';
 export type NavCommandAction =
   | { id: 'home'; screen: 'dashboard' }
   | { id: 'ai_chat'; screen: 'chat' }
+  | { id: 'messages'; screen: 'messages' }
   | { id: 'voice_assistant'; screen: 'voice' }
   | { id: 'youtube'; screen: 'media_control'; section: 'youtube' }
   | { id: 'browser'; screen: 'media_control'; section: 'browser' }
@@ -70,6 +72,13 @@ const CORE_NAV_ITEMS: CoreNavItem[] = [
     shortLabel: 'Chat',
     icon: MessageSquare,
     action: { id: 'ai_chat', screen: 'chat' },
+  },
+  {
+    key: 'messages',
+    label: 'AM AI Messages',
+    shortLabel: 'Messages',
+    icon: MessageCircle,
+    action: { id: 'messages', screen: 'messages' },
   },
   {
     key: 'voice_assistant',
@@ -143,6 +152,7 @@ interface SidebarNavProps {
   activeScreen: ScreenId;
   activeNavKey?: string;
   mediaSection?: 'youtube' | 'browser';
+  messagingUnreadCount?: number;
   isOpenMobile: boolean;
   reducedMotion?: boolean;
   onSelect: (screen: ScreenId, action?: NavCommandAction, navKey?: string) => void;
@@ -154,6 +164,7 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
   activeScreen,
   activeNavKey,
   mediaSection,
+  messagingUnreadCount = 0,
   isOpenMobile,
   reducedMotion = false,
   onSelect,
@@ -259,7 +270,17 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
             >
               <Icon className={`w-4 h-4 shrink-0 ${active ? 'text-[#00E5FF]' : 'text-cyan-300/65'}`} />
               {!collapsed && <span className="font-medium truncate">{item.label}</span>}
-              {!collapsed && active && (
+              {item.key === 'messages' && messagingUnreadCount > 0 && (
+                <span
+                  data-testid="sidebar-messages-unread-badge"
+                  className={`${
+                    collapsed ? 'absolute -top-1 -right-1' : 'ml-auto'
+                  } min-w-[18px] h-[18px] px-1 rounded-full bg-gradient-to-r from-[#00E5FF] to-[#7C3AED] text-white font-mono-hud text-[9px] font-bold flex items-center justify-center`}
+                >
+                  {messagingUnreadCount > 99 ? '99+' : messagingUnreadCount}
+                </span>
+              )}
+              {!collapsed && active && !(item.key === 'messages' && messagingUnreadCount > 0) && (
                 <span className="ml-auto w-1.5 h-1.5 rounded-full bg-[#00E5FF] shadow-[0_0_8px_#00E5FF]" />
               )}
             </button>

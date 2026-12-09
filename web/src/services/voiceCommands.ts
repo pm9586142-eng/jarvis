@@ -1,4 +1,5 @@
 export { parseLocalVoiceCommand } from './localVoiceCommands.js';
+export { parseMessagingVoiceIntent } from './phoneUtils.js';
 import { normalizeVoiceText } from './localVoiceCommands.js';
 
 export type LocalVoiceCommand =

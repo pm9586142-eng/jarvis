@@ -74,6 +74,7 @@ import { createPhoneBridgeStore } from './phoneBridge.js';
 import { createLocalMdnsAdvertiser, getLocalNetworkInfo } from './localDiscovery.js';
 import { createApkDistributionService } from './apkDistribution.js';
 import { createAuthService } from './authService.js';
+import { createMessagingRouter } from './messagingRoutes.js';
 import {
   getSanitizedConfig,
   listConfigHistory,
@@ -964,6 +965,7 @@ export function createApp(options = {}) {
         'neural-female-tts',
         'elevenlabs-monika-sogam',
         'video-generation-interactions-api',
+        'am-ai-messages',
       ],
       uptimeSeconds: Math.floor(process.uptime()),
       timestamp: new Date().toISOString(),
@@ -4746,6 +4748,19 @@ expressApp.get('/api/video/interactions/:id', async (req, res) => {
     const out = await authService.deleteAccount(extractUserSessionToken(req), req.body || {});
     return res.status(out.status || (out.ok ? 200 : 400)).json(out);
   });
+
+  // =========================================================================
+  // AM AI Messages (Firebase Public Config, Invite Helper & FCM v1 Push)
+  // =========================================================================
+  expressApp.use(
+    '/api/messages',
+    createMessagingRouter({
+      env: process.env,
+      fetchImpl: options.fetchImpl || fetch,
+      verifyFirebaseIdTokenFn: options.verifyFirebaseIdTokenFn,
+      serviceAccount: options.fcmServiceAccount,
+    })
+  );
 
   // Avoid 404 console noise for browser default /favicon.ico requests
   expressApp.get('/favicon.ico', (_req, res) => {

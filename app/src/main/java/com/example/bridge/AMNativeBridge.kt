@@ -178,6 +178,7 @@ class AMNativeBridge(
             } ?: when (screenName.trim().lowercase()) {
                 "settings" -> ScreenDestination.SETTINGS
                 "chat", "native" -> ScreenDestination.CHAT
+                "messages", "messaging", "am_ai_messages" -> ScreenDestination.MESSAGES
                 "voice", "voice_hud" -> ScreenDestination.VOICE_HUD
                 "media", "am_player", "youtube" -> ScreenDestination.YOUTUBE_MEDIA
                 "vision" -> ScreenDestination.VISION_SCANNER

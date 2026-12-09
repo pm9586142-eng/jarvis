@@ -25,6 +25,7 @@ export type ScreenId =
   | 'media_control'
   | 'openjarvis'
   | 'phone_bridge'
+  | 'messages'
   | 'profile'
   | 'settings';
 

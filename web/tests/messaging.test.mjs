@@ -1,0 +1,108 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {
+  buildDirectConversationId,
+  formatLastSeenLabel,
+  isProfileEffectivelyOnline,
+  isValidE164PhoneNumber,
+  maskPhoneNumber,
+  normalizePhoneToE164,
+  parseMessagingVoiceIntent,
+  PRESENCE_STALE_THRESHOLD_MS,
+  sha256Hex,
+} from '../src/services/phoneUtils.js';
+
+test('phoneUtils: E.164 normalization and validation', () => {
+  assert.equal(normalizePhoneToE164('98765 43210', '+91'), '+919876543210');
+  assert.equal(normalizePhoneToE164('09876543210', '+91'), '+919876543210');
+  assert.equal(normalizePhoneToE164('+1 (415) 555-2671', '+91'), '+14155552671');
+  assert.equal(normalizePhoneToE164('00447700900077', '+91'), '+447700900077');
+
+  assert.equal(isValidE164PhoneNumber('+919876543210'), true);
+  assert.equal(isValidE164PhoneNumber('+14155552671'), true);
+  assert.equal(isValidE164PhoneNumber('9876543210'), false);
+  assert.equal(isValidE164PhoneNumber('+0123456'), false);
+  assert.equal(maskPhoneNumber('+919876543210'), '+91••••3210');
+});
+
+test('phoneUtils: deterministic direct conversation IDs across Android & Web', () => {
+  const idA = buildDirectConversationId('user_alpha', 'user_beta');
+  const idB = buildDirectConversationId('user_beta', 'user_alpha');
+  assert.equal(idA, idB);
+  assert.equal(idA, 'dm_user_alpha_user_beta');
+  assert.throws(() => buildDirectConversationId('same_uid', 'same_uid'));
+});
+
+test('phoneUtils: SHA-256 hex digest is deterministic for phone directory keys', async () => {
+  const h1 = await sha256Hex('+919876543210');
+  const h2 = await sha256Hex('+919876543210');
+  assert.equal(h1.length, 64);
+  assert.equal(h1, h2);
+});
+
+test('phoneUtils: real-time presence staleness prevents false online status', () => {
+  const now = 1_700_000_000_000;
+  assert.equal(
+    isProfileEffectivelyOnline(
+      {
+        online: true,
+        showOnlineStatus: true,
+        lastHeartbeatAtMillis: now - 15_000,
+      },
+      now
+    ),
+    true
+  );
+  assert.equal(
+    isProfileEffectivelyOnline(
+      {
+        online: true,
+        showOnlineStatus: true,
+        lastHeartbeatAtMillis: now - PRESENCE_STALE_THRESHOLD_MS - 5_000,
+      },
+      now
+    ),
+    false
+  );
+  assert.equal(
+    isProfileEffectivelyOnline(
+      {
+        online: true,
+        showOnlineStatus: false,
+        lastHeartbeatAtMillis: now - 1_000,
+      },
+      now
+    ),
+    false
+  );
+  assert.equal(
+    formatLastSeenLabel(
+      {
+        online: false,
+        showOnlineStatus: false,
+        lastSeenAtMillis: now - 5_000,
+      },
+      now
+    ),
+    'Last seen private'
+  );
+});
+
+test('phoneUtils: parseMessagingVoiceIntent recognizes all messaging commands safely', () => {
+  assert.deepEqual(parseMessagingVoiceIntent('Open my messages'), { type: 'OPEN_MESSAGES' });
+  assert.deepEqual(parseMessagingVoiceIntent('Read my unread messages'), {
+    type: 'READ_UNREAD_MESSAGES',
+  });
+  assert.deepEqual(
+    parseMessagingVoiceIntent('Start a chat with +91 9876543210'),
+    { type: 'START_CHAT_WITH_PHONE', rawPhone: '+91 9876543210' }
+  );
+  assert.deepEqual(
+    parseMessagingVoiceIntent('Send a message to Priya Sharma saying I am running 5 minutes late'),
+    {
+      type: 'SEND_MESSAGE_TO_USER',
+      recipientQuery: 'Priya Sharma',
+      messageText: 'I am running 5 minutes late',
+    }
+  );
+});

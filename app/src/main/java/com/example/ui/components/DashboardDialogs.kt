@@ -508,6 +508,7 @@ fun CommandSearchDialog(
     val routes = remember {
         listOf(
             "AI Core / Neural Chat" to ScreenDestination.CHAT,
+            "AM AI Messages" to ScreenDestination.MESSAGES,
             "Multi-AI Brain Control Center" to ScreenDestination.MULTI_AI_CENTER,
             "Research & Report Studio" to ScreenDestination.RESEARCH_STUDIO,
             "Orbital Aegis 3D Space Game" to ScreenDestination.ORBITAL_GAME,

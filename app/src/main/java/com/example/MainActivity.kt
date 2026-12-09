@@ -2,6 +2,7 @@ package com.example
 
 import android.Manifest
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.media.projection.MediaProjectionManager
 import android.os.Build
@@ -68,6 +69,8 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import com.example.messaging.AmAiFirebaseMessagingService
+import com.example.messaging.MessagingViewModel
 import com.example.ui.JarvisViewModel
 import com.example.ui.ScreenDestination
 import com.example.ui.VoiceModeType
@@ -98,6 +101,9 @@ import com.example.ui.screens.SystemTelemetryScreen
 import com.example.ui.screens.VisionScannerScreen
 import com.example.ui.screens.VoiceHudScreen
 import com.example.ui.screens.YouTubeMediaScreen
+import com.example.ui.screens.messages.CallOverlayDialog
+import com.example.ui.screens.messages.MessagesScreen
+import com.example.ui.screens.messages.VoiceConfirmMessageBanner
 import com.example.ui.theme.AlertCrimson
 import com.example.ui.theme.JarvisTheme
 import com.example.ui.theme.LocalJarvisTokens
@@ -106,10 +112,30 @@ import com.example.ui.theme.SentinelEmerald
 class MainActivity : ComponentActivity() {
 
     private val viewModel: JarvisViewModel by viewModels()
+    private val messagingViewModel: MessagingViewModel by viewModels()
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleMessagingLaunchIntent(intent)
+    }
+
+    private fun handleMessagingLaunchIntent(intent: Intent?) {
+        if (intent == null) return
+        if (intent.getBooleanExtra(AmAiFirebaseMessagingService.EXTRA_OPEN_MESSAGES, false)) {
+            val convId = intent.getStringExtra(AmAiFirebaseMessagingService.EXTRA_CONVERSATION_ID)
+            viewModel.navigateTo(ScreenDestination.MESSAGES)
+            if (!convId.isNullOrBlank()) {
+                messagingViewModel.selectConversation(convId)
+            }
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        AmAiFirebaseMessagingService.ensureNotificationChannel(applicationContext)
+        handleMessagingLaunchIntent(intent)
 
         setContent {
             val userPrefs by viewModel.userPreferences.collectAsState()
@@ -137,13 +163,40 @@ class MainActivity : ComponentActivity() {
                 val phoneBridgeInitialTab by viewModel.phoneBridgeInitialTab.collectAsState()
                 val mediaProjectionRequestNonce by viewModel.mediaProjectionRequestNonce.collectAsState()
                 val authState by viewModel.authState.collectAsState()
+                val firebaseUid by viewModel.authRepository.firebaseUserUid.collectAsState()
                 val isRecordingMacro by viewModel.isRecordingMacro.collectAsState()
                 val recordedMacroSteps by viewModel.recordedMacroSteps.collectAsState()
+                val pendingMsgVoiceIntent by viewModel.pendingMessagingVoiceIntent.collectAsState()
+                val pendingVoiceDraft by messagingViewModel.pendingVoiceDraft.collectAsState()
+                val incomingCall by messagingViewModel.incomingCall.collectAsState()
+                val activeCall by messagingViewModel.webRtcManager.activeCall.collectAsState()
+                val isCallMuted by messagingViewModel.webRtcManager.isMuted.collectAsState()
+                val isCallVideoEnabled by messagingViewModel.webRtcManager.isVideoEnabled.collectAsState()
+                val isCallSpeakerOn by messagingViewModel.webRtcManager.isSpeakerOn.collectAsState()
+                val callError by messagingViewModel.webRtcManager.callError.collectAsState()
 
                 LaunchedEffect(Unit) {
                     if (authState.user == null) {
                         viewModel.authRepository.trySilentGoogleSignIn(context)
                     }
+                }
+
+                LaunchedEffect(firebaseUid, authState.user?.displayName, authState.user?.avatarUrl) {
+                    messagingViewModel.syncSignedInUser(
+                        uid = firebaseUid,
+                        displayName = authState.user?.displayName,
+                        avatarUrl = authState.user?.avatarUrl
+                    )
+                }
+
+                LaunchedEffect(pendingMsgVoiceIntent) {
+                    val intent = pendingMsgVoiceIntent ?: return@LaunchedEffect
+                    viewModel.consumePendingMessagingVoiceIntent()
+                    messagingViewModel.handleVoiceMessagingIntent(
+                        intent = intent,
+                        onSpeakReply = { reply -> viewModel.speakMessagingReply(reply) },
+                        onNavigateToMessages = { viewModel.navigateTo(ScreenDestination.MESSAGES) }
+                    )
                 }
 
                 val micPermissionLauncher = rememberLauncherForActivityResult(
@@ -187,8 +240,15 @@ class MainActivity : ComponentActivity() {
 
                 DisposableEffect(lifecycleOwner) {
                     val observer = LifecycleEventObserver { _, event ->
-                        if (event == Lifecycle.Event.ON_RESUME) {
-                            viewModel.refreshPhoneAccessibilityStatus()
+                        when (event) {
+                            Lifecycle.Event.ON_RESUME -> {
+                                viewModel.refreshPhoneAccessibilityStatus()
+                                messagingViewModel.onAppForegroundChanged(true)
+                            }
+                            Lifecycle.Event.ON_STOP -> {
+                                messagingViewModel.onAppForegroundChanged(false)
+                            }
+                            else -> {}
                         }
                     }
                     lifecycleOwner.lifecycle.addObserver(observer)
@@ -309,6 +369,10 @@ class MainActivity : ComponentActivity() {
                                     ScreenDestination.VIDEO_STUDIO -> VideoStudioScreen(viewModel)
                                     ScreenDestination.ORBITAL_GAME -> OrbitalGameScreen(viewModel)
                                     ScreenDestination.ECOSYSTEM_DIAGNOSTICS -> EcosystemDiagnosticsScreen(viewModel)
+                                    ScreenDestination.MESSAGES -> MessagesScreen(
+                                        jarvisViewModel = viewModel,
+                                        messagingViewModel = messagingViewModel
+                                    )
                                     ScreenDestination.AUTH -> AuthScreen(viewModel)
                                     ScreenDestination.PROFILE -> ProfileScreen(viewModel)
                                 }
@@ -588,6 +652,33 @@ class MainActivity : ComponentActivity() {
                                     )
                                 }
                             }
+                        }
+
+                        pendingVoiceDraft?.let { draft ->
+                            VoiceConfirmMessageBanner(
+                                draft = draft,
+                                onConfirmSend = messagingViewModel::confirmPendingVoiceDraft,
+                                onCancel = messagingViewModel::cancelPendingVoiceDraft,
+                                modifier = Modifier
+                                    .align(Alignment.BottomCenter)
+                                    .padding(horizontal = 16.dp, vertical = 16.dp)
+                            )
+                        }
+
+                        if (incomingCall != null || activeCall != null) {
+                            CallOverlayDialog(
+                                incomingCall = incomingCall,
+                                activeCall = activeCall,
+                                myUid = messagingViewModel.repository.currentUid(),
+                                webRtcManager = messagingViewModel.webRtcManager,
+                                isMuted = isCallMuted,
+                                isVideoEnabled = isCallVideoEnabled,
+                                isSpeakerOn = isCallSpeakerOn,
+                                callError = callError,
+                                onAcceptIncoming = messagingViewModel::acceptIncomingCall,
+                                onDeclineIncoming = messagingViewModel::declineIncomingCall,
+                                onEndActiveCall = messagingViewModel::endActiveCall
+                            )
                         }
                     }
                 }

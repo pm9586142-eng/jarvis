@@ -35,7 +35,11 @@ interface AuthScreenProps {
   initialMode?: 'welcome' | 'login' | 'signup';
   allowDismiss?: boolean;
   onClose?: () => void;
-  onAuthenticated: (result: { user: AmAiUserProfile; isNewUser: boolean }) => void;
+  onAuthenticated: (result: {
+    user: AmAiUserProfile;
+    isNewUser: boolean;
+    googleIdToken?: string;
+  }) => void;
 }
 
 export const AuthScreen: React.FC<AuthScreenProps> = ({
@@ -109,7 +113,11 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
           try {
             const authRes = await signInWithGoogleIdToken(response.credential, rememberMe);
             if (authRes.ok && authRes.user) {
-              onAuthenticated({ user: authRes.user, isNewUser: Boolean(authRes.isNewUser) });
+              onAuthenticated({
+                user: authRes.user,
+                isNewUser: Boolean(authRes.isNewUser),
+                googleIdToken: response.credential,
+              });
             } else {
               setErrorMsg(authRes.error || 'Google Sign-In verification failed.');
             }

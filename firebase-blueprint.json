@@ -306,6 +306,257 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "MessagingPublicProfile": {
+      "title": "Messaging Public Profile",
+      "description": "Authenticated user messaging identity, live presence state, and public privacy flags shared with verified AM AI participants.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "description": "Firebase Auth UID owning this profile." },
+        "displayName": { "type": "string", "description": "User display name (1-100 chars)." },
+        "avatarUrl": { "type": "string", "description": "Optional avatar image URL." },
+        "phoneLast4": { "type": "string", "description": "Masked last 4 digits of verified phone number." },
+        "phoneHash": { "type": "string", "description": "SHA-256 hex digest of verified E.164 phone number." },
+        "phoneVerified": { "type": "boolean", "description": "Whether a verified phone number is linked." },
+        "bio": { "type": "string", "description": "Optional short status bio (0-160 chars)." },
+        "online": { "type": "boolean", "description": "Client online flag evaluated alongside lastHeartbeatAtMillis staleness." },
+        "lastHeartbeatAtMillis": { "type": "integer", "description": "Epoch millis of latest client heartbeat." },
+        "lastSeenAtMillis": { "type": "integer", "description": "Epoch millis when user was last active." },
+        "showOnlineStatus": { "type": "boolean", "description": "Privacy preference: show online/last seen status (default true)." },
+        "sendReadReceipts": { "type": "boolean", "description": "Privacy preference: send read receipts (default true)." },
+        "showPreviews": { "type": "boolean", "description": "Privacy preference: include message preview in push alerts (default true)." },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "uid",
+        "displayName",
+        "phoneVerified",
+        "online",
+        "lastHeartbeatAtMillis",
+        "lastSeenAtMillis",
+        "showOnlineStatus",
+        "sendReadReceipts",
+        "showPreviews",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PrivateMessagingConfig": {
+      "title": "Private Messaging Config",
+      "description": "Owner-only private phone number and messaging notification/privacy settings.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "phoneNumberE164": { "type": "string", "description": "Verified E.164 phone number visible only to the owner." },
+        "countryCode": { "type": "string", "description": "Selected ISO/dial prefix." },
+        "phoneHash": { "type": "string", "description": "SHA-256 hex digest matching /phoneDirectory/{phoneHash}." },
+        "phoneVerified": { "type": "boolean" },
+        "showPreviews": { "type": "boolean" },
+        "showOnlineStatus": { "type": "boolean" },
+        "sendReadReceipts": { "type": "boolean" },
+        "allowGroupInvites": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId",
+        "phoneNumberE164",
+        "phoneHash",
+        "phoneVerified",
+        "showPreviews",
+        "showOnlineStatus",
+        "sendReadReceipts",
+        "updatedAt"
+      ]
+    },
+    "FcmDeviceToken": {
+      "title": "FCM Device Token",
+      "description": "Owner-scoped Firebase Cloud Messaging registration token for Android or Web push notifications.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "token": { "type": "string" },
+        "platform": { "type": "string", "enum": ["ANDROID", "WEB"] },
+        "deviceLabel": { "type": "string" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "token", "platform", "updatedAt"]
+    },
+    "BlockedUser": {
+      "title": "Blocked User",
+      "description": "Owner-scoped record blocking another AM AI user UID from messaging or calling.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "blockedUid": { "type": "string" },
+        "blockedDisplayName": { "type": "string" },
+        "reason": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "blockedUid", "createdAt"]
+    },
+    "PhoneDirectoryEntry": {
+      "title": "Phone Directory Entry",
+      "description": "Privacy-safe hashed E.164 phone lookup entry allowing get-only discovery without enumeration.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string" },
+        "displayName": { "type": "string" },
+        "avatarUrl": { "type": "string" },
+        "phoneLast4": { "type": "string" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "phoneLast4", "updatedAt"]
+    },
+    "Conversation": {
+      "title": "Conversation",
+      "description": "1:1 direct or group conversation synchronized across Android and Web.",
+      "type": "object",
+      "properties": {
+        "type": { "type": "string", "enum": ["DIRECT", "GROUP"] },
+        "title": { "type": "string" },
+        "photoUrl": { "type": "string" },
+        "participantUids": { "type": "array" },
+        "adminUids": { "type": "array" },
+        "createdByUid": { "type": "string" },
+        "participantProfiles": { "type": "object" },
+        "unreadCounts": { "type": "object" },
+        "lastMessageId": { "type": "string" },
+        "lastMessageText": { "type": "string" },
+        "lastMessageType": { "type": "string" },
+        "lastMessageSenderUid": { "type": "string" },
+        "lastMessageAtMillis": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "type",
+        "participantUids",
+        "adminUids",
+        "createdByUid",
+        "lastMessageAtMillis",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ChatMessage": {
+      "title": "Chat Message",
+      "description": "Persistent message in a conversation with delivery/read receipts, replies, forwards, edits, and reactions.",
+      "type": "object",
+      "properties": {
+        "conversationId": { "type": "string" },
+        "senderUid": { "type": "string" },
+        "senderName": { "type": "string" },
+        "recipientUid": { "type": "string" },
+        "type": {
+          "type": "string",
+          "enum": ["TEXT", "IMAGE", "VIDEO", "DOCUMENT", "AUDIO", "VOICE", "SYSTEM", "CALL_LOG"]
+        },
+        "text": { "type": "string" },
+        "mediaUrl": { "type": "string" },
+        "mediaStoragePath": { "type": "string" },
+        "mediaMimeType": { "type": "string" },
+        "mediaFileName": { "type": "string" },
+        "mediaSizeBytes": { "type": "integer" },
+        "mediaDurationMs": { "type": "integer" },
+        "replyToMessageId": { "type": "string" },
+        "replyToSenderName": { "type": "string" },
+        "replyToPreview": { "type": "string" },
+        "forwardedFromUid": { "type": "string" },
+        "reactions": { "type": "object" },
+        "deliveredToUids": { "type": "array" },
+        "readByUids": { "type": "array" },
+        "deletedForUids": { "type": "array" },
+        "deletedForEveryone": { "type": "boolean" },
+        "editedAtMillis": { "type": "integer" },
+        "clientCreatedAtMillis": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "conversationId",
+        "senderUid",
+        "type",
+        "text",
+        "deletedForEveryone",
+        "clientCreatedAtMillis",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "TypingState": {
+      "title": "Typing State",
+      "description": "Real-time typing indicator document per user inside a conversation.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string" },
+        "displayName": { "type": "string" },
+        "typing": { "type": "boolean" },
+        "updatedAtMillis": { "type": "integer" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "typing", "updatedAtMillis", "updatedAt"]
+    },
+    "CallSignaling": {
+      "title": "WebRTC Call Signaling",
+      "description": "In-app 1:1 WebRTC voice and video call signaling session.",
+      "type": "object",
+      "properties": {
+        "conversationId": { "type": "string" },
+        "callerUid": { "type": "string" },
+        "callerName": { "type": "string" },
+        "calleeUid": { "type": "string" },
+        "calleeName": { "type": "string" },
+        "callType": { "type": "string", "enum": ["AUDIO", "VIDEO"] },
+        "status": {
+          "type": "string",
+          "enum": ["RINGING", "ACCEPTED", "DECLINED", "ENDED", "MISSED"]
+        },
+        "offerSdp": { "type": "string" },
+        "answerSdp": { "type": "string" },
+        "startedAtMillis": { "type": "integer" },
+        "endedAtMillis": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "conversationId",
+        "callerUid",
+        "calleeUid",
+        "callType",
+        "status",
+        "startedAtMillis",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "CallIceCandidate": {
+      "title": "WebRTC ICE Candidate",
+      "description": "Trickle ICE candidate exchanged during WebRTC call negotiation.",
+      "type": "object",
+      "properties": {
+        "senderUid": { "type": "string" },
+        "sdpMid": { "type": "string" },
+        "sdpMLineIndex": { "type": "integer" },
+        "candidate": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["senderUid", "sdpMid", "sdpMLineIndex", "candidate", "createdAt"]
+    },
+    "AbuseReport": {
+      "title": "Abuse Report",
+      "description": "Authenticated user abuse/spam report submitted for safety moderation.",
+      "type": "object",
+      "properties": {
+        "reporterUid": { "type": "string" },
+        "reportedUid": { "type": "string" },
+        "conversationId": { "type": "string" },
+        "messageId": { "type": "string" },
+        "reason": { "type": "string" },
+        "details": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["reporterUid", "reportedUid", "reason", "createdAt"]
     }
   },
   "firestore": {
@@ -338,6 +589,54 @@
         "$ref": "#/entities/SyncedVoiceMacro"
       },
       "description": "User-scoped subcollection storing custom voice macros and ordered step sequences."
+    },
+    "/users/{userId}/private/{docId}": {
+      "schema": { "$ref": "#/entities/PrivateMessagingConfig" },
+      "description": "Owner-scoped private verified phone number and privacy configuration."
+    },
+    "/users/{userId}/fcmTokens/{tokenId}": {
+      "schema": { "$ref": "#/entities/FcmDeviceToken" },
+      "description": "Owner-scoped FCM device registration tokens."
+    },
+    "/users/{userId}/blockedUsers/{blockedUid}": {
+      "schema": { "$ref": "#/entities/BlockedUser" },
+      "description": "Owner-scoped blocked user list."
+    },
+    "/messagingUsers/{userId}": {
+      "schema": { "$ref": "#/entities/MessagingPublicProfile" },
+      "description": "Public messaging identity and presence document (get only; list prohibited)."
+    },
+    "/phoneDirectory/{phoneHash}": {
+      "schema": { "$ref": "#/entities/PhoneDirectoryEntry" },
+      "description": "SHA-256 hashed phone lookup index (get only; list prohibited)."
+    },
+    "/conversations/{conversationId}": {
+      "schema": { "$ref": "#/entities/Conversation" },
+      "description": "Participant-isolated 1:1 and group conversations."
+    },
+    "/conversations/{conversationId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/ChatMessage" },
+      "description": "Conversation messages, receipts, reactions, and media metadata."
+    },
+    "/conversations/{conversationId}/typing/{userId}": {
+      "schema": { "$ref": "#/entities/TypingState" },
+      "description": "Real-time conversation typing indicators."
+    },
+    "/conversations/{conversationId}/calls/{callId}": {
+      "schema": { "$ref": "#/entities/CallSignaling" },
+      "description": "1:1 WebRTC call signaling sessions."
+    },
+    "/conversations/{conversationId}/calls/{callId}/offerCandidates/{candidateId}": {
+      "schema": { "$ref": "#/entities/CallIceCandidate" },
+      "description": "Caller ICE candidates for WebRTC negotiation."
+    },
+    "/conversations/{conversationId}/calls/{callId}/answerCandidates/{candidateId}": {
+      "schema": { "$ref": "#/entities/CallIceCandidate" },
+      "description": "Callee ICE candidates for WebRTC negotiation."
+    },
+    "/reports/{reportId}": {
+      "schema": { "$ref": "#/entities/AbuseReport" },
+      "description": "Write-only user abuse/spam reports."
     }
   }
 }

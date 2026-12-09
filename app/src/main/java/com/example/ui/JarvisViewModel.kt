@@ -94,6 +94,8 @@ import com.example.media.YouTubeSearchMode
 import com.example.media.YouTubeVideoItem
 import com.example.media.YouTubeVoiceCommand
 import com.example.media.YouTubeVoiceCommandParser
+import com.example.messaging.MessagingVoiceIntent
+import com.example.messaging.PhoneNumberUtils
 import com.example.openjarvis.OpenJarvisRepository
 import com.example.openjarvis.OpenJarvisRunOutcome
 import com.example.openjarvis.OpenJarvisSearchResult
@@ -172,6 +174,7 @@ enum class ScreenDestination {
     VIDEO_STUDIO,
     ORBITAL_GAME,
     ECOSYSTEM_DIAGNOSTICS,
+    MESSAGES,
     AUTH,
     PROFILE
 }
@@ -259,6 +262,17 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
 
     private val _userPreferences = MutableStateFlow(JarvisUserPreferences())
     val userPreferences: StateFlow<JarvisUserPreferences> = _userPreferences.asStateFlow()
+
+    private val _pendingMessagingVoiceIntent = MutableStateFlow<MessagingVoiceIntent?>(null)
+    val pendingMessagingVoiceIntent: StateFlow<MessagingVoiceIntent?> = _pendingMessagingVoiceIntent.asStateFlow()
+
+    fun consumePendingMessagingVoiceIntent() {
+        _pendingMessagingVoiceIntent.value = null
+    }
+
+    fun speakMessagingReply(message: String) {
+        speakCommandAck(message)
+    }
 
     init {
         viewModelScope.launch {
@@ -3309,6 +3323,16 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
             val matchedMacro = MacroEngine.matchMacroByVoiceOrText(_macros.value, cleaned)
             if (matchedMacro != null) {
                 executeMacro(matchedMacro)
+                return
+            }
+        }
+
+        // Priority: AM AI Messages voice commands (requires explicit confirmation before sending)
+        if (!cleaned.contains("sms", ignoreCase = true) && !cleaned.contains("google messages", ignoreCase = true)) {
+            val msgIntent = PhoneNumberUtils.parseMessagingVoiceIntent(cleaned)
+            if (msgIntent != null) {
+                _lastVoiceCommandFeedback.value = "AM AI MESSAGES: Processing voice intent"
+                _pendingMessagingVoiceIntent.value = msgIntent
                 return
             }
         }
