@@ -1,4 +1,8 @@
 import com.google.gms.googleservices.GoogleServicesPlugin.MissingGoogleServicesStrategy
+import java.io.File
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+import java.util.zip.ZipFile
 
 plugins {
   alias(libs.plugins.android.application)
@@ -69,8 +73,6 @@ android {
       isIncludeAndroidResources = true
       all {
         it.maxHeapSize = "2048m"
-        it.systemProperty("robolectric.dependency.repo.url", "file:///home/appuser/.m2/repository")
-        it.systemProperty("robolectric.dependency.repo.id", "mavenLocal")
       }
     }
   }
@@ -156,3 +158,156 @@ dependencies {
   "ksp"(libs.androidx.room.compiler)
   "ksp"(libs.moshi.kotlin.codegen)
 }
+
+// --- Deterministic Robolectric Runtime Staging (CI & Offline Container Safe) ---
+val robolectricArtifactCoord = "org.robolectric:android-all-instrumented:16-robolectric-13921718-i7"
+val robolectricArtifactJarName = "android-all-instrumented-16-robolectric-13921718-i7.jar"
+
+val robolectricAndroidRuntime by configurations.creating {
+  isCanBeConsumed = false
+  isCanBeResolved = true
+  isTransitive = false
+}
+
+dependencies {
+  robolectricAndroidRuntime(robolectricArtifactCoord)
+}
+
+fun isValidRobolectricRuntimeJar(candidate: File): Boolean {
+  if (!candidate.exists() || !candidate.isFile || candidate.length() < 1_000_000L) return false
+  return try {
+    ZipFile(candidate).use { zip -> zip.size() > 0 }
+  } catch (_: Exception) {
+    false
+  }
+}
+
+abstract class StageRobolectricRuntimeTask : DefaultTask() {
+  @get:Input
+  abstract val artifactFileName: Property<String>
+
+  @get:Input
+  @get:Optional
+  abstract val preseededLocalDir: Property<String>
+
+  @get:InputFiles
+  @get:Classpath
+  @get:Optional
+  abstract val gradleResolvedFiles: ConfigurableFileCollection
+
+  @get:OutputDirectory
+  abstract val stagedDir: DirectoryProperty
+
+  @TaskAction
+  fun stage() {
+    val expectedName = artifactFileName.get()
+    val localPath = preseededLocalDir.orNull
+    if (!localPath.isNullOrBlank()) {
+      val localJar = File(localPath, expectedName)
+      if (!localJar.exists() || !localJar.isFile || localJar.length() < 1_000_000L) {
+        throw GradleException(
+          "Pre-seeded Robolectric runtime JAR missing or invalid at ${localJar.absolutePath}"
+        )
+      }
+      ZipFile(localJar).use { zip ->
+        if (zip.size() <= 0) {
+          throw GradleException("Pre-seeded Robolectric runtime JAR is empty: ${localJar.absolutePath}")
+        }
+      }
+      val outDir = stagedDir.get().asFile
+      if (!outDir.exists() && !outDir.mkdirs()) {
+        throw GradleException("Failed to create Robolectric marker directory: ${outDir.absolutePath}")
+      }
+      return
+    }
+
+    val targetDir = stagedDir.get().asFile
+    if (!targetDir.exists() && !targetDir.mkdirs()) {
+      throw GradleException("Failed to create Robolectric staging directory: ${targetDir.absolutePath}")
+    }
+
+    val resolvedFiles = gradleResolvedFiles.files
+    val sourceJar = resolvedFiles.firstOrNull {
+      it.name == expectedName && it.isFile && it.length() >= 1_000_000L
+    } ?: resolvedFiles.firstOrNull {
+      it.name.endsWith(".jar") && it.isFile && it.length() >= 1_000_000L
+    } ?: throw GradleException(
+      "Could not resolve valid Robolectric runtime JAR '$expectedName'. Resolved files: ${resolvedFiles.map { it.absolutePath }}"
+    )
+
+    ZipFile(sourceJar).use { zip ->
+      if (zip.size() <= 0) {
+        throw GradleException("Downloaded Robolectric runtime JAR is corrupted: ${sourceJar.absolutePath}")
+      }
+    }
+
+    val targetJar = File(targetDir, expectedName)
+    if (!targetJar.isFile || targetJar.length() != sourceJar.length()) {
+      val tempFile = File(targetDir, "$expectedName.tmp-${ProcessHandle.current().pid()}")
+      try {
+        sourceJar.copyTo(tempFile, overwrite = true)
+        ZipFile(tempFile).use { zip ->
+          if (zip.size() <= 0) {
+            throw GradleException("Staged Robolectric JAR failed integrity check: ${tempFile.absolutePath}")
+          }
+        }
+        Files.move(
+          tempFile.toPath(),
+          targetJar.toPath(),
+          StandardCopyOption.REPLACE_EXISTING
+        )
+      } finally {
+        if (tempFile.exists()) tempFile.delete()
+      }
+    }
+  }
+}
+
+class RobolectricOfflineArgProvider(
+  @get:InputDirectory
+  @get:PathSensitive(PathSensitivity.NONE)
+  val dependencyDir: Provider<Directory>
+) : CommandLineArgumentProvider {
+  override fun asArguments(): Iterable<String> = listOf(
+    "-Drobolectric.offline=true",
+    "-Drobolectric.dependency.dir=${dependencyDir.get().asFile.absolutePath}"
+  )
+}
+
+val forceGradleRobolectricStage =
+  providers.gradleProperty("robolectricForceGradleStage").orNull == "true"
+
+val candidateRobolectricDirs = listOfNotNull(
+  System.getenv("ROBOLECTRIC_DEPENDENCY_DIR")?.takeIf { it.isNotBlank() }?.let { File(it) },
+  File("/home/appuser/.m2/repository/org/robolectric/android-all-instrumented/16-robolectric-13921718-i7"),
+  File("${System.getProperty("user.home")}/.m2/repository/org/robolectric/android-all-instrumented/16-robolectric-13921718-i7")
+)
+val verifiedLocalRobolectricDir = if (forceGradleRobolectricStage) {
+  null
+} else {
+  candidateRobolectricDirs.firstOrNull { dir ->
+    isValidRobolectricRuntimeJar(File(dir, robolectricArtifactJarName))
+  }
+}
+
+val stageRobolectricRuntime = tasks.register<StageRobolectricRuntimeTask>("stageRobolectricRuntime") {
+  artifactFileName.set(robolectricArtifactJarName)
+  if (verifiedLocalRobolectricDir != null) {
+    preseededLocalDir.set(verifiedLocalRobolectricDir.absolutePath)
+  } else {
+    gradleResolvedFiles.from(robolectricAndroidRuntime)
+  }
+  stagedDir.set(layout.buildDirectory.dir("robolectric-deps"))
+}
+
+val effectiveRobolectricDirProvider: Provider<Directory> = if (verifiedLocalRobolectricDir != null) {
+  objects.directoryProperty().apply { set(verifiedLocalRobolectricDir) }
+} else {
+  stageRobolectricRuntime.flatMap { it.stagedDir }
+}
+
+tasks.withType<Test>().configureEach {
+  dependsOn(stageRobolectricRuntime)
+  jvmArgumentProviders.add(RobolectricOfflineArgProvider(effectiveRobolectricDirProvider))
+}
+

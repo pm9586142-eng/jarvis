@@ -309,10 +309,10 @@ jobs:
           '
           fi
 
-      - name: Build Debug APK
+      - name: Run Unit Tests & Build Debug APK
         run: |
           chmod +x gradlew
-          ./gradlew :app:processDebugGoogleServices :app:compileDebugKotlin :app:assembleDebug :app:testDebugUnitTest --no-daemon --stacktrace
+          ./gradlew :app:processDebugGoogleServices :app:compileDebugKotlin :app:testDebugUnitTest :app:assembleDebug --no-daemon --stacktrace
 
       - name: Clean up secret google-services.json if decoded from Secrets
         if: always() && steps.google_services_debug.outputs.from_secret == 'true'
