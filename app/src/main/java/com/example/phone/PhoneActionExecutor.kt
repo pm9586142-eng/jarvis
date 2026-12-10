@@ -1,16 +1,26 @@
 package com.example.phone
 
 import android.app.NotificationManager
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
+import android.media.AudioAttributes
 import android.media.AudioManager
+import android.media.Ringtone
+import android.media.RingtoneManager
 import android.net.Uri
 import android.os.BatteryManager
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.os.VibratorManager
 import android.provider.ContactsContract
 import android.provider.MediaStore
 import android.provider.Settings
@@ -18,6 +28,12 @@ import android.view.KeyEvent
 import com.example.voice.AppLaunchEntity
 import com.example.voice.JarvisDeviceCommand
 import com.example.voice.JarvisDeviceIntent
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import org.json.JSONObject
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 data class PhoneExecutionResult(
     val ok: Boolean,
@@ -25,7 +41,8 @@ data class PhoneExecutionResult(
     val missingPermission: String? = null,
     val code: String? = null,
     val requiresConfirmation: Boolean = false,
-    val confirmationPrompt: String? = null
+    val confirmationPrompt: String? = null,
+    val clipboardText: String? = null
 )
 
 data class PendingPhoneConfirmation(
@@ -46,6 +63,11 @@ class PhoneActionExecutor(private val context: Context) {
 
     private var isTorchOn: Boolean = false
     private var pendingConfirmation: PendingPhoneConfirmation? = null
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private var activeRingtone: Ringtone? = null
+    private var stopRingRunnable: Runnable? = null
+    private val _isFindRingActive = MutableStateFlow(false)
+    val isFindRingActive: StateFlow<Boolean> = _isFindRingActive.asStateFlow()
 
     fun getPendingConfirmation(): PendingPhoneConfirmation? = pendingConfirmation
 
@@ -95,6 +117,26 @@ class PhoneActionExecutor(private val context: Context) {
             }
             JarvisDeviceIntent.PHONE_CALL -> handleCall(command.actionTarget ?: command.rawText, confirmed = false)
             JarvisDeviceIntent.PHONE_SMS -> handleSms(command.actionTarget ?: command.rawText, command.messageBody, confirmed = false)
+            JarvisDeviceIntent.PHONE_FIND_RING -> startFindPhoneRing()
+            JarvisDeviceIntent.PHONE_STOP_RING -> stopFindPhoneRing()
+            JarvisDeviceIntent.PHONE_SET_CLIPBOARD -> setClipboardText(command.actionTarget ?: command.rawText)
+            JarvisDeviceIntent.PHONE_GET_CLIPBOARD -> getClipboardText()
+            JarvisDeviceIntent.PHONE_TAP_AT -> {
+                val coords = parseNormalizedCoords(command.actionTarget ?: command.rawText, null)
+                if (coords == null) {
+                    PhoneExecutionResult(false, "Invalid screen tap coordinates.", code = "INVALID_COORDS")
+                } else {
+                    tapAtNormalized(coords.first, coords.second)
+                }
+            }
+            JarvisDeviceIntent.PHONE_SWIPE_GESTURE -> {
+                val pts = parseNormalizedSwipe(command.actionTarget ?: command.rawText, null)
+                if (pts == null) {
+                    PhoneExecutionResult(false, "Invalid screen swipe coordinates.", code = "INVALID_COORDS")
+                } else {
+                    swipeNormalized(pts[0], pts[1], pts[2], pts[3])
+                }
+            }
             JarvisDeviceIntent.OPEN_PHONE_APP -> {
                 val entity = command.entity
                 if (entity == null) {
@@ -114,7 +156,8 @@ class PhoneActionExecutor(private val context: Context) {
     fun executeByRawIntent(
         intentName: String,
         entity: AppLaunchEntity?,
-        rawText: String
+        rawText: String,
+        meta: JSONObject? = null
     ): PhoneExecutionResult {
         val upper = intentName.uppercase().trim()
         val trimmedRaw = rawText.trim()
@@ -185,6 +228,24 @@ class PhoneActionExecutor(private val context: Context) {
                 }
                 val body = if (parsedHint?.intent == JarvisDeviceIntent.PHONE_SMS) parsedHint.messageBody else null
                 return handleSms(target, body, confirmed = trimmedRaw.contains("confirm", ignoreCase = true))
+            }
+            "PHONE_FIND_RING", "FIND_PHONE", "RING_PHONE" -> return startFindPhoneRing()
+            "PHONE_STOP_RING", "STOP_FIND_RING" -> return stopFindPhoneRing()
+            "PHONE_SET_CLIPBOARD", "SET_CLIPBOARD" -> {
+                val clipValue = meta?.optString("clipboardText", "")?.takeIf { it.isNotEmpty() }
+                    ?: extractClipboardPayload(trimmedRaw)
+                return setClipboardText(clipValue)
+            }
+            "PHONE_GET_CLIPBOARD", "GET_CLIPBOARD" -> return getClipboardText()
+            "PHONE_TAP_AT", "TAP_AT" -> {
+                val coords = parseNormalizedCoords(trimmedRaw, meta)
+                    ?: return PhoneExecutionResult(false, "Invalid screen tap coordinates.", code = "INVALID_COORDS")
+                return tapAtNormalized(coords.first, coords.second)
+            }
+            "PHONE_SWIPE_GESTURE", "SWIPE_GESTURE" -> {
+                val pts = parseNormalizedSwipe(trimmedRaw, meta)
+                    ?: return PhoneExecutionResult(false, "Invalid screen swipe coordinates.", code = "INVALID_COORDS")
+                return swipeNormalized(pts[0], pts[1], pts[2], pts[3])
             }
             "OPEN_PHONE_APP" -> {
                 if (entity != null) return launchEntity(entity)
@@ -273,6 +334,46 @@ class PhoneActionExecutor(private val context: Context) {
             .replace(Regex("(?i)^(?:please\\s+)?(?:send\\s+)?(?:sms|message|text)(?:\\s+to)?\\s+"), "")
             .replace(Regex("(?i)\\s+(?:confirmed|confirm)$"), "")
             .trim()
+    }
+
+    internal fun extractClipboardPayload(rawText: String): String {
+        return rawText.trim()
+            .replace(Regex("(?i)^(?:please\\s+)?(?:copy|send|set)\\s+(?:to\\s+)?(?:phone\\s+)?clipboard\\s*:?\\s*"), "")
+            .trim()
+    }
+
+    internal fun parseNormalizedCoords(rawText: String, meta: JSONObject?): Pair<Double, Double>? {
+        if (meta != null && meta.has("x") && meta.has("y")) {
+            val x = meta.optDouble("x", Double.NaN)
+            val y = meta.optDouble("y", Double.NaN)
+            if (!x.isNaN() && !y.isNaN()) {
+                return Pair(x.coerceIn(0.02, 0.98), y.coerceIn(0.02, 0.98))
+            }
+        }
+        val nums = Regex("([01](?:\\.\\d+)?)").findAll(rawText).mapNotNull { it.groupValues[1].toDoubleOrNull() }.toList()
+        if (nums.size >= 2) {
+            return Pair(nums[0].coerceIn(0.02, 0.98), nums[1].coerceIn(0.02, 0.98))
+        }
+        return null
+    }
+
+    internal fun parseNormalizedSwipe(rawText: String, meta: JSONObject?): List<Double>? {
+        if (meta != null && meta.has("x1") && meta.has("y1") && meta.has("x2") && meta.has("y2")) {
+            val vals = listOf(
+                meta.optDouble("x1", Double.NaN),
+                meta.optDouble("y1", Double.NaN),
+                meta.optDouble("x2", Double.NaN),
+                meta.optDouble("y2", Double.NaN)
+            )
+            if (vals.none { it.isNaN() }) {
+                return vals.map { it.coerceIn(0.02, 0.98) }
+            }
+        }
+        val nums = Regex("([01](?:\\.\\d+)?)").findAll(rawText).mapNotNull { it.groupValues[1].toDoubleOrNull() }.toList()
+        if (nums.size >= 4) {
+            return nums.take(4).map { it.coerceIn(0.02, 0.98) }
+        }
+        return null
     }
 
     fun openCamera(): PhoneExecutionResult {
@@ -567,6 +668,200 @@ class PhoneActionExecutor(private val context: Context) {
             PhoneExecutionResult(true, res.message)
         } else {
             PhoneExecutionResult(false, res.message, code = "TYPE_FAILED")
+        }
+    }
+
+    fun tapAtNormalized(xRatio: Double, yRatio: Double): PhoneExecutionResult {
+        val service = AMAccessibilityService.current()
+            ?: return PhoneExecutionResult(
+                ok = false,
+                message = "Remote screen touch requires enabling the AM AI Accessibility Service.",
+                missingPermission = "ACCESSIBILITY_SERVICE",
+                code = "ACCESSIBILITY_REQUIRED"
+            )
+        val res = service.tapAtNormalized(xRatio.toFloat(), yRatio.toFloat())
+        return if (res.ok) {
+            PhoneExecutionResult(true, res.message)
+        } else {
+            PhoneExecutionResult(false, res.message, code = "TAP_COORDS_FAILED")
+        }
+    }
+
+    fun swipeNormalized(x1: Double, y1: Double, x2: Double, y2: Double): PhoneExecutionResult {
+        val service = AMAccessibilityService.current()
+            ?: return PhoneExecutionResult(
+                ok = false,
+                message = "Remote screen swipe requires enabling the AM AI Accessibility Service.",
+                missingPermission = "ACCESSIBILITY_SERVICE",
+                code = "ACCESSIBILITY_REQUIRED"
+            )
+        val res = service.swipeNormalized(x1.toFloat(), y1.toFloat(), x2.toFloat(), y2.toFloat())
+        return if (res.ok) {
+            PhoneExecutionResult(true, res.message)
+        } else {
+            PhoneExecutionResult(false, res.message, code = "SWIPE_COORDS_FAILED")
+        }
+    }
+
+    private fun <T> runOnMainThreadSync(block: () -> T): T {
+        if (Looper.myLooper() == Looper.getMainLooper() || Looper.myLooper() != null) {
+            return block()
+        }
+        var result: T? = null
+        var err: Throwable? = null
+        val latch = CountDownLatch(1)
+        mainHandler.post {
+            try {
+                result = block()
+            } catch (t: Throwable) {
+                err = t
+            } finally {
+                latch.countDown()
+            }
+        }
+        latch.await(1500, TimeUnit.MILLISECONDS)
+        err?.let { throw it }
+        @Suppress("UNCHECKED_CAST")
+        return result as T
+    }
+
+    fun setClipboardText(text: String): PhoneExecutionResult {
+        val clean = text.take(16_384)
+        if (clean.isBlank()) {
+            return PhoneExecutionResult(false, "Clipboard text cannot be empty.", code = "EMPTY_CLIPBOARD")
+        }
+        return try {
+            runOnMainThreadSync {
+                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                    ?: return@runOnMainThreadSync PhoneExecutionResult(
+                        false,
+                        "Clipboard service unavailable.",
+                        code = "CLIPBOARD_UNAVAILABLE"
+                    )
+                cm.setPrimaryClip(ClipData.newPlainText("AM AI Clipboard", clean))
+                PhoneExecutionResult(
+                    ok = true,
+                    message = "Copied ${clean.length} characters to Android clipboard.",
+                    clipboardText = clean
+                )
+            }
+        } catch (e: Exception) {
+            PhoneExecutionResult(false, "Failed to update clipboard: ${e.message}", code = "CLIPBOARD_FAILED")
+        }
+    }
+
+    fun getClipboardText(): PhoneExecutionResult {
+        return try {
+            runOnMainThreadSync {
+                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                    ?: return@runOnMainThreadSync PhoneExecutionResult(
+                        false,
+                        "Clipboard service unavailable.",
+                        code = "CLIPBOARD_UNAVAILABLE"
+                    )
+                val clip = cm.primaryClip
+                val text = if (clip != null && clip.itemCount > 0) {
+                    clip.getItemAt(0).coerceToText(context)?.toString().orEmpty()
+                } else {
+                    ""
+                }
+                if (text.isBlank()) {
+                    PhoneExecutionResult(
+                        ok = true,
+                        message = "Phone clipboard is currently empty.",
+                        clipboardText = ""
+                    )
+                } else {
+                    val clipped = text.take(16_384)
+                    PhoneExecutionResult(
+                        ok = true,
+                        message = "Fetched clipboard from Android (${clipped.take(48)}${if (clipped.length > 48) "..." else ""}).",
+                        clipboardText = clipped
+                    )
+                }
+            }
+        } catch (e: Exception) {
+            PhoneExecutionResult(false, "Unable to read Android clipboard: ${e.message}", code = "CLIPBOARD_READ_FAILED")
+        }
+    }
+
+    fun startFindPhoneRing(): PhoneExecutionResult {
+        return try {
+            stopRingRunnable?.let { mainHandler.removeCallbacks(it) }
+            runCatching { activeRingtone?.stop() }
+
+            val uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
+                ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
+                ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+
+            val ringtone = if (uri != null) RingtoneManager.getRingtone(context, uri) else null
+            if (ringtone != null) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+                    ringtone.audioAttributes = AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_ALARM)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                        .build()
+                }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    ringtone.isLooping = true
+                }
+                ringtone.play()
+                activeRingtone = ringtone
+            }
+
+            triggerFindVibrationPulse()
+            _isFindRingActive.value = true
+
+            val autoStop = Runnable { stopFindPhoneRing() }
+            stopRingRunnable = autoStop
+            mainHandler.postDelayed(autoStop, 12_000L)
+
+            PhoneExecutionResult(true, "Ringing Android phone for 12 seconds.")
+        } catch (e: Exception) {
+            _isFindRingActive.value = false
+            PhoneExecutionResult(false, "Unable to ring phone: ${e.message}", code = "FIND_RING_FAILED")
+        }
+    }
+
+    fun stopFindPhoneRing(): PhoneExecutionResult {
+        stopRingRunnable?.let { mainHandler.removeCallbacks(it) }
+        stopRingRunnable = null
+        runCatching { activeRingtone?.stop() }
+        activeRingtone = null
+        cancelFindVibration()
+        _isFindRingActive.value = false
+        return PhoneExecutionResult(true, "Stopped phone find ringtone.")
+    }
+
+    private fun triggerFindVibrationPulse() {
+        runCatching {
+            val vibrator: Vibrator? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                (context.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager)?.defaultVibrator
+            } else {
+                @Suppress("DEPRECATION")
+                context.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
+            }
+            if (vibrator?.hasVibrator() == true) {
+                val pattern = longArrayOf(0, 450, 250, 450, 250, 450)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    vibrator.vibrate(VibrationEffect.createWaveform(pattern, -1))
+                } else {
+                    @Suppress("DEPRECATION")
+                    vibrator.vibrate(pattern, -1)
+                }
+            }
+        }
+    }
+
+    private fun cancelFindVibration() {
+        runCatching {
+            val vibrator: Vibrator? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                (context.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager)?.defaultVibrator
+            } else {
+                @Suppress("DEPRECATION")
+                context.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
+            }
+            vibrator?.cancel()
         }
     }
 

@@ -454,6 +454,7 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
         }
     )
     val phoneBridgeState: StateFlow<PhoneBridgeUiState> = phoneBridgeManager.state
+    val isFindRingActive: StateFlow<Boolean> = phoneBridgeManager.isFindRingActive
 
     val wifiLanDiscoveryManager: WifiLanDiscoveryManager = WifiLanDiscoveryManager(
         context = application,
@@ -1648,6 +1649,10 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
 
     fun stopPhoneScreenMirroring() {
         phoneBridgeManager.stopMirroring()
+    }
+
+    fun stopFindPhoneRing() {
+        phoneBridgeManager.stopFindRing()
     }
 
     fun openAccessibilitySettings() {
@@ -3530,7 +3535,13 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
             JarvisDeviceIntent.PHONE_CALL,
             JarvisDeviceIntent.PHONE_SMS,
             JarvisDeviceIntent.PHONE_OPEN_NOTIFICATIONS,
-            JarvisDeviceIntent.PHONE_OPEN_QUICK_SETTINGS -> {
+            JarvisDeviceIntent.PHONE_OPEN_QUICK_SETTINGS,
+            JarvisDeviceIntent.PHONE_FIND_RING,
+            JarvisDeviceIntent.PHONE_STOP_RING,
+            JarvisDeviceIntent.PHONE_SET_CLIPBOARD,
+            JarvisDeviceIntent.PHONE_GET_CLIPBOARD,
+            JarvisDeviceIntent.PHONE_TAP_AT,
+            JarvisDeviceIntent.PHONE_SWIPE_GESTURE -> {
                 val execResult = phoneActionExecutor.execute(cmd)
                 logAutomationAction(
                     action = cmd.intent.name,
@@ -3542,7 +3553,8 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
                     val replyToSpeak = if (execResult.requiresConfirmation ||
                         cmd.intent == JarvisDeviceIntent.PHONE_BATTERY_STATUS ||
                         cmd.intent == JarvisDeviceIntent.PHONE_CALL ||
-                        cmd.intent == JarvisDeviceIntent.PHONE_SMS
+                        cmd.intent == JarvisDeviceIntent.PHONE_SMS ||
+                        cmd.intent == JarvisDeviceIntent.PHONE_GET_CLIPBOARD
                     ) {
                         execResult.message
                     } else {

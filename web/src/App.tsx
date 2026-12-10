@@ -4430,12 +4430,26 @@ export const App: React.FC = () => {
                   navigateTo('phone_bridge', { navKey: 'phone_bridge' });
                 }
               }
+              const cmdMeta =
+                jarvisDeviceCmd.intent === 'PHONE_SET_CLIPBOARD' && jarvisDeviceCmd.actionTarget
+                  ? { clipboardText: jarvisDeviceCmd.actionTarget }
+                  : undefined;
               const result = await phoneBridgeRef.current.sendCommand({
                 intent: jarvisDeviceCmd.intent,
                 entity: jarvisDeviceCmd.entity,
                 displayName: jarvisDeviceCmd.displayName,
                 rawText,
+                ...(cmdMeta ? { meta: cmdMeta } : {}),
               });
+              if (
+                jarvisDeviceCmd.intent === 'PHONE_GET_CLIPBOARD' &&
+                typeof result.clipboardText === 'string' &&
+                result.clipboardText &&
+                typeof navigator !== 'undefined' &&
+                navigator.clipboard
+              ) {
+                void navigator.clipboard.writeText(result.clipboardText).catch(() => undefined);
+              }
               if (result.requiresConfirmation) {
                 pendingPhoneConfirmationRef.current = result.confirmationPrompt || result.message || 'Confirm phone action?';
               } else {
@@ -5234,10 +5248,17 @@ export const App: React.FC = () => {
             setPhoneLatestFrame(null);
             setPhoneCodeError(null);
           }}
-          onSendPhoneCommand={(intent, rawText) => {
-            void phoneBridgeRef.current?.sendCommand({ intent, rawText }).then((res) => {
-              if (res.message) setStartupCommandFeedback(res.message);
-            });
+          onSendPhoneCommand={(intent, rawText, entity, meta) => {
+            void phoneBridgeRef.current
+              ?.sendCommand({
+                intent,
+                rawText,
+                ...(entity !== undefined ? { entity } : {}),
+                ...(meta ? { meta } : {}),
+              })
+              .then((res) => {
+                if (res.message) setStartupCommandFeedback(res.message);
+              });
           }}
         />
       </div>
@@ -6960,10 +6981,17 @@ export const App: React.FC = () => {
           setPhoneLatestFrame(null);
           setPhoneCodeError(null);
         }}
-        onSendPhoneCommand={(intent, rawText) => {
-          void phoneBridgeRef.current?.sendCommand({ intent, rawText }).then((res) => {
-            if (res.message) setStartupCommandFeedback(res.message);
-          });
+        onSendPhoneCommand={(intent, rawText, entity, meta) => {
+          void phoneBridgeRef.current
+            ?.sendCommand({
+              intent,
+              rawText,
+              ...(entity !== undefined ? { entity } : {}),
+              ...(meta ? { meta } : {}),
+            })
+            .then((res) => {
+              if (res.message) setStartupCommandFeedback(res.message);
+            });
         }}
       />
 

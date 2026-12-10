@@ -195,6 +195,56 @@ class AMAccessibilityService : AccessibilityService() {
         }
     }
 
+    fun tapAtNormalized(xRatio: Float, yRatio: Float): AccessibilityActionResult {
+        val dm = resources.displayMetrics
+        val clampedX = xRatio.coerceIn(0.02f, 0.98f)
+        val clampedY = yRatio.coerceIn(0.02f, 0.98f)
+        val px = dm.widthPixels.toFloat() * clampedX
+        val py = dm.heightPixels.toFloat() * clampedY
+
+        val path = Path().apply { moveTo(px, py) }
+        val stroke = GestureDescription.StrokeDescription(path, 0, 60L)
+        val gesture = GestureDescription.Builder().addStroke(stroke).build()
+        val dispatched = dispatchGesture(gesture, null, null)
+
+        return if (dispatched) {
+            AccessibilityActionResult(
+                true,
+                "Tapped screen at ${(clampedX * 100).toInt()}%, ${(clampedY * 100).toInt()}%."
+            )
+        } else {
+            AccessibilityActionResult(false, "Failed to dispatch tap gesture at screen coordinates.")
+        }
+    }
+
+    fun swipeNormalized(
+        x1Ratio: Float,
+        y1Ratio: Float,
+        x2Ratio: Float,
+        y2Ratio: Float,
+        durationMs: Long = 260L
+    ): AccessibilityActionResult {
+        val dm = resources.displayMetrics
+        val cx1 = x1Ratio.coerceIn(0.02f, 0.98f)
+        val cy1 = y1Ratio.coerceIn(0.02f, 0.98f)
+        val cx2 = x2Ratio.coerceIn(0.02f, 0.98f)
+        val cy2 = y2Ratio.coerceIn(0.02f, 0.98f)
+
+        val path = Path().apply {
+            moveTo(dm.widthPixels.toFloat() * cx1, dm.heightPixels.toFloat() * cy1)
+            lineTo(dm.widthPixels.toFloat() * cx2, dm.heightPixels.toFloat() * cy2)
+        }
+        val stroke = GestureDescription.StrokeDescription(path, 0, durationMs.coerceIn(120L, 650L))
+        val gesture = GestureDescription.Builder().addStroke(stroke).build()
+        val dispatched = dispatchGesture(gesture, null, null)
+
+        return if (dispatched) {
+            AccessibilityActionResult(true, "Executed remote screen swipe gesture.")
+        } else {
+            AccessibilityActionResult(false, "Failed to dispatch swipe gesture.")
+        }
+    }
+
     private fun findMatchingNodes(node: AccessibilityNodeInfo, cleanTarget: String, results: MutableList<AccessibilityNodeInfo>) {
         val text = node.text?.toString()?.lowercase()
         val desc = node.contentDescription?.toString()?.lowercase()

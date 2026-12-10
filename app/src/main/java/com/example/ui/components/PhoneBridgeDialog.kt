@@ -30,6 +30,7 @@ import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.LinkOff
 import androidx.compose.material.icons.filled.ScreenShare
 import androidx.compose.material.icons.filled.Smartphone
+import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.StopScreenShare
 import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material.icons.filled.WifiFind
@@ -80,6 +81,8 @@ fun PhoneBridgeDialog(
     wifiState: WifiDiscoveryUiState = WifiDiscoveryUiState(),
     bluetoothState: BluetoothBridgeUiState = BluetoothBridgeUiState(),
     initialTab: Int = 0,
+    isFindRingActive: Boolean = false,
+    onStopFindRing: () -> Unit = {},
     onDismiss: () -> Unit,
     onPair: (codeOrQr: String, serverUrl: String) -> Unit,
     onDisconnect: () -> Unit,
@@ -104,6 +107,8 @@ fun PhoneBridgeDialog(
             wifiState = wifiState,
             bluetoothState = bluetoothState,
             initialTab = initialTab,
+            isFindRingActive = isFindRingActive,
+            onStopFindRing = onStopFindRing,
             onDismiss = onDismiss,
             onPair = onPair,
             onDisconnect = onDisconnect,
@@ -131,6 +136,8 @@ fun PhoneBridgeDialogSurface(
     wifiState: WifiDiscoveryUiState = WifiDiscoveryUiState(),
     bluetoothState: BluetoothBridgeUiState = BluetoothBridgeUiState(),
     initialTab: Int = 0,
+    isFindRingActive: Boolean = false,
+    onStopFindRing: () -> Unit = {},
     onDismiss: () -> Unit,
     onPair: (codeOrQr: String, serverUrl: String) -> Unit,
     onDisconnect: () -> Unit,
@@ -247,6 +254,29 @@ fun PhoneBridgeDialogSurface(
                         modifier = Modifier.weight(1f),
                         onClick = { selectedTab = 2 }
                     )
+                }
+
+                if (isFindRingActive) {
+                    Button(
+                        onClick = onStopFindRing,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = AlertCoral,
+                            contentColor = Color.White
+                        ),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("phone_stop_find_ring_btn")
+                    ) {
+                        Icon(Icons.Default.Stop, contentDescription = "Stop phone ring", modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "STOP FIND MY PHONE RING",
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 1.sp
+                        )
+                    }
                 }
 
                 when (selectedTab) {
@@ -551,7 +581,7 @@ private fun PairingTabContent(
             )
         }
         Text(
-            text = "Required by Android only for global 'Go back' and 'Recent apps' commands. Launching apps, Home, Camera, Wi-Fi, and Bluetooth work without it.",
+            text = "Required by Android for remote screen tap/swipe from desktop, global 'Go back', and 'Recent apps'. App launch, clipboard sync, Find My Phone ring, Home, Camera, Wi-Fi, and Bluetooth work without it.",
             color = Color(0xFF94A3B8),
             fontSize = 11.sp
         )

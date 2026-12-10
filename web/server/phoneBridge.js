@@ -550,7 +550,7 @@ export function createPhoneBridgeStore({ storageFile = '' } = {}) {
     return { ok: true, relayedTo: targetRole };
   }
 
-  function dispatchCommand(session, { intent, entity, displayName, rawText, requestId, confirmed } = {}) {
+  function dispatchCommand(session, { intent, entity, displayName, rawText, requestId, confirmed, meta } = {}) {
     session.lastSeenAt = Date.now();
     if (!session.claimed) {
       return {
@@ -562,6 +562,8 @@ export function createPhoneBridgeStore({ storageFile = '' } = {}) {
     }
 
     const id = requestId || crypto.randomUUID();
+    const safeMeta =
+      meta && typeof meta === 'object' && !Array.isArray(meta) ? meta : undefined;
     const command = {
       requestId: id,
       intent: String(intent || ''),
@@ -569,6 +571,7 @@ export function createPhoneBridgeStore({ storageFile = '' } = {}) {
       displayName: displayName || null,
       rawText: String(rawText || ''),
       ...(typeof confirmed === 'boolean' ? { confirmed } : {}),
+      ...(safeMeta ? { meta: safeMeta } : {}),
       createdAt: Date.now(),
       status: 'dispatched',
     };
@@ -589,9 +592,10 @@ export function createPhoneBridgeStore({ storageFile = '' } = {}) {
 
   function reportCommandResult(
     session,
-    { requestId, ok, message, missingPermission, code, requiresConfirmation, confirmationPrompt } = {}
+    { requestId, ok, message, missingPermission, code, requiresConfirmation, confirmationPrompt, clipboardText } = {}
   ) {
     session.lastSeenAt = Date.now();
+    const hasClipboard = typeof clipboardText === 'string';
     const result = {
       requestId: requestId || '',
       ok: Boolean(ok),
@@ -600,6 +604,7 @@ export function createPhoneBridgeStore({ storageFile = '' } = {}) {
       code: code || null,
       requiresConfirmation: Boolean(requiresConfirmation),
       confirmationPrompt: confirmationPrompt ? String(confirmationPrompt) : null,
+      ...(hasClipboard ? { clipboardText: clipboardText.slice(0, 16384) } : {}),
       ts: Date.now(),
     };
     if (requestId && session.pendingCommands.has(requestId)) {

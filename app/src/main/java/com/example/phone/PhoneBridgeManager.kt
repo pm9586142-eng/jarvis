@@ -92,6 +92,7 @@ class PhoneBridgeManager(
         )
     )
     val state: StateFlow<PhoneBridgeUiState> = _state.asStateFlow()
+    val isFindRingActive: StateFlow<Boolean> = actionExecutor.isFindRingActive
 
     private var activeDeviceToken: String? = null
     private var sseJob: Job? = null
@@ -125,11 +126,17 @@ class PhoneBridgeManager(
         sseJob = null
         mirrorObserveJob?.cancel()
         mirrorObserveJob = null
+        actionExecutor.stopFindPhoneRing()
         ScreenMirrorService.frameSink = null
         ScreenMirrorService.errorSink = null
         if (_state.value.mirroringActive || ScreenMirrorService.isMirroring.value) {
             ScreenMirrorService.stop(context)
         }
+    }
+
+    fun stopFindRing() {
+        val res = actionExecutor.stopFindPhoneRing()
+        _state.value = _state.value.copy(lastCommandFeedback = res.message)
     }
 
     fun refreshAccessibilityStatus() {
@@ -328,6 +335,7 @@ class PhoneBridgeManager(
         sseJob?.cancel()
         sseJob = null
         activeDeviceToken = null
+        actionExecutor.stopFindPhoneRing()
         ScreenMirrorService.stop(context)
 
         _state.value = _state.value.copy(
@@ -501,7 +509,8 @@ class PhoneBridgeManager(
                         } else if (pending != null && (intentName.equals("NO", ignoreCase = true) || rawText.equals("no", ignoreCase = true) || rawText.equals("nahi", ignoreCase = true))) {
                             actionExecutor.confirmPendingAction(false)
                         } else {
-                            actionExecutor.executeByRawIntent(intentName, entity, rawText)
+                            val metaObj = payload.optJSONObject("meta")
+                            actionExecutor.executeByRawIntent(intentName, entity, rawText, metaObj)
                         }
                     }
                 }
@@ -536,6 +545,9 @@ class PhoneBridgeManager(
                     }
                     if (!result.code.isNullOrBlank()) {
                         put("code", result.code)
+                    }
+                    if (result.clipboardText != null) {
+                        put("clipboardText", result.clipboardText)
                     }
                 }
                 val req = Request.Builder()

@@ -164,6 +164,7 @@ class MainActivity : ComponentActivity() {
                 val bluetoothBridgeState by viewModel.bluetoothBridgeState.collectAsState()
                 val isPhoneBridgeDialogOpen by viewModel.isPhoneBridgeDialogOpen.collectAsState()
                 val phoneBridgeInitialTab by viewModel.phoneBridgeInitialTab.collectAsState()
+                val isFindRingActive by viewModel.isFindRingActive.collectAsState()
                 val mediaProjectionRequestNonce by viewModel.mediaProjectionRequestNonce.collectAsState()
                 val authState by viewModel.authState.collectAsState()
                 val firebaseUid by viewModel.authRepository.firebaseUserUid.collectAsState()
@@ -398,6 +399,8 @@ class MainActivity : ComponentActivity() {
                                 wifiState = wifiDiscoveryState,
                                 bluetoothState = bluetoothBridgeState,
                                 initialTab = phoneBridgeInitialTab,
+                                isFindRingActive = isFindRingActive,
+                                onStopFindRing = { viewModel.stopFindPhoneRing() },
                                 onDismiss = { viewModel.closePhoneBridgeDialog() },
                                 onPair = { codeOrQr, serverUrl ->
                                     viewModel.pairPhoneBridge(codeOrQr, serverUrl)

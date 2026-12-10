@@ -1,8 +1,10 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
+  BellRing,
   CheckCircle2,
   Copy,
+  Download,
   Home,
   KeyRound,
   Link2,
@@ -38,7 +40,12 @@ interface PhoneMirrorPanelProps {
   onConnectWithCode?: (codeOrQr: string) => Promise<void> | void;
   onOpenFullWorkspace?: () => void;
   onDisconnect: () => void;
-  onSendPhoneCommand: (intent: string, rawText: string) => void;
+  onSendPhoneCommand: (
+    intent: string,
+    rawText: string,
+    entity?: unknown,
+    meta?: Record<string, unknown>
+  ) => void;
 }
 
 /**
@@ -434,6 +441,16 @@ export const PhoneMirrorPanel: React.FC<PhoneMirrorPanelProps> = ({
                     >
                       <Home className="w-4 h-4 text-amber-300" />
                       <span>HOME</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      data-testid="modal-find-ring-btn"
+                      onClick={() => onSendPhoneCommand('PHONE_FIND_RING', 'ring my phone')}
+                      className="col-span-2 flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-amber-500/15 border border-amber-400/40 text-amber-200 hover:bg-amber-500/25 font-mono-hud text-xs cursor-pointer"
+                    >
+                      <BellRing className="w-3.5 h-3.5 text-amber-300" />
+                      <span>RING PHONE</span>
                     </button>
                   </div>
                 </div>

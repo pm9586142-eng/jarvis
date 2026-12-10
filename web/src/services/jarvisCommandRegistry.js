@@ -862,6 +862,75 @@ export function parseJarvisDeviceCommand(rawText, uiLanguage = 'EN') {
     };
   }
 
+  // 10b. Find My Phone Ring & Cross-Device Clipboard Sync
+  if (/\b(stop\s+ringing|stop\s+find\s+phone|stop\s+phone\s+ring|ring\s+band\s+karo)\b/i.test(norm)) {
+    return {
+      intent: 'PHONE_STOP_RING',
+      rawText: raw,
+      normalizedText: norm,
+      displayName: 'Stop Phone Ring',
+      confidence: 0.97,
+      requiresPhoneBridge: true,
+      spokenReply: buildBilingualConfirmation(
+        raw,
+        'Stopping phone ringtone, Sir.',
+        'फ़ोन रिंग बंद कर रही हूँ, सर।',
+        uiLanguage
+      ),
+    };
+  }
+  if (/\b(ring\s+my\s+phone|find\s+my\s+phone|locate\s+my\s+phone|phone\s+bajao|mera\s+phone\s+dhundo)\b/i.test(norm)) {
+    return {
+      intent: 'PHONE_FIND_RING',
+      rawText: raw,
+      normalizedText: norm,
+      displayName: 'Find My Phone',
+      confidence: 0.97,
+      requiresPhoneBridge: true,
+      spokenReply: buildBilingualConfirmation(
+        raw,
+        'Ringing your Android phone now, Sir.',
+        'आपका एंड्रॉइड फ़ोन अभी बजा रही हूँ, सर।',
+        uiLanguage
+      ),
+    };
+  }
+  const copyClipMatch = norm.match(/^(?:please\s+)?(?:copy|send|set)\s+(?:to\s+)?(?:phone\s+)?clipboard\s*:?\s*(.+)$/i);
+  if (copyClipMatch && copyClipMatch[1]?.trim()) {
+    const clipVal = copyClipMatch[1].trim();
+    return {
+      intent: 'PHONE_SET_CLIPBOARD',
+      rawText: raw,
+      normalizedText: norm,
+      actionTarget: clipVal,
+      displayName: 'Set Phone Clipboard',
+      confidence: 0.96,
+      requiresPhoneBridge: true,
+      spokenReply: buildBilingualConfirmation(
+        raw,
+        'Copying text to phone clipboard, Sir.',
+        'टेक्स्ट फ़ोन क्लिपबोर्ड पर भेज रही हूँ, सर।',
+        uiLanguage
+      ),
+    };
+  }
+  if (/\b(get\s+phone\s+clipboard|read\s+phone\s+clipboard|fetch\s+phone\s+clipboard|paste\s+from\s+phone)\b/i.test(norm)) {
+    return {
+      intent: 'PHONE_GET_CLIPBOARD',
+      rawText: raw,
+      normalizedText: norm,
+      displayName: 'Get Phone Clipboard',
+      confidence: 0.96,
+      requiresPhoneBridge: true,
+      spokenReply: buildBilingualConfirmation(
+        raw,
+        'Fetching your phone clipboard, Sir.',
+        'फ़ोन क्लिपबोर्ड ला रही हूँ, सर।',
+        uiLanguage
+      ),
+    };
+  }
+
   // 11. Accessibility Gestures: Scroll, Swipe, Tap, Type
   const scrollMatch = norm.match(/\b(scroll\s+down|scroll\s+up|neeche\s+scroll\s+karo|upar\s+scroll\s+karo|scroll\s+karo)\b/i);
   if (scrollMatch) {

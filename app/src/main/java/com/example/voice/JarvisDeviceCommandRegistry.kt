@@ -37,7 +37,13 @@ enum class JarvisDeviceIntent {
     PHONE_CALL,
     PHONE_SMS,
     PHONE_OPEN_NOTIFICATIONS,
-    PHONE_OPEN_QUICK_SETTINGS
+    PHONE_OPEN_QUICK_SETTINGS,
+    PHONE_FIND_RING,
+    PHONE_STOP_RING,
+    PHONE_SET_CLIPBOARD,
+    PHONE_GET_CLIPBOARD,
+    PHONE_TAP_AT,
+    PHONE_SWIPE_GESTURE
 }
 
 data class WakeWordDetection(
@@ -649,6 +655,53 @@ object JarvisDeviceCommandRegistry {
                 requiresAccessibility = true,
                 explicitPhoneTarget = explicitPhone,
                 spokenReply = bilingualConfirmation(raw, "Opening quick settings, Sir.", "क्विक सेटिंग्स खोल रही हूँ, सर।", uiLanguage)
+            )
+        }
+
+        // 11b. Find My Phone Ring & Cross-Device Clipboard Sync
+        if (Regex("\\b(stop\\s+ringing|stop\\s+find\\s+phone|stop\\s+phone\\s+ring|ring\\s+band\\s+karo)\\b", RegexOption.IGNORE_CASE).containsMatchIn(norm)) {
+            return JarvisDeviceCommand(
+                intent = JarvisDeviceIntent.PHONE_STOP_RING,
+                rawText = raw,
+                normalizedText = norm,
+                displayName = "Stop Phone Ring",
+                explicitPhoneTarget = true,
+                spokenReply = bilingualConfirmation(raw, "Stopping phone ringtone, Sir.", "फ़ोन रिंग बंद कर रही हूँ, सर।", uiLanguage)
+            )
+        }
+        if (Regex("\\b(ring\\s+my\\s+phone|find\\s+my\\s+phone|locate\\s+my\\s+phone|phone\\s+bajao|mera\\s+phone\\s+dhundo)\\b", RegexOption.IGNORE_CASE).containsMatchIn(norm)) {
+            return JarvisDeviceCommand(
+                intent = JarvisDeviceIntent.PHONE_FIND_RING,
+                rawText = raw,
+                normalizedText = norm,
+                displayName = "Find My Phone",
+                explicitPhoneTarget = true,
+                spokenReply = bilingualConfirmation(raw, "Ringing your Android phone now, Sir.", "आपका एंड्रॉइड फ़ोन अभी बजा रही हूँ, सर।", uiLanguage)
+            )
+        }
+        val copyClipMatch = Regex("^(?:please\\s+)?(?:copy|send|set)\\s+(?:to\\s+)?(?:phone\\s+)?clipboard\\s*:?\\s*(.+)$", RegexOption.IGNORE_CASE).find(norm)
+        if (copyClipMatch != null) {
+            val clipVal = copyClipMatch.groupValues[1].trim()
+            if (clipVal.isNotBlank()) {
+                return JarvisDeviceCommand(
+                    intent = JarvisDeviceIntent.PHONE_SET_CLIPBOARD,
+                    rawText = raw,
+                    normalizedText = norm,
+                    actionTarget = clipVal,
+                    displayName = "Set Phone Clipboard",
+                    explicitPhoneTarget = true,
+                    spokenReply = bilingualConfirmation(raw, "Copying text to phone clipboard, Sir.", "टेक्स्ट फ़ोन क्लिपबोर्ड पर भेज रही हूँ, सर।", uiLanguage)
+                )
+            }
+        }
+        if (Regex("\\b(get\\s+phone\\s+clipboard|read\\s+phone\\s+clipboard|fetch\\s+phone\\s+clipboard|paste\\s+from\\s+phone)\\b", RegexOption.IGNORE_CASE).containsMatchIn(norm)) {
+            return JarvisDeviceCommand(
+                intent = JarvisDeviceIntent.PHONE_GET_CLIPBOARD,
+                rawText = raw,
+                normalizedText = norm,
+                displayName = "Get Phone Clipboard",
+                explicitPhoneTarget = true,
+                spokenReply = bilingualConfirmation(raw, "Fetching your phone clipboard, Sir.", "फ़ोन क्लिपबोर्ड ला रही हूँ, सर।", uiLanguage)
             )
         }
 

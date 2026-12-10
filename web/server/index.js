@@ -4563,6 +4563,7 @@ expressApp.get('/api/video/interactions/:id', async (req, res) => {
       rawText: req.body?.rawText,
       requestId: req.body?.requestId,
       confirmed: req.body?.confirmed,
+      meta: req.body?.meta,
     });
     if (!result.ok) return res.status(result.status || 400).json(result);
     return res.status(200).json(result);
@@ -4582,6 +4583,7 @@ expressApp.get('/api/video/interactions/:id', async (req, res) => {
       code: req.body?.code,
       requiresConfirmation: req.body?.requiresConfirmation,
       confirmationPrompt: req.body?.confirmationPrompt,
+      clipboardText: req.body?.clipboardText,
     });
     return res.status(200).json(result);
   });

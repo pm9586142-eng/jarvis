@@ -4,6 +4,8 @@ import {
   Battery,
   BatteryCharging,
   Bell,
+  BellOff,
+  BellRing,
   Bluetooth,
   BluetoothConnected,
   Calculator as CalcIcon,
@@ -11,9 +13,11 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronUp,
+  Clipboard,
   Copy,
   Download,
   Flashlight,
+  Hand,
   Home,
   Instagram,
   KeyRound,
@@ -24,6 +28,7 @@ import {
   Radar,
   RefreshCw,
   RotateCcw,
+  Send,
   Settings,
   ShieldCheck,
   ShoppingBag,
@@ -83,7 +88,12 @@ interface PhoneConnectViewProps {
   onResetPairing?: (preserveConnected?: boolean) => Promise<void> | void;
   onConnectWithCode: (codeOrQr: string, deviceNickname?: string) => Promise<void> | void;
   onDisconnect: () => void;
-  onSendPhoneCommand: (intent: string, rawText: string, entity?: unknown) => void;
+  onSendPhoneCommand: (
+    intent: string,
+    rawText: string,
+    entity?: unknown,
+    meta?: Record<string, unknown>
+  ) => void;
   onBackToDashboard: () => void;
 }
 
@@ -151,12 +161,20 @@ export const PhoneConnectView: React.FC<PhoneConnectViewProps> = ({
   onBackToDashboard,
 }) => {
   const videoRef = useRef<HTMLVideoElement | null>(null);
+  const frameImgRef = useRef<HTMLImageElement | null>(null);
+  const pointerDownRef = useRef<{ xRatio: number; yRatio: number; clientX: number; clientY: number } | null>(null);
   const [fillCodeInput, setFillCodeInput] = useState('');
   const [phoneNickname, setPhoneNickname] = useState('');
   const [localError, setLocalError] = useState<string | null>(null);
   const [copiedCode, setCopiedCode] = useState(false);
   const [tapTextInput, setTapTextInput] = useState('');
   const [typeTextInput, setTypeTextInput] = useState('');
+  const [clipboardPushInput, setClipboardPushInput] = useState('');
+  const [pulledClipboardText, setPulledClipboardText] = useState<string | null>(null);
+  const [copiedPulledClip, setCopiedPulledClip] = useState(false);
+  const [touchControlEnabled, setTouchControlEnabled] = useState(true);
+  const [touchRipple, setTouchRipple] = useState<{ xPct: number; yPct: number; kind: 'tap' | 'swipe'; key: number } | null>(null);
+  const [snapshotStatus, setSnapshotStatus] = useState<string | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [apkInfo, setApkInfo] = useState<ReleaseApkInfo | null>(null);
 
@@ -172,6 +190,12 @@ export const PhoneConnectView: React.FC<PhoneConnectViewProps> = ({
       active = false;
     };
   }, []);
+
+  useEffect(() => {
+    if (typeof lastCommandResult?.clipboardText === 'string') {
+      setPulledClipboardText(lastCommandResult.clipboardText);
+    }
+  }, [lastCommandResult]);
 
   const expiresAtMs = pairingInfo?.expiresAt || session?.expiresAt || 0;
   useEffect(() => {
@@ -208,6 +232,83 @@ export const PhoneConnectView: React.FC<PhoneConnectViewProps> = ({
       setCopiedCode(true);
       window.setTimeout(() => setCopiedCode(false), 2000);
     });
+  };
+
+  const handleMirrorPointerDown = (e: React.PointerEvent<HTMLElement>) => {
+    if (!touchControlEnabled || !isPaired) return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return;
+    const xRatio = Math.max(0.02, Math.min(0.98, (e.clientX - rect.left) / rect.width));
+    const yRatio = Math.max(0.02, Math.min(0.98, (e.clientY - rect.top) / rect.height));
+    pointerDownRef.current = { xRatio, yRatio, clientX: e.clientX, clientY: e.clientY };
+  };
+
+  const handleMirrorPointerUp = (e: React.PointerEvent<HTMLElement>) => {
+    const start = pointerDownRef.current;
+    pointerDownRef.current = null;
+    if (!start || !touchControlEnabled || !isPaired) return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return;
+    const endXRatio = Math.max(0.02, Math.min(0.98, (e.clientX - rect.left) / rect.width));
+    const endYRatio = Math.max(0.02, Math.min(0.98, (e.clientY - rect.top) / rect.height));
+    const distPx = Math.hypot(e.clientX - start.clientX, e.clientY - start.clientY);
+
+    if (distPx >= 24) {
+      setTouchRipple({ xPct: endXRatio * 100, yPct: endYRatio * 100, kind: 'swipe', key: Date.now() });
+      onSendPhoneCommand(
+        'PHONE_SWIPE_GESTURE',
+        `swipe ${start.xRatio.toFixed(3)} ${start.yRatio.toFixed(3)} ${endXRatio.toFixed(3)} ${endYRatio.toFixed(3)}`,
+        undefined,
+        {
+          x1: Number(start.xRatio.toFixed(3)),
+          y1: Number(start.yRatio.toFixed(3)),
+          x2: Number(endXRatio.toFixed(3)),
+          y2: Number(endYRatio.toFixed(3)),
+        }
+      );
+    } else {
+      setTouchRipple({ xPct: start.xRatio * 100, yPct: start.yRatio * 100, kind: 'tap', key: Date.now() });
+      onSendPhoneCommand(
+        'PHONE_TAP_AT',
+        `tap ${start.xRatio.toFixed(3)} ${start.yRatio.toFixed(3)}`,
+        undefined,
+        {
+          x: Number(start.xRatio.toFixed(3)),
+          y: Number(start.yRatio.toFixed(3)),
+        }
+      );
+    }
+    window.setTimeout(() => {
+      setTouchRipple((prev) => (prev && Date.now() - prev.key >= 650 ? null : prev));
+    }, 700);
+  };
+
+  const handleCaptureSnapshot = () => {
+    try {
+      let dataUrl = '';
+      if (hasLiveVideo && videoRef.current && videoRef.current.videoWidth > 0) {
+        const vid = videoRef.current;
+        const canvas = document.createElement('canvas');
+        canvas.width = vid.videoWidth;
+        canvas.height = vid.videoHeight;
+        const ctx = canvas.getContext('2d');
+        ctx?.drawImage(vid, 0, 0, canvas.width, canvas.height);
+        dataUrl = canvas.toDataURL('image/jpeg', 0.92);
+      } else if (hasLiveFrame && latestFrame?.frameBase64) {
+        dataUrl = `data:${latestFrame.mimeType || 'image/jpeg'};base64,${latestFrame.frameBase64}`;
+      }
+      if (!dataUrl) return;
+      const a = document.createElement('a');
+      a.href = dataUrl;
+      a.download = `am-ai-phone-snapshot-${Date.now()}.jpg`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setSnapshotStatus('Snapshot downloaded');
+      window.setTimeout(() => setSnapshotStatus(null), 2500);
+    } catch {
+      setSnapshotStatus('Snapshot unavailable');
+    }
   };
 
   const handleFillCodeSubmit = async (e: React.FormEvent) => {
@@ -583,6 +684,104 @@ export const PhoneConnectView: React.FC<PhoneConnectViewProps> = ({
                     <span>BT SCAN</span>
                   </button>
                 </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => onSendPhoneCommand('PHONE_FIND_RING', 'ring my phone')}
+                    data-testid="phone-find-ring-btn"
+                    className="flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-amber-500/15 border border-amber-400/45 text-amber-200 hover:bg-amber-500/25 font-mono-hud text-xs cursor-pointer"
+                  >
+                    <BellRing className="w-3.5 h-3.5 text-amber-300" />
+                    <span>RING PHONE</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onSendPhoneCommand('PHONE_STOP_RING', 'stop ringing')}
+                    data-testid="phone-stop-ring-btn"
+                    className="flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-slate-800/80 border border-slate-600/80 text-slate-200 hover:border-rose-400/50 font-mono-hud text-xs cursor-pointer"
+                  >
+                    <BellOff className="w-3.5 h-3.5 text-rose-300" />
+                    <span>STOP RING</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* Cross-Device Clipboard Sync */}
+              <div
+                data-testid="phone-clipboard-panel"
+                className="space-y-2.5 pt-2 border-t border-slate-800"
+              >
+                <div className="flex items-center justify-between">
+                  <p className="font-mono-hud text-[10px] text-cyan-300 uppercase tracking-wider flex items-center gap-1.5">
+                    <Clipboard className="w-3.5 h-3.5" />
+                    <span>CROSS-DEVICE CLIPBOARD SYNC</span>
+                  </p>
+                  <button
+                    type="button"
+                    data-testid="phone-clipboard-pull-btn"
+                    onClick={() => onSendPhoneCommand('PHONE_GET_CLIPBOARD', 'get phone clipboard')}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-cyan-500/15 border border-cyan-400/40 text-cyan-200 hover:bg-cyan-500/25 font-mono-hud text-[10px] cursor-pointer"
+                  >
+                    <Copy className="w-3 h-3" />
+                    <span>PULL CLIPBOARD</span>
+                  </button>
+                </div>
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    const text = clipboardPushInput.trim();
+                    if (!text) return;
+                    onSendPhoneCommand('PHONE_SET_CLIPBOARD', `copy to phone clipboard ${text}`, undefined, {
+                      clipboardText: text,
+                    });
+                    setClipboardPushInput('');
+                  }}
+                  className="flex gap-2"
+                >
+                  <input
+                    type="text"
+                    data-testid="phone-clipboard-input"
+                    value={clipboardPushInput}
+                    onChange={(e) => setClipboardPushInput(e.target.value)}
+                    placeholder="Send text or link to phone clipboard"
+                    aria-label="Text to copy to phone clipboard"
+                    className="flex-1 min-h-[38px] rounded-xl bg-[#0B1322] border border-slate-700 px-3 font-mono-hud text-xs text-slate-200 placeholder:text-slate-500 focus:outline-none focus:border-cyan-400"
+                  />
+                  <button
+                    type="submit"
+                    data-testid="phone-clipboard-push-btn"
+                    className="min-h-[38px] px-3 rounded-xl bg-cyan-500/20 border border-cyan-400/40 text-cyan-200 font-mono-hud text-xs hover:bg-cyan-500/30 cursor-pointer flex items-center gap-1"
+                  >
+                    <Send className="w-3.5 h-3.5" />
+                    <span>PUSH</span>
+                  </button>
+                </form>
+                {pulledClipboardText !== null && (
+                  <div
+                    data-testid="phone-clipboard-preview"
+                    className="rounded-xl bg-[#030712] border border-cyan-500/35 px-3 py-2 flex items-center justify-between gap-2 text-xs font-mono-hud"
+                  >
+                    <span className="truncate text-cyan-100">
+                      {pulledClipboardText ? pulledClipboardText : '(Phone clipboard is empty)'}
+                    </span>
+                    {pulledClipboardText && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (typeof navigator !== 'undefined' && navigator.clipboard) {
+                            void navigator.clipboard.writeText(pulledClipboardText).then(() => {
+                              setCopiedPulledClip(true);
+                              window.setTimeout(() => setCopiedPulledClip(false), 1800);
+                            });
+                          }
+                        }}
+                        className="shrink-0 px-2 py-1 rounded bg-cyan-500/20 text-cyan-200 text-[10px] hover:bg-cyan-500/30 cursor-pointer"
+                      >
+                        {copiedPulledClip ? 'COPIED' : 'COPY PC'}
+                      </button>
+                    )}
+                  </div>
+                )}
               </div>
 
               {/* Navigation & Screen Mirroring */}
@@ -1091,36 +1290,115 @@ export const PhoneConnectView: React.FC<PhoneConnectViewProps> = ({
           </div>
         </div>
 
-        {/* Right Column: Live Android Screen Mirror Viewport */}
-        <div className="lg:col-span-7 flex flex-col items-center justify-center rounded-2xl border border-amber-500/25 bg-black/95 p-5 min-h-[420px]">
-          {hasLiveVideo ? (
-            <video
-              ref={videoRef}
-              autoPlay
-              playsInline
-              muted
-              data-testid="phone-mirror-video"
-              className="max-h-[66vh] w-auto rounded-xl border border-amber-400/40 shadow-[0_0_30px_rgba(255,149,0,0.2)]"
-            />
-          ) : hasLiveFrame ? (
-            <img
-              src={`data:${latestFrame?.mimeType || 'image/jpeg'};base64,${latestFrame?.frameBase64}`}
-              alt="Live Android Phone Screen Mirror"
-              data-testid="phone-mirror-frame"
-              className="max-h-[66vh] w-auto rounded-xl border border-amber-400/40 shadow-[0_0_30px_rgba(255,149,0,0.2)]"
-            />
-          ) : (
-            <div className="text-center space-y-3 max-w-sm">
-              <MonitorSmartphone className="w-12 h-12 text-amber-400/65 mx-auto" />
-              <p className="font-display text-sm font-bold text-amber-100">
-                {isPaired ? 'AWAITING LIVE PHONE SCREEN' : 'LIVE PHONE MIRROR STAGE'}
-              </p>
-              <p className="text-xs text-slate-400 leading-relaxed">
-                {isPaired
-                  ? 'Tap SHOW SCREEN or say "Show my phone screen". Your Android phone will prompt for explicit MediaProjection consent.'
-                  : 'Fill in a 6-digit code or generate a pairing code to connect your Android phone and mirror its live display here.'}
-              </p>
+        {/* Right Column: Interactive Live Android Screen Mirror Viewport */}
+        <div className="lg:col-span-7 flex flex-col rounded-2xl border border-amber-500/25 bg-black/95 p-4 sm:p-5 min-h-[420px] gap-3">
+          {/* Mirror Viewport Controls */}
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800/80 pb-2.5">
+            <div className="flex items-center gap-2 font-mono-hud text-[11px]">
+              <span
+                className={`px-2.5 py-1 rounded-full border ${
+                  hasLiveVideo || hasLiveFrame
+                    ? 'bg-emerald-500/15 border-emerald-400/45 text-emerald-300'
+                    : 'bg-slate-900 border-slate-700 text-slate-400'
+                }`}
+              >
+                {hasLiveVideo ? 'WEBRTC LIVE' : hasLiveFrame ? 'STREAMING FRAMES' : 'MIRROR STANDBY'}
+              </span>
+              {snapshotStatus && <span className="text-cyan-300 text-[10px]">{snapshotStatus}</span>}
             </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                data-testid="phone-touch-control-toggle"
+                onClick={() => setTouchControlEnabled((v) => !v)}
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border font-mono-hud text-[11px] cursor-pointer transition-colors ${
+                  touchControlEnabled
+                    ? 'bg-cyan-500/20 border-cyan-400/50 text-cyan-200'
+                    : 'bg-slate-900 border-slate-700 text-slate-400'
+                }`}
+                title="Click or drag directly on the live phone display to tap or swipe remotely"
+              >
+                <Hand className="w-3.5 h-3.5" />
+                <span>{touchControlEnabled ? 'TOUCH ON' : 'VIEW ONLY'}</span>
+              </button>
+              <button
+                type="button"
+                data-testid="phone-mirror-snapshot-btn"
+                disabled={!hasLiveVideo && !hasLiveFrame}
+                onClick={handleCaptureSnapshot}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-amber-400/45 bg-amber-500/15 text-amber-200 hover:bg-amber-500/25 font-mono-hud text-[11px] cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>SNAPSHOT</span>
+              </button>
+            </div>
+          </div>
+
+          <div className="flex-1 flex flex-col items-center justify-center">
+            {hasLiveVideo ? (
+              <div
+                onPointerDown={handleMirrorPointerDown}
+                onPointerUp={handleMirrorPointerUp}
+                data-testid="phone-mirror-touch-surface"
+                className={`relative inline-block select-none ${touchControlEnabled ? 'cursor-crosshair' : 'cursor-default'}`}
+              >
+                <video
+                  ref={videoRef}
+                  autoPlay
+                  playsInline
+                  muted
+                  data-testid="phone-mirror-video"
+                  className="max-h-[64vh] w-auto rounded-xl border border-amber-400/40 shadow-[0_0_30px_rgba(255,149,0,0.2)]"
+                />
+                {touchRipple && (
+                  <span
+                    key={touchRipple.key}
+                    style={{ left: `${touchRipple.xPct}%`, top: `${touchRipple.yPct}%` }}
+                    className="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 w-8 h-8 rounded-full border-2 border-[#00E5FF] bg-[#00E5FF]/25 animate-ping"
+                  />
+                )}
+              </div>
+            ) : hasLiveFrame ? (
+              <div
+                onPointerDown={handleMirrorPointerDown}
+                onPointerUp={handleMirrorPointerUp}
+                data-testid="phone-mirror-touch-surface"
+                className={`relative inline-block select-none ${touchControlEnabled ? 'cursor-crosshair' : 'cursor-default'}`}
+              >
+                <img
+                  ref={frameImgRef}
+                  src={`data:${latestFrame?.mimeType || 'image/jpeg'};base64,${latestFrame?.frameBase64}`}
+                  alt="Live Android Phone Screen Mirror"
+                  draggable={false}
+                  data-testid="phone-mirror-frame"
+                  className="max-h-[64vh] w-auto rounded-xl border border-amber-400/40 shadow-[0_0_30px_rgba(255,149,0,0.2)]"
+                />
+                {touchRipple && (
+                  <span
+                    key={touchRipple.key}
+                    style={{ left: `${touchRipple.xPct}%`, top: `${touchRipple.yPct}%` }}
+                    className="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 w-8 h-8 rounded-full border-2 border-[#00E5FF] bg-[#00E5FF]/25 animate-ping"
+                  />
+                )}
+              </div>
+            ) : (
+              <div className="text-center space-y-3 max-w-sm">
+                <MonitorSmartphone className="w-12 h-12 text-amber-400/65 mx-auto" />
+                <p className="font-display text-sm font-bold text-amber-100">
+                  {isPaired ? 'AWAITING LIVE PHONE SCREEN' : 'LIVE PHONE MIRROR STAGE'}
+                </p>
+                <p className="text-xs text-slate-400 leading-relaxed">
+                  {isPaired
+                    ? 'Tap SHOW SCREEN or say "Show my phone screen". Once active, click or drag directly on the screen to control your phone.'
+                    : 'Fill in a 6-digit code or generate a pairing code to connect your Android phone and mirror its live display here.'}
+                </p>
+              </div>
+            )}
+          </div>
+          {isPaired && touchControlEnabled && !session?.accessibilityEnabled && (hasLiveVideo || hasLiveFrame) && (
+            <p className="text-center font-mono-hud text-[10px] text-amber-300/85">
+              Enable AM AI Accessibility Service in Android Phone Link to allow direct touch &amp; swipe gestures on the mirror.
+            </p>
           )}
         </div>
       </div>

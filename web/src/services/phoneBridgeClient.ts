@@ -38,6 +38,7 @@ export interface PhoneCommandResult {
   code?: string | null;
   requiresConfirmation?: boolean;
   confirmationPrompt?: string | null;
+  clipboardText?: string | null;
   ts: number;
 }
 
@@ -536,6 +537,7 @@ export class PhoneBridgeClient {
     displayName?: string;
     rawText: string;
     confirmed?: boolean;
+    meta?: Record<string, unknown>;
     timeoutMs?: number;
   }): Promise<PhoneCommandResult> {
     if (!this.sessionId || !this.hostToken) {
@@ -589,6 +591,7 @@ export class PhoneBridgeClient {
             displayName: params.displayName,
             rawText: params.rawText,
             ...(typeof params.confirmed === 'boolean' ? { confirmed: params.confirmed } : {}),
+            ...(params.meta ? { meta: params.meta } : {}),
           }),
         }
       );
