@@ -37,6 +37,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
@@ -360,23 +361,36 @@ class BluetoothBridgeManager(
                     }
                 )
             } else {
-                activeClientGatt?.close()
-                activeClientGatt = device.connectGatt(context, false, object : BluetoothGattCallback() {
+                runCatching { activeClientGatt?.close() }
+                val gattCallback = object : BluetoothGattCallback() {
                     override fun onConnectionStateChange(gatt: BluetoothGatt, status: Int, newState: Int) {
-                        if (newState == BluetoothProfile.STATE_CONNECTED) {
+                        if (newState == BluetoothProfile.STATE_CONNECTED && status == BluetoothGatt.GATT_SUCCESS) {
                             _state.value = _state.value.copy(
                                 statusMessage = "Connected GATT link with $label.",
                                 error = null
                             )
                             refreshState()
-                        } else if (newState == BluetoothProfile.STATE_DISCONNECTED) {
+                        } else if (newState == BluetoothProfile.STATE_DISCONNECTED || status != BluetoothGatt.GATT_SUCCESS) {
+                            runCatching { gatt.close() }
+                            if (activeClientGatt === gatt) {
+                                activeClientGatt = null
+                            }
                             _state.value = _state.value.copy(
-                                statusMessage = "Disconnected from $label."
+                                statusMessage = if (status != BluetoothGatt.GATT_SUCCESS) {
+                                    "Bluetooth connection ended with $label (status $status)."
+                                } else {
+                                    "Disconnected from $label."
+                                }
                             )
                             refreshState()
                         }
                     }
-                })
+                }
+                activeClientGatt = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                    device.connectGatt(context, false, gattCallback, BluetoothDevice.TRANSPORT_LE)
+                } else {
+                    device.connectGatt(context, false, gattCallback)
+                }
                 _state.value = _state.value.copy(
                     statusMessage = "Connecting to $label..."
                 )
@@ -502,7 +516,14 @@ class BluetoothBridgeManager(
                 value: ByteArray?
             ) {
                 if (descriptor.uuid == CCCD_UUID) {
-                    subscribedWebDevice = device
+                    subscribedWebDevice = if (
+                        value != null &&
+                        value.contentEquals(BluetoothGattDescriptor.DISABLE_NOTIFICATION_VALUE)
+                    ) {
+                        null
+                    } else {
+                        device
+                    }
                 }
                 if (responseNeeded) {
                     gattServer?.sendResponse(device, requestId, BluetoothGatt.GATT_SUCCESS, offset, value)
@@ -610,6 +631,7 @@ class BluetoothBridgeManager(
             }
 
             override fun onStartFailure(errorCode: Int) {
+                stopBlePeripheral()
                 _state.value = _state.value.copy(
                     isBleAdvertising = false,
                     error = "BLE advertising failed (code $errorCode)."
@@ -671,22 +693,24 @@ class BluetoothBridgeManager(
         val type = runCatching { deviceTypeLabel(device.type) }.getOrDefault(fallbackType)
         val bonded = runCatching { device.bondState == BluetoothDevice.BOND_BONDED }.getOrDefault(false)
 
-        val current = _state.value.nearbyDevices.toMutableList()
-        val idx = current.indexOfFirst { it.address == addr }
-        val item = BluetoothDeviceItem(
-            name = name,
-            address = addr,
-            typeLabel = type,
-            bonded = bonded,
-            rssi = rssi
-        )
-        if (idx >= 0) {
-            current[idx] = item
-        } else {
-            current.add(item)
+        _state.update { state ->
+            val current = state.nearbyDevices.toMutableList()
+            val idx = current.indexOfFirst { it.address == addr }
+            val item = BluetoothDeviceItem(
+                name = name,
+                address = addr,
+                typeLabel = type,
+                bonded = bonded,
+                rssi = rssi
+            )
+            if (idx >= 0) {
+                current[idx] = item
+            } else {
+                current.add(item)
+            }
+            current.sortWith(compareByDescending<BluetoothDeviceItem> { it.bonded }.thenByDescending { it.rssi ?: -999 })
+            state.copy(nearbyDevices = current)
         }
-        current.sortWith(compareByDescending<BluetoothDeviceItem> { it.bonded }.thenByDescending { it.rssi ?: -999 })
-        _state.value = _state.value.copy(nearbyDevices = current)
     }
 
     private fun deviceTypeLabel(type: Int): String {

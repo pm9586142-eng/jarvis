@@ -16,9 +16,14 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.OkHttpClient
 import com.example.security.NetworkPolicyGuard.withNetworkPolicyGuard
 import okhttp3.Request
@@ -26,6 +31,7 @@ import org.json.JSONObject
 import java.net.Inet4Address
 import java.net.NetworkInterface
 import java.util.concurrent.TimeUnit
+import kotlin.coroutines.resume
 
 data class DiscoveredAmServer(
     val name: String,
@@ -59,13 +65,14 @@ class WifiLanDiscoveryManager(
 
     private val probeClient = OkHttpClient.Builder()
         .withNetworkPolicyGuard()
-        .connectTimeout(420, TimeUnit.MILLISECONDS)
-        .readTimeout(650, TimeUnit.MILLISECONDS)
+        .connectTimeout(300, TimeUnit.MILLISECONDS)
+        .readTimeout(500, TimeUnit.MILLISECONDS)
         .build()
 
     private val nsdManager: NsdManager? =
         context.getSystemService(Context.NSD_SERVICE) as? NsdManager
 
+    private val resolveMutex = Mutex()
     private var discoveryListener: NsdManager.DiscoveryListener? = null
     private var multicastLock: WifiManager.MulticastLock? = null
     private var scanJob: Job? = null
@@ -110,7 +117,7 @@ class WifiLanDiscoveryManager(
         scanJob = scope.launch(Dispatchers.IO) {
             try {
                 if (!localIp.isNullOrBlank()) {
-                    val ports = listOf(preferredPort, 8787, 8080, 3000)
+                    val ports = listOf(preferredPort, 8787, 8080, 3001, 3000)
                         .filter { it in 1..65535 }
                         .distinct()
                     val candidateIps = buildSubnetCandidateIps(localIp)
@@ -178,10 +185,11 @@ class WifiLanDiscoveryManager(
             override fun onServiceLost(serviceInfo: NsdServiceInfo) {}
             override fun onDiscoveryStopped(serviceType: String) {}
             override fun onStartDiscoveryFailed(serviceType: String, errorCode: Int) {
+                if (discoveryListener === this) discoveryListener = null
                 runCatching { nsd.stopServiceDiscovery(this) }
             }
             override fun onStopDiscoveryFailed(serviceType: String, errorCode: Int) {
-                runCatching { nsd.stopServiceDiscovery(this) }
+                if (discoveryListener === this) discoveryListener = null
             }
         }
         discoveryListener = listener
@@ -192,26 +200,39 @@ class WifiLanDiscoveryManager(
 
     @Suppress("DEPRECATION")
     private fun resolveNsdService(nsd: NsdManager, serviceInfo: NsdServiceInfo) {
-        runCatching {
-            nsd.resolveService(serviceInfo, object : NsdManager.ResolveListener {
-                override fun onResolveFailed(serviceInfo: NsdServiceInfo, errorCode: Int) {}
-                override fun onServiceResolved(resolved: NsdServiceInfo) {
-                    val hostAddr = resolved.host?.hostAddress ?: return
-                    val port = resolved.port.takeIf { it > 0 } ?: 8787
-                    scope.launch(Dispatchers.IO) {
-                        val verified = probeHostHealth(hostAddr, port, source = "mDNS (_amai._tcp)")
-                            ?: DiscoveredAmServer(
-                                name = resolved.serviceName.ifBlank { "AM AI Host" },
-                                host = hostAddr,
-                                port = port,
-                                url = normalizeServerUrl(hostAddr, port),
-                                source = "mDNS (_amai._tcp)",
-                                mdnsActive = true
-                            )
-                        addOrUpdateServer(verified)
+        scope.launch(Dispatchers.IO) {
+            resolveMutex.withLock {
+                val resolved = withTimeoutOrNull(3000L) {
+                    suspendCancellableCoroutine<NsdServiceInfo?> { cont ->
+                        runCatching {
+                            nsd.resolveService(serviceInfo, object : NsdManager.ResolveListener {
+                                override fun onResolveFailed(info: NsdServiceInfo, errorCode: Int) {
+                                    if (cont.isActive) cont.resume(null)
+                                }
+
+                                override fun onServiceResolved(info: NsdServiceInfo) {
+                                    if (cont.isActive) cont.resume(info)
+                                }
+                            })
+                        }.onFailure {
+                            if (cont.isActive) cont.resume(null)
+                        }
                     }
-                }
-            })
+                } ?: return@withLock
+
+                val hostAddr = resolved.host?.hostAddress ?: return@withLock
+                val port = resolved.port.takeIf { it > 0 } ?: 8787
+                val verified = probeHostHealth(hostAddr, port, source = "mDNS (_amai._tcp)")
+                    ?: DiscoveredAmServer(
+                        name = resolved.serviceName.ifBlank { "AM AI Host" },
+                        host = hostAddr,
+                        port = port,
+                        url = normalizeServerUrl(hostAddr, port),
+                        source = "mDNS (_amai._tcp)",
+                        mdnsActive = true
+                    )
+                addOrUpdateServer(verified)
+            }
         }
     }
 
@@ -256,7 +277,7 @@ class WifiLanDiscoveryManager(
                 if (!resp.isSuccessful) return@use null
                 val body = resp.body?.string().orEmpty()
                 val json = JSONObject(body)
-                if (json.optString("service") != "jarvis-cosmic-backend" && !json.optBoolean("ok", false)) {
+                if (json.optString("service") != "jarvis-cosmic-backend" || !json.optBoolean("ok", true)) {
                     return@use null
                 }
                 val hostLabel = fetchHostNameOrNull(baseUrl) ?: "AM AI Server ($ip)"
@@ -288,14 +309,16 @@ class WifiLanDiscoveryManager(
     }
 
     private fun addOrUpdateServer(server: DiscoveredAmServer) {
-        val current = _state.value.servers.toMutableList()
-        val existingIdx = current.indexOfFirst { it.url == server.url }
-        if (existingIdx >= 0) {
-            current[existingIdx] = server
-        } else {
-            current.add(0, server)
+        _state.update { state ->
+            val current = state.servers.toMutableList()
+            val existingIdx = current.indexOfFirst { it.url == server.url }
+            if (existingIdx >= 0) {
+                current[existingIdx] = server
+            } else {
+                current.add(0, server)
+            }
+            state.copy(servers = current)
         }
-        _state.value = _state.value.copy(servers = current)
     }
 
     private fun inspectWifiNetwork(): Pair<Boolean, String?> {

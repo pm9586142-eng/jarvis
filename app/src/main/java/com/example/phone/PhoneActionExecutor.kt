@@ -1,5 +1,6 @@
 package com.example.phone
 
+import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
@@ -116,22 +117,44 @@ class PhoneActionExecutor(private val context: Context) {
         rawText: String
     ): PhoneExecutionResult {
         val upper = intentName.uppercase().trim()
+        val trimmedRaw = rawText.trim()
+        val cleanHintText = trimmedRaw
+            .replace(Regex("(?i)\\b(?:confirmed|confirm)\\b"), "")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+        val parsedHint = if (cleanHintText.isNotBlank()) {
+            com.example.voice.JarvisDeviceCommandRegistry.parseJarvisDeviceCommand(cleanHintText)
+        } else {
+            null
+        }
         val parsed = when (upper) {
             "OPEN_CAMERA" -> return openCamera()
             "GO_HOME" -> return goHome()
             "GO_BACK" -> return goBack()
             "OPEN_RECENTS" -> return openRecents()
-            "CONTROL_MEDIA" -> return controlMedia(rawText)
-            "PHONE_VOLUME_CONTROL", "VOLUME" -> return controlVolume(rawText)
-            "PHONE_FLASHLIGHT", "FLASHLIGHT", "TORCH" -> return toggleFlashlight(rawText)
+            "CONTROL_MEDIA" -> return controlMedia(parsedHint?.mediaAction ?: extractMediaAction(trimmedRaw))
+            "PHONE_VOLUME_CONTROL", "VOLUME" -> return controlVolume(parsedHint?.actionTarget ?: trimmedRaw)
+            "PHONE_FLASHLIGHT", "FLASHLIGHT", "TORCH" -> return toggleFlashlight(
+                if (parsedHint?.intent == JarvisDeviceIntent.PHONE_FLASHLIGHT && !parsedHint.actionTarget.isNullOrBlank()) {
+                    parsedHint.actionTarget
+                } else {
+                    extractFlashlightAction(trimmedRaw)
+                }
+            )
             "PHONE_BATTERY_STATUS", "BATTERY" -> return queryBatteryStatus()
             "PHONE_OPEN_NOTIFICATIONS", "NOTIFICATIONS" -> return openNotificationPanel()
             "PHONE_OPEN_QUICK_SETTINGS", "QUICK_SETTINGS" -> return openQuickSettings()
-            "PHONE_TAP_ELEMENT", "TAP", "CLICK" -> return tapElement(rawText)
-            "PHONE_SCROLL", "SCROLL" -> return scroll(rawText)
-            "PHONE_SWIPE", "SWIPE" -> return swipe(rawText)
-            "PHONE_TYPE_TEXT", "TYPE" -> return inputText(rawText)
-            "PHONE_SETTINGS_CONTROL", "SETTINGS" -> return openSettingsScreen(rawText)
+            "PHONE_TAP_ELEMENT", "TAP", "CLICK" -> return tapElement(extractTapTarget(trimmedRaw))
+            "PHONE_SCROLL", "SCROLL" -> return scroll(parsedHint?.actionTarget ?: trimmedRaw)
+            "PHONE_SWIPE", "SWIPE" -> return swipe(parsedHint?.actionTarget ?: extractSwipeDirection(trimmedRaw))
+            "PHONE_TYPE_TEXT", "TYPE" -> return inputText(extractTypeText(trimmedRaw))
+            "PHONE_SETTINGS_CONTROL", "SETTINGS" -> return openSettingsScreen(
+                if (parsedHint?.intent == JarvisDeviceIntent.PHONE_SETTINGS_CONTROL && !parsedHint.actionTarget.isNullOrBlank()) {
+                    parsedHint.actionTarget
+                } else {
+                    extractSettingsTarget(trimmedRaw)
+                }
+            )
             "PHONE_WIFI_CONTROL", "WIFI" -> {
                 return if (PhonePermissionManager.openWifiPanel(context)) {
                     PhoneExecutionResult(true, "Opened Android Wi-Fi controls.")
@@ -146,13 +169,28 @@ class PhoneActionExecutor(private val context: Context) {
                     PhoneExecutionResult(false, "Unable to open Android Bluetooth settings.", code = "BLUETOOTH_SETTINGS_FAILED")
                 }
             }
-            "PHONE_CALL", "CALL" -> return handleCall(rawText, confirmed = rawText.contains("confirm", ignoreCase = true))
-            "PHONE_SMS", "SMS" -> return handleSms(rawText, null, confirmed = rawText.contains("confirm", ignoreCase = true))
+            "PHONE_CALL", "CALL" -> {
+                val target = if (parsedHint?.intent == JarvisDeviceIntent.PHONE_CALL && !parsedHint.actionTarget.isNullOrBlank()) {
+                    parsedHint.actionTarget
+                } else {
+                    extractCallTarget(cleanHintText)
+                }
+                return handleCall(target, confirmed = trimmedRaw.contains("confirm", ignoreCase = true))
+            }
+            "PHONE_SMS", "SMS" -> {
+                val target = if (parsedHint?.intent == JarvisDeviceIntent.PHONE_SMS && !parsedHint.actionTarget.isNullOrBlank()) {
+                    parsedHint.actionTarget
+                } else {
+                    extractSmsTarget(cleanHintText)
+                }
+                val body = if (parsedHint?.intent == JarvisDeviceIntent.PHONE_SMS) parsedHint.messageBody else null
+                return handleSms(target, body, confirmed = trimmedRaw.contains("confirm", ignoreCase = true))
+            }
             "OPEN_PHONE_APP" -> {
                 if (entity != null) return launchEntity(entity)
-                com.example.voice.JarvisDeviceCommandRegistry.parseJarvisDeviceCommand(rawText)
+                parsedHint
             }
-            else -> com.example.voice.JarvisDeviceCommandRegistry.parseJarvisDeviceCommand(rawText)
+            else -> parsedHint
         }
         return if (parsed != null) {
             execute(parsed)
@@ -163,6 +201,78 @@ class PhoneActionExecutor(private val context: Context) {
                 code = "UNSUPPORTED_COMMAND"
             )
         }
+    }
+
+    internal fun extractTapTarget(rawText: String): String {
+        return rawText.trim()
+            .replace(Regex("(?i)^(?:please\\s+)?(?:tap\\s+on|click\\s+on|press\\s+on|tap|click|press)\\s+"), "")
+            .trim()
+    }
+
+    internal fun extractTypeText(rawText: String): String {
+        return rawText.trim()
+            .replace(Regex("(?i)^(?:please\\s+)?(?:type|enter|write|input|likho)\\s+"), "")
+            .trim()
+    }
+
+    internal fun extractSwipeDirection(rawText: String): String {
+        val lower = rawText.lowercase()
+        return when {
+            lower.contains("left") -> "left"
+            lower.contains("right") -> "right"
+            lower.contains("down") -> "down"
+            lower.contains("up") -> "up"
+            else -> rawText.trim()
+                .replace(Regex("(?i)^(?:please\\s+)?swipe\\s+"), "")
+                .trim()
+                .ifBlank { "up" }
+        }
+    }
+
+    internal fun extractFlashlightAction(rawText: String): String {
+        val lower = rawText.lowercase()
+        return when {
+            Regex("\\b(on|enable|chalao|jalao)\\b").containsMatchIn(lower) -> "on"
+            Regex("\\b(off|disable|band)\\b").containsMatchIn(lower) -> "off"
+            else -> "toggle"
+        }
+    }
+
+    internal fun extractMediaAction(rawText: String): String {
+        val lower = rawText.lowercase()
+        return when {
+            lower.contains("pause") -> "pause"
+            lower.contains("next") || lower.contains("skip") -> "next"
+            lower.contains("prev") -> "previous"
+            else -> rawText.trim()
+        }
+    }
+
+    internal fun extractSettingsTarget(rawText: String): String {
+        val lower = rawText.lowercase()
+        return when {
+            lower.contains("wifi") || lower.contains("wi-fi") -> "wifi"
+            lower.contains("bluetooth") -> "bluetooth"
+            lower.contains("display") || lower.contains("brightness") -> "display"
+            lower.contains("sound") || lower.contains("volume") -> "sound"
+            lower.contains("airplane") || lower.contains("flight") -> "airplane"
+            lower.contains("battery") -> "battery"
+            else -> rawText.trim()
+        }
+    }
+
+    internal fun extractCallTarget(rawText: String): String {
+        return rawText.trim()
+            .replace(Regex("(?i)^(?:please\\s+)?(?:call|dial|phone|ring)\\s+"), "")
+            .replace(Regex("(?i)\\s+(?:on\\s+phone|confirmed|confirm)$"), "")
+            .trim()
+    }
+
+    internal fun extractSmsTarget(rawText: String): String {
+        return rawText.trim()
+            .replace(Regex("(?i)^(?:please\\s+)?(?:send\\s+)?(?:sms|message|text)(?:\\s+to)?\\s+"), "")
+            .replace(Regex("(?i)\\s+(?:confirmed|confirm)$"), "")
+            .trim()
     }
 
     fun openCamera(): PhoneExecutionResult {
@@ -286,13 +396,21 @@ class PhoneActionExecutor(private val context: Context) {
                     PhoneExecutionResult(true, "Decreased volume.")
                 }
                 clean == "mute" || clean.contains("silent") -> {
-                    audioManager.ringerMode = AudioManager.RINGER_MODE_SILENT
                     audioManager.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_MUTE, AudioManager.FLAG_SHOW_UI)
-                    PhoneExecutionResult(true, "Switched to silent mode.")
+                    val notifMgr = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+                    val canSetRinger = Build.VERSION.SDK_INT < Build.VERSION_CODES.M || notifMgr?.isNotificationPolicyAccessGranted == true
+                    if (canSetRinger) {
+                        runCatching { audioManager.ringerMode = AudioManager.RINGER_MODE_SILENT }
+                    }
+                    PhoneExecutionResult(true, "Muted media audio.")
                 }
                 clean == "unmute" || clean.contains("normal") -> {
-                    audioManager.ringerMode = AudioManager.RINGER_MODE_NORMAL
                     audioManager.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_UNMUTE, AudioManager.FLAG_SHOW_UI)
+                    val notifMgr = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+                    val canSetRinger = Build.VERSION.SDK_INT < Build.VERSION_CODES.M || notifMgr?.isNotificationPolicyAccessGranted == true
+                    if (canSetRinger) {
+                        runCatching { audioManager.ringerMode = AudioManager.RINGER_MODE_NORMAL }
+                    }
                     PhoneExecutionResult(true, "Unmuted volume.")
                 }
                 else -> {

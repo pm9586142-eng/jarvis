@@ -135,21 +135,30 @@ class ScreenMirrorService : Service() {
 
     private fun startMediaProjection(resultCode: Int, data: Intent) {
         stopMirroringInternal()
-        val projectionManager = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
-        val projection = projectionManager.getMediaProjection(resultCode, data) ?: run {
+        try {
+            val projectionManager = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+            val projection = projectionManager.getMediaProjection(resultCode, data) ?: run {
+                _isMirroring.value = false
+                errorSink?.invoke("Android MediaProjection session unavailable.")
+                stopSelf()
+                return
+            }
+
+            val thread = HandlerThread("AMScreenCaptureThread").apply { start() }
+            val handler = Handler(thread.looper)
+            captureThread = thread
+            captureHandler = handler
+            mediaProjection = projection
+
+            projection.registerCallback(projectionCallback, handler)
+            rebuildVirtualDisplay()
+            _isMirroring.value = true
+        } catch (e: Exception) {
+            stopMirroringInternal()
+            _isMirroring.value = false
+            errorSink?.invoke("Unable to start screen capture: ${e.message ?: "permission expired"}")
             stopSelf()
-            return
         }
-
-        val thread = HandlerThread("AMScreenCaptureThread").apply { start() }
-        val handler = Handler(thread.looper)
-        captureThread = thread
-        captureHandler = handler
-        mediaProjection = projection
-
-        projection.registerCallback(projectionCallback, handler)
-        rebuildVirtualDisplay()
-        _isMirroring.value = true
     }
 
     @SuppressLint("WrongConstant")
@@ -173,8 +182,9 @@ class ScreenMirrorService : Service() {
         val reader = ImageReader.newInstance(targetW, targetH, PixelFormat.RGBA_8888, 2)
         reader.setOnImageAvailableListener({ r ->
             val now = System.currentTimeMillis()
-            val image = r.acquireLatestImage() ?: return@setOnImageAvailableListener
+            var image: android.media.Image? = null
             try {
+                image = r.acquireLatestImage() ?: return@setOnImageAvailableListener
                 if (now - lastFrameSentAtMs < MIN_FRAME_INTERVAL_MS) {
                     return@setOnImageAvailableListener
                 }
@@ -183,7 +193,8 @@ class ScreenMirrorService : Service() {
                 val buffer = planes[0].buffer
                 val pixelStride = planes[0].pixelStride
                 val rowStride = planes[0].rowStride
-                val rowPadding = rowStride - pixelStride * targetW
+                if (pixelStride <= 0 || rowStride <= 0) return@setOnImageAvailableListener
+                val rowPadding = (rowStride - pixelStride * targetW).coerceAtLeast(0)
                 val rawBitmap = Bitmap.createBitmap(
                     targetW + rowPadding / pixelStride,
                     targetH,
@@ -205,9 +216,9 @@ class ScreenMirrorService : Service() {
                 lastFrameSentAtMs = now
                 frameSink?.invoke(base64, targetW, targetH)
             } catch (_: Exception) {
-                // Ignore transient capture buffer error
+                // Ignore transient capture buffer / concurrent reader close error
             } finally {
-                image.close()
+                runCatching { image?.close() }
             }
         }, handler)
 
@@ -226,27 +237,25 @@ class ScreenMirrorService : Service() {
 
     private fun stopMirroringInternal() {
         _isMirroring.value = false
-        try {
-            virtualDisplay?.release()
-        } catch (_: Exception) {}
+        val currentDisplay = virtualDisplay
         virtualDisplay = null
+        runCatching { currentDisplay?.release() }
 
-        try {
-            imageReader?.close()
-        } catch (_: Exception) {}
+        val currentReader = imageReader
         imageReader = null
+        runCatching { currentReader?.close() }
 
-        try {
-            mediaProjection?.unregisterCallback(projectionCallback)
-            mediaProjection?.stop()
-        } catch (_: Exception) {}
+        val currentProjection = mediaProjection
         mediaProjection = null
+        runCatching {
+            currentProjection?.unregisterCallback(projectionCallback)
+            currentProjection?.stop()
+        }
 
-        try {
-            captureThread?.quitSafely()
-        } catch (_: Exception) {}
+        val currentThread = captureThread
         captureThread = null
         captureHandler = null
+        runCatching { currentThread?.quitSafely() }
     }
 
     companion object {
@@ -265,6 +274,9 @@ class ScreenMirrorService : Service() {
         @Volatile
         var frameSink: ((base64Jpeg: String, width: Int, height: Int) -> Unit)? = null
 
+        @Volatile
+        var errorSink: ((message: String) -> Unit)? = null
+
         fun start(context: Context, resultCode: Int, data: Intent) {
             val intent = Intent(context, ScreenMirrorService::class.java).apply {
                 action = ACTION_START_MIRROR
@@ -279,10 +291,10 @@ class ScreenMirrorService : Service() {
         }
 
         fun stop(context: Context) {
-            val intent = Intent(context, ScreenMirrorService::class.java).apply {
-                action = ACTION_STOP_MIRROR
+            _isMirroring.value = false
+            runCatching {
+                context.stopService(Intent(context, ScreenMirrorService::class.java))
             }
-            context.startService(intent)
         }
     }
 }

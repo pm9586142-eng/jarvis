@@ -87,6 +87,7 @@ export class PhoneBridgeClient {
   private hostToken: string | null = null;
   private eventSource: EventSource | null = null;
   private peerConnection: RTCPeerConnection | null = null;
+  private pendingIceCandidates: RTCIceCandidateInit[] = [];
   private reconnectTimer: number | null = null;
   private reconnectAttempt = 0;
   private destroyed = false;
@@ -231,7 +232,6 @@ export class PhoneBridgeClient {
     hostLabel = 'AM AI Desktop',
     overrideBaseUrl?: string
   ): Promise<PairingCreationResponse> {
-    this.closeStreams();
     const baseUrl =
       overrideBaseUrl?.trim() || (typeof window !== 'undefined' ? window.location.origin : '');
 
@@ -246,6 +246,7 @@ export class PhoneBridgeClient {
       throw new Error(json.error || 'Failed to create Android phone pairing code.');
     }
 
+    this.closeStreams();
     this.sessionId = json.sessionId;
     this.hostToken = json.hostToken;
     this.saveToSessionStorage(json.sessionId, json.hostToken);
@@ -288,7 +289,6 @@ export class PhoneBridgeClient {
       throw new Error('Enter a valid 6-digit numeric pairing code (e.g. 482910).');
     }
 
-    this.closeStreams();
     const baseUrl =
       overrideBaseUrl?.trim() || (typeof window !== 'undefined' ? window.location.origin : '');
 
@@ -319,6 +319,7 @@ export class PhoneBridgeClient {
       throw new Error(json.error || 'Could not connect using that pairing code.');
     }
 
+    this.closeStreams();
     this.sessionId = json.sessionId;
     this.hostToken = json.hostToken;
     this.saveToSessionStorage(json.sessionId, json.hostToken);
@@ -403,16 +404,41 @@ export class PhoneBridgeClient {
 
     es.onerror = () => {
       if (this.destroyed || !this.sessionId) return;
+      const failedSessionId = this.sessionId;
+      const failedHostToken = this.hostToken;
       es.close();
       this.eventSource = null;
-      this.callbacks.onConnectionStatusChange?.('reconnecting');
-      const backoff = Math.min(12_000, 1200 * Math.pow(1.6, this.reconnectAttempt));
-      this.reconnectAttempt += 1;
-      if (this.reconnectTimer !== null) window.clearTimeout(this.reconnectTimer);
-      this.reconnectTimer = window.setTimeout(() => {
-        this.reconnectTimer = null;
-        this.openEventStream();
-      }, backoff);
+
+      void (async () => {
+        if (failedSessionId && failedHostToken) {
+          try {
+            const checkRes = await fetch(
+              `${this.getApiBase()}/api/phone/session/${encodeURIComponent(failedSessionId)}`,
+              { headers: { Authorization: `Bearer ${failedHostToken}` } }
+            );
+            if (checkRes.status === 401 || checkRes.status === 404) {
+              if (this.sessionId === failedSessionId && !this.destroyed) {
+                this.clearLocalSession();
+                this.callbacks.onSessionUpdate?.(null);
+                this.callbacks.onConnectionStatusChange?.('disconnected');
+                this.callbacks.onError?.('Phone pairing session expired or was closed.');
+              }
+              return;
+            }
+          } catch {
+            // Transient network error — continue with exponential backoff reconnect
+          }
+        }
+        if (this.destroyed || this.sessionId !== failedSessionId) return;
+        this.callbacks.onConnectionStatusChange?.('reconnecting');
+        const backoff = Math.min(12_000, 1200 * Math.pow(1.6, this.reconnectAttempt));
+        this.reconnectAttempt += 1;
+        if (this.reconnectTimer !== null) window.clearTimeout(this.reconnectTimer);
+        this.reconnectTimer = window.setTimeout(() => {
+          this.reconnectTimer = null;
+          this.openEventStream();
+        }, backoff);
+      })();
     };
   }
 
@@ -456,18 +482,32 @@ export class PhoneBridgeClient {
     try {
       if (signal.type === 'offer' && signal.sdp) {
         await pc.setRemoteDescription(new RTCSessionDescription(signal.sdp));
+        await this.flushPendingIceCandidates(pc);
         const answer = await pc.createAnswer();
         await pc.setLocalDescription(answer);
         await this.sendSignal({ type: 'answer', sdp: answer });
       } else if (signal.type === 'answer' && signal.sdp) {
         await pc.setRemoteDescription(new RTCSessionDescription(signal.sdp));
+        await this.flushPendingIceCandidates(pc);
       } else if (signal.type === 'ice-candidate' && signal.candidate) {
-        await pc.addIceCandidate(new RTCIceCandidate(signal.candidate));
+        if (!pc.remoteDescription) {
+          this.pendingIceCandidates.push(signal.candidate);
+        } else {
+          await pc.addIceCandidate(new RTCIceCandidate(signal.candidate));
+        }
       }
     } catch (err) {
       this.callbacks.onError?.(
         err instanceof Error ? err.message : 'WebRTC signaling negotiation failed.'
       );
+    }
+  }
+
+  private async flushPendingIceCandidates(pc: RTCPeerConnection): Promise<void> {
+    if (!this.pendingIceCandidates.length) return;
+    const queued = this.pendingIceCandidates.splice(0, this.pendingIceCandidates.length);
+    for (const candidate of queued) {
+      await pc.addIceCandidate(new RTCIceCandidate(candidate)).catch(() => undefined);
     }
   }
 
@@ -618,6 +658,7 @@ export class PhoneBridgeClient {
       window.clearTimeout(this.reconnectTimer);
       this.reconnectTimer = null;
     }
+    this.reconnectAttempt = 0;
     if (this.eventSource) {
       this.eventSource.close();
       this.eventSource = null;
@@ -625,6 +666,20 @@ export class PhoneBridgeClient {
     if (this.peerConnection) {
       this.peerConnection.close();
       this.peerConnection = null;
+    }
+    this.pendingIceCandidates = [];
+    if (this.pendingCommandResolvers.size > 0) {
+      const resolvers = Array.from(this.pendingCommandResolvers.values());
+      this.pendingCommandResolvers.clear();
+      for (const resolve of resolvers) {
+        resolve({
+          requestId: '',
+          ok: false,
+          code: 'DISCONNECTED',
+          message: 'Phone bridge connection closed before command completed.',
+          ts: Date.now(),
+        });
+      }
     }
     this.callbacks.onRemoteStream?.(null);
   }

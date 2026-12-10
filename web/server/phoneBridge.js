@@ -15,7 +15,7 @@ function constantTimeTokenEquals(expected, provided) {
 }
 
 function generatePairingCode() {
-  const n = crypto.randomInt(100000, 999999);
+  const n = crypto.randomInt(100000, 1000000);
   return String(n);
 }
 
@@ -89,6 +89,8 @@ export function createPhoneBridgeStore({ storageFile = '' } = {}) {
           connected: false,
           mirroringActive: false,
           pendingCommands: new Map(),
+          queuedDeviceCommands: [],
+          deviceDisconnectTimer: null,
           hostSubscribers: new Set(),
           deviceSubscribers: new Set(),
         };
@@ -100,14 +102,23 @@ export function createPhoneBridgeStore({ storageFile = '' } = {}) {
 
   loadFromDisk();
 
+  function clearDeviceDisconnectTimer(session) {
+    if (session?.deviceDisconnectTimer) {
+      clearTimeout(session.deviceDisconnectTimer);
+      session.deviceDisconnectTimer = null;
+    }
+  }
+
   function cleanupExpired() {
     const now = Date.now();
     for (const [id, session] of sessions.entries()) {
       if (!session.claimed && now > session.expiresAt) {
+        clearDeviceDisconnectTimer(session);
         pairingCodeToSessionId.delete(session.pairingCode);
         closeSessionSubscribers(session, 'expired');
         sessions.delete(id);
       } else if (session.claimed && now - session.lastSeenAt > SESSION_IDLE_TTL_MS) {
+        clearDeviceDisconnectTimer(session);
         pairingCodeToSessionId.delete(session.pairingCode);
         closeSessionSubscribers(session, 'expired');
         sessions.delete(id);
@@ -116,6 +127,7 @@ export function createPhoneBridgeStore({ storageFile = '' } = {}) {
   }
 
   function closeSessionSubscribers(session, reason = 'disconnected') {
+    clearDeviceDisconnectTimer(session);
     for (const res of session.hostSubscribers) {
       writeSseEvent(res, 'session-disconnected', { sessionId: session.sessionId, reason });
       try {
@@ -222,6 +234,8 @@ export function createPhoneBridgeStore({ storageFile = '' } = {}) {
       lastError: null,
       qrPayload,
       pendingCommands: new Map(),
+      queuedDeviceCommands: [],
+      deviceDisconnectTimer: null,
       hostSubscribers: new Set(),
       deviceSubscribers: new Set(),
     };
@@ -286,6 +300,16 @@ export function createPhoneBridgeStore({ storageFile = '' } = {}) {
       existing.hostClaimed = true;
       existing.hostLabel = String(hostLabel || existing.hostLabel || 'AM AI Desktop').slice(0, 80);
       existing.lastSeenAt = Date.now();
+      if (baseUrl) {
+        existing.qrPayload = JSON.stringify({
+          type: 'AM_AI_PHONE_PAIR',
+          version: 1,
+          sessionId: existing.sessionId,
+          pairingCode: existing.pairingCode,
+          baseUrl,
+          expiresAt: existing.expiresAt,
+        });
+      }
       saveToDisk();
       return {
         ok: true,
@@ -341,6 +365,8 @@ export function createPhoneBridgeStore({ storageFile = '' } = {}) {
       lastError: null,
       qrPayload,
       pendingCommands: new Map(),
+      queuedDeviceCommands: [],
+      deviceDisconnectTimer: null,
       hostSubscribers: new Set(),
       deviceSubscribers: new Set(),
     };
@@ -434,11 +460,30 @@ export function createPhoneBridgeStore({ storageFile = '' } = {}) {
       return { ok: true, role: 'host', session };
     }
     if (constantTimeTokenEquals(session.deviceToken, token)) {
+      clearDeviceDisconnectTimer(session);
       session.lastSeenAt = Date.now();
       session.connected = true;
       return { ok: true, role: 'device', session };
     }
     return { ok: false, status: 401, error: 'Unauthorized phone bridge token.' };
+  }
+
+  function scheduleDeviceDisconnectCheck(session) {
+    if (session.deviceSubscribers.size > 0) return;
+    clearDeviceDisconnectTimer(session);
+    const timer = setTimeout(() => {
+      session.deviceDisconnectTimer = null;
+      if (!sessions.has(session.sessionId)) return;
+      if (session.deviceSubscribers.size === 0) {
+        session.connected = false;
+        session.mirroringActive = false;
+        const summary = getPublicSessionSummary(session);
+        broadcastToRole(session, 'host', 'mirror-state', summary);
+        saveToDisk();
+      }
+    }, 6000);
+    timer.unref?.();
+    session.deviceDisconnectTimer = timer;
   }
 
   function subscribeSse(session, role, res) {
@@ -454,23 +499,40 @@ export function createPhoneBridgeStore({ storageFile = '' } = {}) {
     session.lastSeenAt = Date.now();
 
     if (role === 'device') {
+      clearDeviceDisconnectTimer(session);
       session.connected = true;
       broadcastToRole(session, 'host', 'phone-connected', getPublicSessionSummary(session));
     }
 
     writeSseEvent(res, 'session-state', getPublicSessionSummary(session));
 
+    if (role === 'device' && Array.isArray(session.queuedDeviceCommands) && session.queuedDeviceCommands.length > 0) {
+      const now = Date.now();
+      const queued = session.queuedDeviceCommands.splice(0, session.queuedDeviceCommands.length);
+      for (const cmd of queued) {
+        if (now - (cmd.createdAt || 0) <= 15_000) {
+          writeSseEvent(res, 'phone-command', cmd);
+        }
+      }
+    }
+
     const heartbeat = setInterval(() => {
       const ok = writeSseEvent(res, 'heartbeat', { ts: Date.now() });
       if (!ok) {
         clearInterval(heartbeat);
         targetSet.delete(res);
+        if (role === 'device' && session.deviceSubscribers.size === 0) {
+          scheduleDeviceDisconnectCheck(session);
+        }
       }
     }, 20_000);
 
     return () => {
       clearInterval(heartbeat);
       targetSet.delete(res);
+      if (role === 'device' && session.deviceSubscribers.size === 0) {
+        scheduleDeviceDisconnectCheck(session);
+      }
     };
   }
 
@@ -512,7 +574,12 @@ export function createPhoneBridgeStore({ storageFile = '' } = {}) {
     };
     session.pendingCommands.set(id, command);
 
-    broadcastToRole(session, 'device', 'phone-command', command);
+    if (session.deviceSubscribers.size === 0) {
+      session.queuedDeviceCommands = (session.queuedDeviceCommands || []).slice(-9);
+      session.queuedDeviceCommands.push(command);
+    } else {
+      broadcastToRole(session, 'device', 'phone-command', command);
+    }
     return {
       ok: true,
       requestId: id,

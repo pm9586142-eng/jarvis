@@ -13,10 +13,12 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
+import com.example.security.NetworkPolicyGuard
 import com.example.security.NetworkPolicyGuard.withNetworkPolicyGuard
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -56,7 +58,16 @@ class PhoneBridgeManager(
     private val scope: CoroutineScope,
     private val backendUrlProvider: () -> String,
     private val onRequestMediaProjection: () -> Unit,
-    private val onOpenDashboardRequested: () -> Unit
+    private val onOpenDashboardRequested: () -> Unit,
+    private val onRemoteBluetoothScan: () -> PhoneExecutionResult = {
+        PhoneExecutionResult(false, "Bluetooth scanner unavailable.", code = "BLUETOOTH_UNAVAILABLE")
+    },
+    private val onRemoteWifiScan: () -> PhoneExecutionResult = {
+        PhoneExecutionResult(false, "Wi-Fi LAN scanner unavailable.", code = "WIFI_SCAN_UNAVAILABLE")
+    },
+    private val onRemoteBleDiscoverable: () -> PhoneExecutionResult = {
+        PhoneExecutionResult(false, "BLE Desktop Link unavailable.", code = "BLE_UNAVAILABLE")
+    }
 ) {
     private val actionExecutor = PhoneActionExecutor(context)
 
@@ -84,11 +95,40 @@ class PhoneBridgeManager(
 
     private var activeDeviceToken: String? = null
     private var sseJob: Job? = null
+    private var mirrorObserveJob: Job? = null
     private val sendingFrame = AtomicBoolean(false)
 
     init {
         ScreenMirrorService.frameSink = { base64Jpeg, width, height ->
             pushScreenFrame(base64Jpeg, width, height)
+        }
+        ScreenMirrorService.errorSink = { err ->
+            _state.value = _state.value.copy(mirroringActive = false, lastError = err)
+            syncDeviceState(mirroringActive = false, lastError = err)
+        }
+        mirrorObserveJob = scope.launch {
+            ScreenMirrorService.isMirroring
+                .drop(1)
+                .collect { active ->
+                    if (_state.value.mirroringActive != active) {
+                        _state.value = _state.value.copy(mirroringActive = active)
+                        if (_state.value.sessionId != null && activeDeviceToken != null) {
+                            syncDeviceState(mirroringActive = active)
+                        }
+                    }
+                }
+        }
+    }
+
+    fun release() {
+        sseJob?.cancel()
+        sseJob = null
+        mirrorObserveJob?.cancel()
+        mirrorObserveJob = null
+        ScreenMirrorService.frameSink = null
+        ScreenMirrorService.errorSink = null
+        if (_state.value.mirroringActive || ScreenMirrorService.isMirroring.value) {
+            ScreenMirrorService.stop(context)
         }
     }
 
@@ -105,7 +145,11 @@ class PhoneBridgeManager(
     /**
      * Pairs using either a 6-digit pairing code or pasted/scanned AM_AI_PHONE_PAIR JSON payload.
      */
-    fun pairWithCodeOrQr(input: String, overrideServerUrl: String = "") {
+    fun pairWithCodeOrQr(
+        input: String,
+        overrideServerUrl: String = "",
+        overrideSessionId: String? = null
+    ) {
         val raw = input.trim()
         if (raw.isBlank()) {
             _state.value = _state.value.copy(
@@ -115,8 +159,11 @@ class PhoneBridgeManager(
             return
         }
 
-        var pairingCode = raw.replace(Regex("\\s+"), "")
-        var sessionId: String? = null
+        sseJob?.cancel()
+        sseJob = null
+
+        var pairingCode = raw.replace(Regex("[\\s-]+"), "")
+        var sessionId: String? = overrideSessionId?.trim()?.ifBlank { null }
         var resolvedBaseUrl = overrideServerUrl.trim().trimEnd('/').ifBlank {
             backendUrlProvider().trim().trimEnd('/')
         }
@@ -125,12 +172,18 @@ class PhoneBridgeManager(
             try {
                 val json = JSONObject(raw)
                 if (json.optString("type") == "AM_AI_PHONE_PAIR") {
-                    pairingCode = json.optString("pairingCode", "").trim()
-                    sessionId = json.optString("sessionId", "").trim().ifBlank { null }
+                    pairingCode = json.optString("pairingCode", "").replace(Regex("[\\s-]+"), "").trim()
+                    sessionId = json.optString("sessionId", "").trim().ifBlank { sessionId }
                     val qrBase = json.optString("baseUrl", "").trim().trimEnd('/')
                     if (qrBase.startsWith("http://") || qrBase.startsWith("https://")) {
                         resolvedBaseUrl = qrBase
                     }
+                } else {
+                    _state.value = _state.value.copy(
+                        status = PhoneBridgeConnectionStatus.ERROR,
+                        lastError = "Unsupported QR pairing payload."
+                    )
+                    return
                 }
             } catch (_: Exception) {
                 _state.value = _state.value.copy(
@@ -141,10 +194,28 @@ class PhoneBridgeManager(
             }
         }
 
-        if (resolvedBaseUrl.isBlank() || !resolvedBaseUrl.startsWith("http")) {
+        if (!Regex("^\\d{6}$").matches(pairingCode)) {
+            _state.value = _state.value.copy(
+                status = PhoneBridgeConnectionStatus.ERROR,
+                lastError = "Enter a valid 6-digit pairing code from AM AI Web."
+            )
+            return
+        }
+
+        resolvedBaseUrl = normalizeBridgeServerUrl(resolvedBaseUrl)
+        if (resolvedBaseUrl.isBlank()) {
             _state.value = _state.value.copy(
                 status = PhoneBridgeConnectionStatus.ERROR,
                 lastError = "Set the AM AI Server URL (e.g. https://... or http://<PC-IP>:8787) before pairing."
+            )
+            return
+        }
+
+        val (urlValid, urlReason) = NetworkPolicyGuard.validateRawUrl(resolvedBaseUrl)
+        if (!urlValid) {
+            _state.value = _state.value.copy(
+                status = PhoneBridgeConnectionStatus.ERROR,
+                lastError = urlReason.ifBlank { "Invalid AM AI Server URL." }
             )
             return
         }
@@ -297,12 +368,15 @@ class PhoneBridgeManager(
                     sseClient.newCall(req).execute().use { resp ->
                         if (!resp.isSuccessful) {
                             if (resp.code == 401 || resp.code == 404) {
+                                activeDeviceToken = null
+                                ScreenMirrorService.stop(context)
                                 _state.value = _state.value.copy(
                                     status = PhoneBridgeConnectionStatus.DISCONNECTED,
                                     sessionId = null,
+                                    pairingCode = null,
+                                    mirroringActive = false,
                                     lastError = "Session closed by AM AI Desktop."
                                 )
-                                ScreenMirrorService.stop(context)
                                 return@launch
                             }
                             throw IllegalStateException("SSE HTTP ${resp.code}")
@@ -409,11 +483,14 @@ class PhoneBridgeManager(
                         scope.launch(Dispatchers.Main) { onOpenDashboardRequested() }
                         PhoneExecutionResult(true, "Opened AM AI Dashboard on phone.")
                     }
+                    "CONNECT_PHONE_BLUETOOTH" -> onRemoteBleDiscoverable()
+                    "SCAN_WIFI_SERVERS" -> onRemoteWifiScan()
+                    "PHONE_BLUETOOTH_SCAN" -> onRemoteBluetoothScan()
                     "CONFIRM_ACTION", "CONFIRM_PHONE_ACTION" -> {
-                        val confirmed = if (payload.has("confirmed")) {
-                            payload.optBoolean("confirmed", false)
-                        } else {
-                            !rawText.equals("no", ignoreCase = true) && !rawText.equals("nahi", ignoreCase = true)
+                        val confirmed = when {
+                            payload.has("confirmed") -> payload.optBoolean("confirmed", false)
+                            entityObj?.has("confirmed") == true -> entityObj.optBoolean("confirmed", false)
+                            else -> !rawText.equals("no", ignoreCase = true) && !rawText.equals("nahi", ignoreCase = true)
                         }
                         actionExecutor.confirmPendingAction(confirmed)
                     }
@@ -538,5 +615,16 @@ class PhoneBridgeManager(
 
     companion object {
         private val JSON_MEDIA = "application/json; charset=utf-8".toMediaType()
+
+        fun normalizeBridgeServerUrl(rawUrl: String): String {
+            val trimmed = rawUrl.trim().trimEnd('/')
+            if (trimmed.isBlank()) return ""
+            if (trimmed.startsWith("http://", ignoreCase = true) || trimmed.startsWith("https://", ignoreCase = true)) {
+                return trimmed
+            }
+            val hostOnly = trimmed.substringBefore('/').substringBefore(':')
+            val scheme = if (NetworkPolicyGuard.isPrivateLanOrLocalHost(hostOnly)) "http" else "https"
+            return "$scheme://$trimmed"
+        }
     }
 }

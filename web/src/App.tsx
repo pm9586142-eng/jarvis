@@ -808,14 +808,30 @@ export const App: React.FC = () => {
   const phoneBridgeRef = useRef<PhoneBridgeClient | null>(null);
   if (!phoneBridgeRef.current) {
     phoneBridgeRef.current = new PhoneBridgeClient({
-      onSessionUpdate: (s) => setPhoneSession(s),
-      onConnectionStatusChange: (status) => setPhoneConnectionStatus(status),
+      onSessionUpdate: (s) => {
+        setPhoneSession(s);
+        if (!s || !s.mirroringActive || !s.connected) {
+          setPhoneLatestFrame(null);
+        }
+        if (!s || !s.connected) {
+          pendingPhoneConfirmationRef.current = null;
+        }
+      },
+      onConnectionStatusChange: (status) => {
+        setPhoneConnectionStatus(status);
+        if (status === 'disconnected') {
+          setPhoneLatestFrame(null);
+          setPhoneRemoteStream(null);
+        }
+      },
       onRemoteStream: (stream) => setPhoneRemoteStream(stream),
       onMirrorFrame: (frame) => setPhoneLatestFrame(frame),
       onCommandResult: (res) => {
         setPhoneLastCmdResult(res);
         if (res.requiresConfirmation) {
           pendingPhoneConfirmationRef.current = res.confirmationPrompt || res.message || 'Confirm phone action?';
+        } else if (res.code === 'ACTION_CANCELLED' || !res.requiresConfirmation) {
+          pendingPhoneConfirmationRef.current = null;
         }
       },
       onError: (msg) => setStartupCommandFeedback(msg),
@@ -1077,16 +1093,23 @@ export const App: React.FC = () => {
     if (!bt) return;
     try {
       let activePair = phonePairingInfo;
-      if (!activePair?.pairingCode) {
+      const isExpiredOrClaimed =
+        !activePair?.pairingCode ||
+        Boolean(phoneSession?.claimed) ||
+        (typeof activePair.expiresAt === 'number' && activePair.expiresAt <= Date.now() + 10_000);
+      if (isExpiredOrClaimed) {
         activePair = await handleCreatePhonePairing();
+      }
+      if (!activePair?.pairingCode) {
+        throw new Error('Unable to generate an authenticated pairing code before Bluetooth link.');
       }
       const targetUrl =
         selectedLanBaseUrl.trim() ||
         phoneNetworkInfo?.primaryUrl ||
         (typeof window !== 'undefined' ? window.location.origin : '');
       const device = await bt.connectAndPair({
-        pairingCode: activePair?.pairingCode || '000000',
-        sessionId: activePair?.sessionId,
+        pairingCode: activePair.pairingCode,
+        sessionId: activePair.sessionId,
         baseUrl: targetUrl,
       });
       setStartupCommandFeedback(
@@ -1097,7 +1120,7 @@ export const App: React.FC = () => {
         err instanceof Error ? err.message : 'Bluetooth pairing cancelled or failed.'
       );
     }
-  }, [phonePairingInfo, handleCreatePhonePairing, selectedLanBaseUrl, phoneNetworkInfo]);
+  }, [phonePairingInfo, phoneSession?.claimed, handleCreatePhonePairing, selectedLanBaseUrl, phoneNetworkInfo]);
 
   const handleDisconnectBluetooth = useCallback(() => {
     webBluetoothRef.current?.disconnect();
@@ -6312,8 +6335,11 @@ export const App: React.FC = () => {
               selectedBaseUrl={selectedLanBaseUrl}
               onSelectBaseUrl={(url) => {
                 setSelectedLanBaseUrl(url);
-                if (phonePairingInfo && !phoneSession?.claimed) {
-                  void handleCreatePhonePairing(url);
+                if (phonePairingInfo && !phoneSession?.claimed && phoneBridgeRef.current) {
+                  void phoneBridgeRef.current
+                    .connectWithCode(phonePairingInfo.pairingCode, 'AM AI Web Command Center', url)
+                    .then((updated) => setPhonePairingInfo(updated))
+                    .catch(() => handleCreatePhonePairing(url));
                 }
               }}
               onRefreshNetworkInfo={() => void refreshPhoneNetworkInfo()}
@@ -6323,6 +6349,11 @@ export const App: React.FC = () => {
               onCreatePairing={() => void handleCreatePhonePairing()}
               onResetPairing={async (preserveConnected = false) => {
                 await phoneBridgeRef.current?.resetPairing(preserveConnected);
+                if (!preserveConnected) {
+                  setPhonePairingInfo(null);
+                  setPhoneLatestFrame(null);
+                  setPhoneRemoteStream(null);
+                }
                 await handleCreatePhonePairing();
               }}
               onConnectWithCode={handleConnectPhoneWithCode}
@@ -6334,9 +6365,21 @@ export const App: React.FC = () => {
                 setPhoneCodeError(null);
               }}
               onSendPhoneCommand={(intent, rawText, entity) => {
+                const confirmedFlag =
+                  intent === 'CONFIRM_ACTION' &&
+                  entity &&
+                  typeof entity === 'object' &&
+                  'confirmed' in entity
+                    ? Boolean((entity as { confirmed?: boolean }).confirmed)
+                    : undefined;
                 if (phoneSession?.claimed && phoneSession?.connected && phoneBridgeRef.current) {
                   void phoneBridgeRef.current
-                    .sendCommand({ intent, rawText, entity })
+                    .sendCommand({
+                      intent,
+                      rawText,
+                      entity,
+                      ...(typeof confirmedFlag === 'boolean' ? { confirmed: confirmedFlag } : {}),
+                    })
                     .then((res) => {
                       if (res.message) setStartupCommandFeedback(res.message);
                     });
@@ -6346,6 +6389,8 @@ export const App: React.FC = () => {
                     .then((ok) => {
                       if (ok) setStartupCommandFeedback(`Sent ${intent} via Bluetooth.`);
                     });
+                } else {
+                  setStartupCommandFeedback('Connect an Android phone first to run phone commands.');
                 }
               }}
               onBackToDashboard={() => navigateTo('dashboard', { navKey: 'home' })}

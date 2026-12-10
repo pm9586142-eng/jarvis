@@ -367,4 +367,35 @@ class JarvisDeviceCommandAndBridgeTest {
         assertEquals(true, bleToggleValue)
         composeTestRule.onNodeWithTag("bt_scan_nearby_btn").assertExists()
     }
+
+    @Test
+    fun `PhoneActionExecutor raw intent extraction, safe mute, ScreenMirrorService stop, and bridge URL normalization work cleanly`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val executor = PhoneActionExecutor(context)
+
+        // Target extraction preserves real payloads without verb prefixes
+        assertEquals("Skip", executor.extractTapTarget("click Skip"))
+        assertEquals("Accept Cookies", executor.extractTapTarget("Tap on Accept Cookies"))
+        assertEquals("Hello World", executor.extractTypeText("type Hello World"))
+        assertEquals("left", executor.extractSwipeDirection("swipe left"))
+        assertEquals("on", executor.extractFlashlightAction("turn on flashlight"))
+        assertEquals("off", executor.extractFlashlightAction("flashlight band karo"))
+        assertEquals("wifi", executor.extractSettingsTarget("open wifi settings"))
+        assertEquals("Rahul", executor.extractCallTarget("call Rahul confirmed"))
+
+        // Mute / unmute must never throw uncaught SecurityException when DND policy access is absent
+        val muteRes = executor.executeByRawIntent("PHONE_VOLUME_CONTROL", null, "mute phone")
+        assertTrue(muteRes.ok)
+        val unmuteRes = executor.executeByRawIntent("PHONE_VOLUME_CONTROL", null, "unmute")
+        assertTrue(unmuteRes.ok)
+
+        // ScreenMirrorService.stop resets mirroring state cleanly without background startService crash
+        com.example.phone.ScreenMirrorService.stop(context)
+        assertFalse(com.example.phone.ScreenMirrorService.isMirroring.value)
+
+        // Bridge URL normalization picks http for private LAN / .local and https for public domains
+        assertEquals("http://192.168.1.44:8787", com.example.phone.PhoneBridgeManager.normalizeBridgeServerUrl("192.168.1.44:8787/"))
+        assertEquals("http://desktop.local:8787", com.example.phone.PhoneBridgeManager.normalizeBridgeServerUrl("desktop.local:8787"))
+        assertEquals("https://amai.example.com", com.example.phone.PhoneBridgeManager.normalizeBridgeServerUrl("amai.example.com"))
+    }
 }

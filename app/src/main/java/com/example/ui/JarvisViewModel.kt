@@ -400,26 +400,72 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
     private val _mediaProjectionRequestNonce = MutableStateFlow(0L)
     val mediaProjectionRequestNonce: StateFlow<Long> = _mediaProjectionRequestNonce.asStateFlow()
 
-    val phoneBridgeManager = PhoneBridgeManager(
+    val phoneBridgeManager: PhoneBridgeManager = PhoneBridgeManager(
         context = application,
         scope = viewModelScope,
         backendUrlProvider = { resolveEffectiveBackendUrl().ifBlank { resolveEffectiveCloudAppUrl() } },
         onRequestMediaProjection = { _mediaProjectionRequestNonce.value += 1L },
-        onOpenDashboardRequested = { openDashboardFromStartup() }
+        onOpenDashboardRequested = { openDashboardFromStartup() },
+        onRemoteBluetoothScan = {
+            bluetoothBridgeManager.refreshState()
+            val bt = bluetoothBridgeManager.state.value
+            when {
+                !bt.bluetoothSupported -> com.example.phone.PhoneExecutionResult(
+                    ok = false,
+                    message = "Bluetooth hardware unavailable on this device.",
+                    code = "BLUETOOTH_UNSUPPORTED"
+                )
+                !bt.permissionsGranted -> com.example.phone.PhoneExecutionResult(
+                    ok = false,
+                    message = "Grant Nearby Bluetooth permission in AM AI Phone Link.",
+                    missingPermission = "BLUETOOTH_SCAN",
+                    code = "BLUETOOTH_PERMISSION_REQUIRED"
+                )
+                !bt.bluetoothEnabled -> com.example.phone.PhoneExecutionResult(
+                    ok = false,
+                    message = "Turn on Bluetooth on your phone first.",
+                    code = "BLUETOOTH_DISABLED"
+                )
+                else -> {
+                    viewModelScope.launch(kotlinx.coroutines.Dispatchers.Main) {
+                        bluetoothBridgeManager.startNearbyScan()
+                    }
+                    com.example.phone.PhoneExecutionResult(true, "Scanning nearby Bluetooth devices on phone.")
+                }
+            }
+        },
+        onRemoteWifiScan = {
+            wifiLanDiscoveryManager.startDiscovery()
+            val wifiErr = wifiLanDiscoveryManager.state.value.error
+            if (!wifiErr.isNullOrBlank()) {
+                com.example.phone.PhoneExecutionResult(false, wifiErr, code = "WIFI_SCAN_FAILED")
+            } else {
+                com.example.phone.PhoneExecutionResult(true, "Scanning Wi-Fi LAN for AM AI Desktop servers.")
+            }
+        },
+        onRemoteBleDiscoverable = {
+            bluetoothBridgeManager.setBleDiscoverable(true)
+            val btErr = bluetoothBridgeManager.state.value.error
+            if (!btErr.isNullOrBlank()) {
+                com.example.phone.PhoneExecutionResult(false, btErr, code = "BLE_ADVERTISE_FAILED")
+            } else {
+                com.example.phone.PhoneExecutionResult(true, "Enabled Web Bluetooth discoverable mode on phone.")
+            }
+        }
     )
     val phoneBridgeState: StateFlow<PhoneBridgeUiState> = phoneBridgeManager.state
 
-    val wifiLanDiscoveryManager = WifiLanDiscoveryManager(
+    val wifiLanDiscoveryManager: WifiLanDiscoveryManager = WifiLanDiscoveryManager(
         context = application,
         scope = viewModelScope
     )
     val wifiDiscoveryState: StateFlow<WifiDiscoveryUiState> = wifiLanDiscoveryManager.state
 
-    val bluetoothBridgeManager = BluetoothBridgeManager(
+    val bluetoothBridgeManager: BluetoothBridgeManager = BluetoothBridgeManager(
         context = application,
         scope = viewModelScope,
-        onIncomingBlePairing = { pairingCode, _, baseUrl ->
-            phoneBridgeManager.pairWithCodeOrQr(pairingCode, baseUrl.orEmpty())
+        onIncomingBlePairing = { pairingCode, sessionId, baseUrl ->
+            phoneBridgeManager.pairWithCodeOrQr(pairingCode, baseUrl.orEmpty(), sessionId)
         },
         onIncomingBleCommand = { intent, rawText, entity ->
             val res = phoneActionExecutor.executeByRawIntent(intent, entity, rawText)
@@ -1590,6 +1636,10 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
 
     fun requestMediaProjectionCapture() {
         _mediaProjectionRequestNonce.value += 1L
+    }
+
+    fun consumeMediaProjectionRequestNonce() {
+        _mediaProjectionRequestNonce.value = 0L
     }
 
     fun onMediaProjectionPermissionResult(resultCode: Int, data: android.content.Intent?) {
@@ -5550,6 +5600,7 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
         activeChatJob?.cancel()
         musicStudioRepository.stopAudio()
         networkStateManager.release()
+        phoneBridgeManager.release()
         wifiLanDiscoveryManager.release()
         bluetoothBridgeManager.release()
         voiceManager.release()

@@ -55,6 +55,9 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -210,31 +213,39 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
-                val notificationPermissionLauncher = rememberLauncherForActivityResult(
-                    contract = ActivityResultContracts.RequestPermission()
-                ) { _ ->
-                    // Notification prompt handled cleanly for Android 13+ foreground mirror service
-                }
-
                 val mediaProjectionLauncher = rememberLauncherForActivityResult(
                     contract = ActivityResultContracts.StartActivityForResult()
                 ) { result ->
                     viewModel.onMediaProjectionPermissionResult(result.resultCode, result.data)
                 }
 
-                LaunchedEffect(mediaProjectionRequestNonce) {
-                    if (mediaProjectionRequestNonce > 0L) {
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                            val hasNotif = ContextCompat.checkSelfPermission(
-                                context,
-                                Manifest.permission.POST_NOTIFICATIONS
-                            ) == PackageManager.PERMISSION_GRANTED
-                            if (!hasNotif) {
-                                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                            }
-                        }
+                var pendingScreenCaptureAfterNotif by remember { mutableStateOf(false) }
+
+                val notificationPermissionLauncher = rememberLauncherForActivityResult(
+                    contract = ActivityResultContracts.RequestPermission()
+                ) { _ ->
+                    if (pendingScreenCaptureAfterNotif) {
+                        pendingScreenCaptureAfterNotif = false
                         val manager = context.getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
                         mediaProjectionLauncher.launch(manager.createScreenCaptureIntent())
+                    }
+                }
+
+                LaunchedEffect(mediaProjectionRequestNonce) {
+                    if (mediaProjectionRequestNonce > 0L) {
+                        viewModel.consumeMediaProjectionRequestNonce()
+                        val needsNotif = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                            ContextCompat.checkSelfPermission(
+                                context,
+                                Manifest.permission.POST_NOTIFICATIONS
+                            ) != PackageManager.PERMISSION_GRANTED
+                        if (needsNotif) {
+                            pendingScreenCaptureAfterNotif = true
+                            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                        } else {
+                            val manager = context.getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+                            mediaProjectionLauncher.launch(manager.createScreenCaptureIntent())
+                        }
                     }
                 }
 

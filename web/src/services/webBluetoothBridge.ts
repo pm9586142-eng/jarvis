@@ -161,7 +161,8 @@ export class WebBluetoothBridge {
         this.infoChar = infoChar;
         if (typeof infoChar.readValue === 'function') {
           const dv = await infoChar.readValue();
-          const decoded = new TextDecoder().decode(dv.buffer).trim();
+          const bytes = new Uint8Array(dv.buffer, dv.byteOffset, dv.byteLength);
+          const decoded = new TextDecoder().decode(bytes).trim();
           if (decoded.startsWith('{')) {
             const parsed = JSON.parse(decoded) as {
               deviceName?: string;
@@ -178,7 +179,12 @@ export class WebBluetoothBridge {
           infoChar.addEventListener?.('characteristicvaluechanged', (ev: Event) => {
             const target = ev.target as BleCharacteristicLike | null;
             if (!target?.value) return;
-            const note = new TextDecoder().decode(target.value.buffer).trim();
+            const bytes = new Uint8Array(
+              target.value.buffer,
+              target.value.byteOffset,
+              target.value.byteLength
+            );
+            const note = new TextDecoder().decode(bytes).trim();
             if (note) {
               this.emit({
                 device: { ...(this.state.device || summary), lastMessage: note },

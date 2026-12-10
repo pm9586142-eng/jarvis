@@ -43,6 +43,7 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -148,8 +149,14 @@ fun PhoneBridgeDialogSurface(
     onPermissionsUpdated: () -> Unit = {}
 ) {
     var selectedTab by remember(initialTab) { mutableIntStateOf(initialTab.coerceIn(0, 2)) }
-    var serverUrlInput by remember(bridgeState.serverUrl, defaultServerUrl) {
+    var serverUrlInput by remember {
         mutableStateOf(bridgeState.serverUrl.ifBlank { defaultServerUrl })
+    }
+    LaunchedEffect(bridgeState.serverUrl, defaultServerUrl) {
+        if (serverUrlInput.isBlank()) {
+            val candidate = bridgeState.serverUrl.ifBlank { defaultServerUrl }
+            if (candidate.isNotBlank()) serverUrlInput = candidate
+        }
     }
     var pairingInput by remember { mutableStateOf("") }
 
@@ -258,13 +265,7 @@ fun PhoneBridgeDialogSurface(
                     1 -> WifiLanTabContent(
                         wifiState = wifiState,
                         activeServerUrl = serverUrlInput,
-                        onStartScan = {
-                            val req = PhonePermissionManager.requiredWifiDiscoveryPermissions()
-                            if (req.isNotEmpty()) {
-                                connectivityPermissionLauncher.launch(req)
-                            }
-                            onStartWifiScan()
-                        },
+                        onStartScan = onStartWifiScan,
                         onStopScan = onStopWifiScan,
                         onOpenWifiPanel = onOpenWifiPanel,
                         onSelectServer = { server ->
@@ -435,11 +436,15 @@ private fun PairingTabContent(
                 .testTag("phone_bridge_code_input")
         )
 
+        val isPairing = bridgeState.status == PhoneBridgeConnectionStatus.PAIRING
         Button(
             onClick = { onPair(pairingInput, serverUrlInput) },
+            enabled = !isPairing,
             colors = ButtonDefaults.buttonColors(
                 containerColor = GoldAccent,
-                contentColor = Color.Black
+                contentColor = Color.Black,
+                disabledContainerColor = GoldAccent.copy(alpha = 0.45f),
+                disabledContentColor = Color.Black.copy(alpha = 0.7f)
             ),
             shape = RoundedCornerShape(12.dp),
             modifier = Modifier
@@ -449,7 +454,11 @@ private fun PairingTabContent(
         ) {
             Icon(Icons.Default.Link, contentDescription = null, modifier = Modifier.size(18.dp))
             Spacer(modifier = Modifier.width(8.dp))
-            Text("CONNECT PHONE", fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+            Text(
+                text = if (isPairing) "PAIRING..." else "CONNECT PHONE",
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 1.sp
+            )
         }
     } else {
         if (!bridgeState.mirroringActive) {

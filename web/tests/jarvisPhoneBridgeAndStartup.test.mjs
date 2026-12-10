@@ -545,3 +545,110 @@ test('Same-Wi-Fi LAN discovery, mDNS packet builder, /api/phone/network-info, an
   }
 });
 
+test('Phone Bridge exempts high-frequency mirror frames from AI rate limit, allows session token auth with APP_ACCESS_TOKEN, and flushes queued SSE commands', async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-phone-stream-'));
+  const app = createApp({
+    accessToken: 'master-host-secret',
+    rateLimitWindowMs: 60_000,
+    rateLimitMax: 6,
+    memoryFile: path.join(tmpDir, 'mem.json'),
+    workspaceFile: path.join(tmpDir, 'ws.json'),
+    brainStateFile: path.join(tmpDir, 'brain.json'),
+    openjarvisMemoryFile: path.join(tmpDir, 'oj-mem.json'),
+    openjarvisLearningFile: path.join(tmpDir, 'oj-learn.json'),
+  });
+
+  const { server, baseUrl } = await listenEphemeral(app);
+  try {
+    // 1. Host requires APP_ACCESS_TOKEN to create pairing
+    const blockedCreate = await fetch(`${baseUrl}/api/phone/pair/create`, { method: 'POST' });
+    assert.equal(blockedCreate.status, 401);
+
+    const pairRes = await fetch(`${baseUrl}/api/phone/pair/create`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: 'Bearer master-host-secret',
+      },
+      body: JSON.stringify({ hostLabel: 'Protected Host' }),
+    });
+    assert.equal(pairRes.status, 200);
+    const pairJson = await pairRes.json();
+
+    // 2. Android claims session without APP_ACCESS_TOKEN (uses pairing code only)
+    const claimRes = await fetch(`${baseUrl}/api/phone/pair/claim`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        pairingCode: pairJson.pairingCode,
+        deviceName: 'OnePlus 13',
+      }),
+    });
+    assert.equal(claimRes.status, 200);
+    const claimJson = await claimRes.json();
+    assert.ok(claimJson.deviceToken);
+
+    // 3. Dispatch a command BEFORE device SSE opens -> should queue and flush upon SSE connect
+    const queuedCmdRes = await fetch(`${baseUrl}/api/phone/command/${pairJson.sessionId}`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-phone-token': pairJson.hostToken,
+      },
+      body: JSON.stringify({ intent: 'PHONE_BATTERY_STATUS', rawText: 'Battery status' }),
+    });
+    assert.equal(queuedCmdRes.status, 200);
+    const queuedCmdJson = await queuedCmdRes.json();
+    assert.equal(queuedCmdJson.deliveredSubscribers, 0);
+
+    // Open SSE stream for device and confirm queued command is flushed immediately
+    const sseController = new AbortController();
+    const sseRes = await fetch(`${baseUrl}/api/phone/events/${pairJson.sessionId}`, {
+      headers: {
+        Accept: 'text/event-stream',
+        'x-phone-token': claimJson.deviceToken,
+      },
+      signal: sseController.signal,
+    });
+    assert.equal(sseRes.status, 200);
+    const reader = sseRes.body.getReader();
+    const decoder = new TextDecoder();
+    let sseChunk = '';
+    while (!sseChunk.includes('PHONE_BATTERY_STATUS')) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      sseChunk += decoder.decode(value, { stream: true });
+    }
+    assert.ok(sseChunk.includes('event: phone-command'));
+    assert.ok(sseChunk.includes('PHONE_BATTERY_STATUS'));
+    sseController.abort();
+
+    // 4. Push 12 screen mirror frames back-to-back (exceeds rateLimitMax=6) without hitting 429
+    for (let i = 0; i < 12; i++) {
+      const frameRes = await fetch(`${baseUrl}/api/phone/frame/${pairJson.sessionId}`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-phone-token': claimJson.deviceToken,
+        },
+        body: JSON.stringify({ frameBase64: 'AA==', width: 360, height: 640 }),
+      });
+      assert.equal(frameRes.status, 200);
+    }
+  } finally {
+    server.close();
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('Phone Bridge source guards cover DataView slice decoding, SSE 404 stop, and ICE candidate queueing', () => {
+  const bleSrc = readWebFile('src/services/webBluetoothBridge.ts');
+  const clientSrc = readWebFile('src/services/phoneBridgeClient.ts');
+
+  assert.match(bleSrc, /new Uint8Array\(dv\.buffer,\s*dv\.byteOffset,\s*dv\.byteLength\)/);
+  assert.match(clientSrc, /pendingIceCandidates/);
+  assert.match(clientSrc, /flushPendingIceCandidates/);
+  assert.match(clientSrc, /checkRes\.status === 401 \|\| checkRes\.status === 404/);
+});
+
+

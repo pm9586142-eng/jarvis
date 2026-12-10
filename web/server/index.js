@@ -845,7 +845,14 @@ export function createApp(options = {}) {
     cors({
       origin: allowedOrigin === '*' ? '*' : allowedOrigin.split(',').map((o) => o.trim()),
       methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-      allowedHeaders: ['Content-Type', 'Authorization', 'X-Jarvis-User-Id', 'X-AM-Auth-Token'],
+      allowedHeaders: [
+        'Content-Type',
+        'Authorization',
+        'X-Jarvis-User-Id',
+        'X-AM-Auth-Token',
+        'x-phone-token',
+        'x-phone-bridge-token',
+      ],
     })
   );
 
@@ -975,13 +982,22 @@ export function createApp(options = {}) {
   expressApp.get('/health', handleHealthCheck);
   expressApp.get('/api/health', handleHealthCheck);
 
-  // Rate limit general /api/* routes (excluding /api/health & sentence-pipelined /api/tts/*): 30 requests / minute / IP
+  const isHighFreqPhoneBridgePath = (reqPath) =>
+    reqPath.startsWith('/phone/frame/') ||
+    reqPath.startsWith('/phone/signal/') ||
+    reqPath.startsWith('/phone/state/') ||
+    reqPath.startsWith('/phone/command-result/') ||
+    reqPath.startsWith('/phone/events/') ||
+    reqPath.startsWith('/phone/session/') ||
+    reqPath === '/phone/network-info';
+
+  // Rate limit general /api/* routes (excluding /api/health, /api/tts/*, and high-frequency phone mirror streams)
   const apiRateLimiter = rateLimit({
     windowMs: Number(options.rateLimitWindowMs) || 60 * 1000,
     max: Number(options.rateLimitMax) || 30,
     standardHeaders: true,
     legacyHeaders: false,
-    skip: (req) => req.path === '/health' || req.path.startsWith('/tts/'),
+    skip: (req) => req.path === '/health' || req.path.startsWith('/tts/') || isHighFreqPhoneBridgePath(req.path),
     handler: (_req, res) => {
       res.status(429).json({
         code: 'RATE_LIMITED',
@@ -994,6 +1010,22 @@ export function createApp(options = {}) {
     },
   });
   expressApp.use('/api', apiRateLimiter);
+
+  const phoneStreamRateLimiter = rateLimit({
+    windowMs: 60 * 1000,
+    max: 1200,
+    standardHeaders: true,
+    legacyHeaders: false,
+    skip: (req) => !isHighFreqPhoneBridgePath(req.path),
+    handler: (_req, res) => {
+      res.status(429).json({
+        code: 'PHONE_STREAM_RATE_LIMITED',
+        retryable: true,
+        error: 'Phone bridge stream rate limit reached briefly.',
+      });
+    },
+  });
+  expressApp.use('/api', phoneStreamRateLimiter);
 
   const ttsRateLimiter = rateLimit({
     windowMs: 60 * 1000,
@@ -1011,9 +1043,20 @@ export function createApp(options = {}) {
   });
   expressApp.use('/api/tts', ttsRateLimiter);
 
-  // Optional APP_ACCESS_TOKEN Bearer check on /api/* when configured (exempts /api/health)
+  // Optional APP_ACCESS_TOKEN Bearer check on /api/* when configured (exempts /api/health and per-session phone-bridge tokens)
   expressApp.use('/api', (req, res, next) => {
     if (req.method === 'OPTIONS' || req.path === '/health') return next();
+    const hasSessionPhoneToken = Boolean(
+      req.headers['x-phone-token'] ||
+        req.headers['x-phone-bridge-token'] ||
+        req.query?.token
+    );
+    if (
+      req.path === '/phone/pair/claim' ||
+      (req.path.startsWith('/phone/') && (hasSessionPhoneToken || req.path.startsWith('/phone/session/') || req.path.startsWith('/phone/command/') || req.path.startsWith('/phone/signal/') || req.path.startsWith('/phone/disconnect/')))
+    ) {
+      return next();
+    }
     const expectedToken = getAccessToken();
     if (!expectedToken) return next();
 
