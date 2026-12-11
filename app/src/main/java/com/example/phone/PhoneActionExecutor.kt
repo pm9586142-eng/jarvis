@@ -346,7 +346,7 @@ class PhoneActionExecutor(private val context: Context) {
         if (meta != null && meta.has("x") && meta.has("y")) {
             val x = meta.optDouble("x", Double.NaN)
             val y = meta.optDouble("y", Double.NaN)
-            if (!x.isNaN() && !y.isNaN()) {
+            if (x.isFinite() && y.isFinite()) {
                 return Pair(x.coerceIn(0.02, 0.98), y.coerceIn(0.02, 0.98))
             }
         }
@@ -365,7 +365,7 @@ class PhoneActionExecutor(private val context: Context) {
                 meta.optDouble("x2", Double.NaN),
                 meta.optDouble("y2", Double.NaN)
             )
-            if (vals.none { it.isNaN() }) {
+            if (vals.all { it.isFinite() }) {
                 return vals.map { it.coerceIn(0.02, 0.98) }
             }
         }
@@ -703,11 +703,14 @@ class PhoneActionExecutor(private val context: Context) {
         }
     }
 
-    private fun <T> runOnMainThreadSync(block: () -> T): T {
-        if (Looper.myLooper() == Looper.getMainLooper() || Looper.myLooper() != null) {
+    private fun runOnMainThreadSync(
+        timeoutMessage: String = "Timed out waiting for Android UI thread.",
+        block: () -> PhoneExecutionResult
+    ): PhoneExecutionResult {
+        if (Looper.myLooper() == Looper.getMainLooper()) {
             return block()
         }
-        var result: T? = null
+        var result: PhoneExecutionResult? = null
         var err: Throwable? = null
         val latch = CountDownLatch(1)
         mainHandler.post {
@@ -719,10 +722,12 @@ class PhoneActionExecutor(private val context: Context) {
                 latch.countDown()
             }
         }
-        latch.await(1500, TimeUnit.MILLISECONDS)
+        val completed = latch.await(1500, TimeUnit.MILLISECONDS)
         err?.let { throw it }
-        @Suppress("UNCHECKED_CAST")
-        return result as T
+        if (!completed) {
+            return PhoneExecutionResult(false, timeoutMessage, code = "MAIN_THREAD_TIMEOUT")
+        }
+        return result ?: PhoneExecutionResult(false, timeoutMessage, code = "EMPTY_RESULT")
     }
 
     fun setClipboardText(text: String): PhoneExecutionResult {

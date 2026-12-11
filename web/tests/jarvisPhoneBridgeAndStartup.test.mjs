@@ -651,4 +651,148 @@ test('Phone Bridge source guards cover DataView slice decoding, SSE 404 stop, an
   assert.match(clientSrc, /checkRes\.status === 401 \|\| checkRes\.status === 404/);
 });
 
+test('JarvisCommandRegistry parses Phone Find Ring, Stop Ring, and Clipboard Sync commands and PhoneMirrorPanel exposes parity controls', () => {
+  const ring = parseJarvisDeviceCommand('Ring my phone');
+  assert.equal(ring?.intent, 'PHONE_FIND_RING');
+  assert.equal(ring?.requiresPhoneBridge, true);
+
+  const stopRing = parseJarvisDeviceCommand('Stop ringing');
+  assert.equal(stopRing?.intent, 'PHONE_STOP_RING');
+  assert.equal(stopRing?.requiresPhoneBridge, true);
+
+  const setClip = parseJarvisDeviceCommand('Copy to phone clipboard: OTP 948210');
+  assert.equal(setClip?.intent, 'PHONE_SET_CLIPBOARD');
+  assert.equal(setClip?.actionTarget, 'otp 948210');
+
+  const getClip = parseJarvisDeviceCommand('Get phone clipboard');
+  assert.equal(getClip?.intent, 'PHONE_GET_CLIPBOARD');
+  assert.equal(getClip?.requiresPhoneBridge, true);
+
+  const mirrorPanelSrc = readWebFile('src/components/PhoneMirrorPanel.tsx');
+  assert.match(mirrorPanelSrc, /modal-touch-control-toggle/);
+  assert.match(mirrorPanelSrc, /modal-mirror-snapshot-btn/);
+  assert.match(mirrorPanelSrc, /modal-stop-ring-btn/);
+  assert.match(mirrorPanelSrc, /modal-clipboard-pull-btn/);
+  assert.match(mirrorPanelSrc, /modal-clipboard-push-btn/);
+  assert.match(mirrorPanelSrc, /modal-confirm-yes-btn/);
+  assert.match(mirrorPanelSrc, /PHONE_TAP_AT/);
+  assert.match(mirrorPanelSrc, /PHONE_SWIPE_GESTURE/);
+});
+
+test('Phone Bridge preserves command meta and clipboardText round-trip across host and device SSE streams', async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-phone-clipboard-'));
+  const app = createApp({
+    accessToken: '',
+    memoryFile: path.join(tmpDir, 'mem.json'),
+    workspaceFile: path.join(tmpDir, 'ws.json'),
+    brainStateFile: path.join(tmpDir, 'brain.json'),
+    openjarvisMemoryFile: path.join(tmpDir, 'oj-mem.json'),
+    openjarvisLearningFile: path.join(tmpDir, 'oj-learn.json'),
+  });
+
+  const { server, baseUrl } = await listenEphemeral(app);
+  try {
+    const pairRes = await fetch(`${baseUrl}/api/phone/pair/create`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ hostLabel: 'Clipboard Test Host' }),
+    });
+    assert.equal(pairRes.status, 200);
+    const pairJson = await pairRes.json();
+
+    const claimRes = await fetch(`${baseUrl}/api/phone/pair/claim`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        pairingCode: pairJson.pairingCode,
+        deviceName: 'Pixel 9 Test',
+      }),
+    });
+    assert.equal(claimRes.status, 200);
+    const claimJson = await claimRes.json();
+
+    // Connect host SSE to verify command-result clipboardText forwarding
+    const hostSseController = new AbortController();
+    const hostSseRes = await fetch(`${baseUrl}/api/phone/events/${pairJson.sessionId}`, {
+      headers: {
+        Accept: 'text/event-stream',
+        'x-phone-bridge-token': pairJson.hostToken,
+      },
+      signal: hostSseController.signal,
+    });
+    assert.equal(hostSseRes.status, 200);
+
+    // Connect device SSE to verify meta forwarding on phone-command
+    const deviceSseController = new AbortController();
+    const deviceSseRes = await fetch(`${baseUrl}/api/phone/events/${pairJson.sessionId}`, {
+      headers: {
+        Accept: 'text/event-stream',
+        'x-phone-bridge-token': claimJson.deviceToken,
+      },
+      signal: deviceSseController.signal,
+    });
+    assert.equal(deviceSseRes.status, 200);
+
+    // Host sends PHONE_TAP_AT with meta coordinates
+    const tapCmdRes = await fetch(`${baseUrl}/api/phone/command/${pairJson.sessionId}`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-phone-bridge-token': pairJson.hostToken,
+      },
+      body: JSON.stringify({
+        intent: 'PHONE_TAP_AT',
+        rawText: 'Tap screen at 0.42, 0.78',
+        meta: { x: 0.42, y: 0.78 },
+      }),
+    });
+    assert.equal(tapCmdRes.status, 200);
+    const tapCmdJson = await tapCmdRes.json();
+    assert.ok(tapCmdJson.requestId);
+
+    const deviceReader = deviceSseRes.body.getReader();
+    const decoder = new TextDecoder();
+    let deviceChunk = '';
+    while (!deviceChunk.includes('PHONE_TAP_AT')) {
+      const { value, done } = await deviceReader.read();
+      if (done) break;
+      deviceChunk += decoder.decode(value, { stream: true });
+    }
+    assert.ok(deviceChunk.includes('"x":0.42'));
+    assert.ok(deviceChunk.includes('"y":0.78'));
+    deviceSseController.abort();
+
+    // Device reports PHONE_GET_CLIPBOARD result back to host SSE
+    const clipRes = await fetch(`${baseUrl}/api/phone/command-result/${pairJson.sessionId}`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-phone-bridge-token': claimJson.deviceToken,
+      },
+      body: JSON.stringify({
+        requestId: tapCmdJson.requestId,
+        ok: true,
+        message: 'Fetched clipboard from Android.',
+        clipboardText: 'SyncPayload-2026',
+      }),
+    });
+    assert.equal(clipRes.status, 200);
+
+    const hostReader = hostSseRes.body.getReader();
+    let hostChunk = '';
+    while (!hostChunk.includes('SyncPayload-2026')) {
+      const { value, done } = await hostReader.read();
+      if (done) break;
+      hostChunk += decoder.decode(value, { stream: true });
+    }
+    assert.ok(hostChunk.includes('event: phone-command-result'));
+    assert.ok(hostChunk.includes('SyncPayload-2026'));
+    hostSseController.abort();
+  } finally {
+    server.close();
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+
 

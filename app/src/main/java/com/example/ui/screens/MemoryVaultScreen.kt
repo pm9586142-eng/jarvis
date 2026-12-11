@@ -34,8 +34,8 @@ import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Sort
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.filled.UploadFile
 import androidx.compose.material3.AlertDialog
@@ -350,7 +350,7 @@ fun MemoryVaultScreen(viewModel: JarvisViewModel) {
                         .testTag("memory_sort_recent_btn"),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(Icons.Default.Sort, contentDescription = "Toggle Sort", tint = IceBlue, modifier = Modifier.size(14.dp))
+                    Icon(Icons.AutoMirrored.Filled.Sort, contentDescription = "Toggle Sort", tint = IceBlue, modifier = Modifier.size(14.dp))
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
                         text = if (sortByRecent) "SORT: RECENTLY UPDATED" else "SORT: PRIORITY",

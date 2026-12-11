@@ -90,6 +90,7 @@ export class PhoneBridgeClient {
   private peerConnection: RTCPeerConnection | null = null;
   private pendingIceCandidates: RTCIceCandidateInit[] = [];
   private reconnectTimer: number | null = null;
+  private statusPollTimer: number | null = null;
   private reconnectAttempt = 0;
   private destroyed = false;
   private pendingCommandResolvers = new Map<string, (res: PhoneCommandResult) => void>();
@@ -345,11 +346,17 @@ export class PhoneBridgeClient {
     const url = `${this.getApiBase()}/api/phone/events/${encodeURIComponent(this.sessionId)}?token=${encodeURIComponent(this.hostToken)}`;
     const es = new EventSource(url);
     this.eventSource = es;
+    this.startStatusPoll();
 
     const handleSessionEvent = (ev: MessageEvent) => {
       try {
         const session = JSON.parse(ev.data) as PhoneBridgeSessionSummary;
         this.reconnectAttempt = 0;
+        if (session.connected) {
+          this.stopStatusPoll();
+        } else {
+          this.startStatusPoll();
+        }
         this.callbacks.onSessionUpdate?.(session);
         this.callbacks.onConnectionStatusChange?.(session.connected ? 'connected' : 'waiting_pair');
       } catch {
@@ -656,7 +663,53 @@ export class PhoneBridgeClient {
     this.saveToSessionStorage(null, null);
   }
 
+  private startStatusPoll(): void {
+    if (typeof window === 'undefined' || this.destroyed || !this.sessionId || !this.hostToken) return;
+    if (this.statusPollTimer !== null) return;
+    this.statusPollTimer = window.setInterval(() => {
+      if (this.destroyed || !this.sessionId || !this.hostToken) {
+        this.stopStatusPoll();
+        return;
+      }
+      const sid = this.sessionId;
+      const tok = this.hostToken;
+      void fetch(`${this.getApiBase()}/api/phone/session/${encodeURIComponent(sid)}`, {
+        headers: { Authorization: `Bearer ${tok}` },
+      })
+        .then(async (res) => {
+          if (res.status === 401 || res.status === 404) {
+            if (this.sessionId === sid && !this.destroyed) {
+              this.clearLocalSession();
+              this.callbacks.onSessionUpdate?.(null);
+              this.callbacks.onConnectionStatusChange?.('disconnected');
+            }
+            return;
+          }
+          if (!res.ok) return;
+          const json = (await res.json()) as { ok?: boolean; session?: PhoneBridgeSessionSummary };
+          if (json.ok && json.session && this.sessionId === sid && !this.destroyed) {
+            this.callbacks.onSessionUpdate?.(json.session);
+            this.callbacks.onConnectionStatusChange?.(
+              json.session.connected ? 'connected' : 'waiting_pair'
+            );
+            if (json.session.connected) {
+              this.stopStatusPoll();
+            }
+          }
+        })
+        .catch(() => undefined);
+    }, 3500);
+  }
+
+  private stopStatusPoll(): void {
+    if (this.statusPollTimer !== null) {
+      window.clearInterval(this.statusPollTimer);
+      this.statusPollTimer = null;
+    }
+  }
+
   private closeStreams(): void {
+    this.stopStatusPoll();
     if (this.reconnectTimer !== null) {
       window.clearTimeout(this.reconnectTimer);
       this.reconnectTimer = null;

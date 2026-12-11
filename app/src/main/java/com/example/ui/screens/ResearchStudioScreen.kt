@@ -27,8 +27,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
+import androidx.compose.material.icons.automirrored.filled.ManageSearch
 import androidx.compose.material.icons.filled.Description
-import androidx.compose.material.icons.filled.ManageSearch
 import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -139,7 +139,7 @@ fun ResearchStudioScreen(viewModel: JarvisViewModel) {
                 NeuralGlassCard(modifier = Modifier.fillMaxWidth()) {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Icon(Icons.Default.ManageSearch, contentDescription = "Web Research", tint = tokens.accent, modifier = Modifier.size(18.dp))
+                            Icon(Icons.AutoMirrored.Filled.ManageSearch, contentDescription = "Web Research", tint = tokens.accent, modifier = Modifier.size(18.dp))
                             Text("LIVE WEB RESEARCH", color = tokens.textPrimary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                         }
                         OutlinedTextField(

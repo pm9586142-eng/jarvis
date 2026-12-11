@@ -41,9 +41,9 @@ import androidx.compose.material.icons.filled.Insights
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.automirrored.filled.ManageSearch
 import androidx.compose.material.icons.filled.CloudSync
 import androidx.compose.material.icons.filled.LibraryMusic
-import androidx.compose.material.icons.filled.ManageSearch
 import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Movie
@@ -60,7 +60,7 @@ import androidx.compose.material.icons.filled.TaskAlt
 import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material.icons.filled.TravelExplore
 import androidx.compose.material.icons.filled.ViewInAr
-import androidx.compose.material.icons.filled.VolumeUp
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -151,7 +151,7 @@ fun CommandCenterDrawerContent(
             CommandDrawerEntry("OpenJarvis Core", Icons.Default.RocketLaunch, ScreenDestination.OPEN_JARVIS, "drawer_openjarvis"),
             CommandDrawerEntry("Multi-AI Brain", Icons.Default.Hub, ScreenDestination.MULTI_AI_CENTER, "drawer_multi_ai"),
             CommandDrawerEntry("Multi-Agent Workflows", Icons.Default.SmartToy, ScreenDestination.MULTI_AGENT, "drawer_agents"),
-            CommandDrawerEntry("Research Studio", Icons.Default.ManageSearch, ScreenDestination.RESEARCH_STUDIO, "drawer_research_studio"),
+            CommandDrawerEntry("Research Studio", Icons.AutoMirrored.Filled.ManageSearch, ScreenDestination.RESEARCH_STUDIO, "drawer_research_studio"),
             CommandDrawerEntry("Security Matrix", Icons.Default.Security, ScreenDestination.SECURITY, "drawer_security"),
             CommandDrawerEntry("Telemetry & CLI", Icons.Default.Terminal, ScreenDestination.SYSTEM_TELEMETRY, "drawer_telemetry"),
             CommandDrawerEntry("Tools & Skills", Icons.Default.Extension, ScreenDestination.PLUGINS, "drawer_tools_skills"),
@@ -1323,7 +1323,7 @@ fun CommandCenterBottomBar(
                 )
             ) {
                 Icon(
-                    imageVector = Icons.Default.VolumeUp,
+                    imageVector = Icons.AutoMirrored.Filled.VolumeUp,
                     contentDescription = "Executive Briefing",
                     modifier = Modifier.size(18.dp)
                 )

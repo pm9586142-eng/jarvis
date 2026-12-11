@@ -37,8 +37,8 @@ import androidx.compose.material.icons.filled.CloudSync
 import androidx.compose.material.icons.filled.Forum
 import androidx.compose.material.icons.filled.Hub
 import androidx.compose.material.icons.filled.LibraryMusic
+import androidx.compose.material.icons.automirrored.filled.ManageSearch
 import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.ManageSearch
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.PlayArrow
@@ -110,7 +110,7 @@ private val CORE_DOCK_MODULES = listOf(
     DockModuleItem("Chat", Icons.Default.AutoAwesome, ScreenDestination.CHAT, "dock_chat"),
     DockModuleItem("Messages", Icons.Default.Forum, ScreenDestination.MESSAGES, "dock_messages"),
     DockModuleItem("Multi-AI", Icons.Default.Hub, ScreenDestination.MULTI_AI_CENTER, "dock_multi_ai"),
-    DockModuleItem("Research", Icons.Default.ManageSearch, ScreenDestination.RESEARCH_STUDIO, "dock_research"),
+    DockModuleItem("Research", Icons.AutoMirrored.Filled.ManageSearch, ScreenDestination.RESEARCH_STUDIO, "dock_research"),
     DockModuleItem("Orbital 3D", Icons.Default.SportsEsports, ScreenDestination.ORBITAL_GAME, "dock_orbital"),
     DockModuleItem("Music", Icons.Default.LibraryMusic, ScreenDestination.MUSIC_STUDIO, "dock_music"),
     DockModuleItem("Video", Icons.Default.Movie, ScreenDestination.VIDEO_STUDIO, "dock_video"),

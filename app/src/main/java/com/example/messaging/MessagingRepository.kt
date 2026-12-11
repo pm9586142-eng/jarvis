@@ -304,6 +304,7 @@ class MessagingRepository(
         val uid = currentUid()
         if (uid.isBlank()) return Result.success(Unit)
         return try {
+            @Suppress("DEPRECATION")
             val token = fcm?.token?.await()?.trim().orEmpty()
             if (token.length < 10) return Result.success(Unit)
             val tokenId = "android_${PhoneNumberUtils.sha256Hex("android_$token").take(32)}"

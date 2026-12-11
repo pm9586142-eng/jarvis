@@ -50,14 +50,14 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.EmojiEmotions
-import androidx.compose.material.icons.filled.Forward
+import androidx.compose.material.icons.automirrored.filled.Forward
+import androidx.compose.material.icons.automirrored.filled.Reply
 import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Reply
 import androidx.compose.material.icons.filled.Report
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Videocam
@@ -689,7 +689,7 @@ fun ChatThreadPane(
                                 )
                                 DropdownMenuItem(
                                     text = { Text("Reply") },
-                                    leadingIcon = { Icon(Icons.Default.Reply, contentDescription = null) },
+                                    leadingIcon = { Icon(Icons.AutoMirrored.Filled.Reply, contentDescription = null) },
                                     onClick = {
                                         showMsgMenu = false
                                         editingTarget = null
@@ -698,7 +698,7 @@ fun ChatThreadPane(
                                 )
                                 DropdownMenuItem(
                                     text = { Text("Forward") },
-                                    leadingIcon = { Icon(Icons.Default.Forward, contentDescription = null) },
+                                    leadingIcon = { Icon(Icons.AutoMirrored.Filled.Forward, contentDescription = null) },
                                     onClick = {
                                         showMsgMenu = false
                                         forwardingTarget = msg

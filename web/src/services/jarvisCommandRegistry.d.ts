@@ -29,19 +29,38 @@ export type JarvisDeviceIntent =
   | 'GO_HOME'
   | 'OPEN_RECENTS'
   | 'OPEN_CAMERA'
+  | 'PHONE_VOLUME_CONTROL'
+  | 'PHONE_FLASHLIGHT'
+  | 'PHONE_BATTERY_STATUS'
+  | 'PHONE_OPEN_NOTIFICATIONS'
+  | 'PHONE_OPEN_QUICK_SETTINGS'
+  | 'PHONE_STOP_RING'
+  | 'PHONE_FIND_RING'
+  | 'PHONE_SET_CLIPBOARD'
+  | 'PHONE_GET_CLIPBOARD'
+  | 'PHONE_SCROLL'
+  | 'PHONE_SWIPE'
+  | 'PHONE_TAP_ELEMENT'
+  | 'PHONE_TYPE_TEXT'
+  | 'PHONE_CALL'
+  | 'PHONE_SMS'
   | 'OPEN_PHONE_APP';
 
 export interface ParsedJarvisDeviceCommand {
   intent: JarvisDeviceIntent;
   rawText: string;
   normalizedText: string;
-  entity: ResolvedAppEntity | string | null;
+  entity?: ResolvedAppEntity | string | null;
+  actionTarget?: string | null;
+  messageBody?: string | null;
   displayName: string;
   confidence: number;
   explicitPhoneTarget?: boolean;
-  requiresPhoneBridge: boolean;
+  requiresPhoneBridge?: boolean;
   requiresAccessibility?: boolean;
   requiresMediaProjection?: boolean;
+  requiresConfirmation?: boolean;
+  confirmationPrompt?: string;
   spokenReply: string;
 }
 

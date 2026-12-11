@@ -398,4 +398,97 @@ class JarvisDeviceCommandAndBridgeTest {
         assertEquals("http://desktop.local:8787", com.example.phone.PhoneBridgeManager.normalizeBridgeServerUrl("desktop.local:8787"))
         assertEquals("https://amai.example.com", com.example.phone.PhoneBridgeManager.normalizeBridgeServerUrl("amai.example.com"))
     }
+
+    @Test
+    fun `PhoneActionExecutor validates normalized gestures, find phone ring, and clipboard sync reliably`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val executor = PhoneActionExecutor(context)
+
+        // Registry parses ring & clipboard intents across English & Hinglish
+        val ringCmd = JarvisDeviceCommandRegistry.parseJarvisDeviceCommand("Ring my phone")
+        assertEquals(JarvisDeviceIntent.PHONE_FIND_RING, ringCmd?.intent)
+        val stopRingCmd = JarvisDeviceCommandRegistry.parseJarvisDeviceCommand("Stop ringing")
+        assertEquals(JarvisDeviceIntent.PHONE_STOP_RING, stopRingCmd?.intent)
+        val setClipCmd = JarvisDeviceCommandRegistry.parseJarvisDeviceCommand("Copy to phone clipboard: AM AI 2026")
+        assertEquals(JarvisDeviceIntent.PHONE_SET_CLIPBOARD, setClipCmd?.intent)
+        assertEquals("am ai 2026", setClipCmd?.actionTarget)
+        val getClipCmd = JarvisDeviceCommandRegistry.parseJarvisDeviceCommand("Get phone clipboard")
+        assertEquals(JarvisDeviceIntent.PHONE_GET_CLIPBOARD, getClipCmd?.intent)
+
+        // Normalized tap/swipe bounds clamping & non-finite guard
+        val coords = executor.parseNormalizedCoords(
+            "tap",
+            org.json.JSONObject().apply {
+                put("x", 0.0)
+                put("y", 1.5)
+            }
+        )
+        assertNotNull(coords)
+        assertEquals(0.02, coords!!.first, 0.0001)
+        assertEquals(0.98, coords.second, 0.0001)
+
+        val fallbackCoords = executor.parseNormalizedCoords("tap at 0.35 0.65", null)
+        assertNotNull(fallbackCoords)
+        assertEquals(0.35, fallbackCoords!!.first, 0.0001)
+        assertEquals(0.65, fallbackCoords.second, 0.0001)
+        assertNull(executor.parseNormalizedCoords("tap without numbers", org.json.JSONObject().put("x", "invalid")))
+
+        val swipePts = executor.parseNormalizedSwipe(
+            "swipe",
+            org.json.JSONObject().apply {
+                put("x1", 0.5)
+                put("y1", 0.8)
+                put("x2", 0.5)
+                put("y2", 0.2)
+            }
+        )
+        assertNotNull(swipePts)
+        assertEquals(listOf(0.5, 0.8, 0.5, 0.2), swipePts)
+        assertNull(executor.parseNormalizedSwipe("swipe bad", null))
+
+        // Invalid coords vs Accessibility gate
+        val invalidTap = executor.executeByRawIntent("PHONE_TAP_AT", null, "tap missing", null)
+        assertFalse(invalidTap.ok)
+        assertEquals("INVALID_COORDS", invalidTap.code)
+
+        val validTapNoA11y = executor.executeByRawIntent(
+            "PHONE_TAP_AT",
+            null,
+            "tap",
+            org.json.JSONObject().apply {
+                put("x", 0.5)
+                put("y", 0.5)
+            }
+        )
+        assertFalse(validTapNoA11y.ok)
+        assertEquals("ACCESSIBILITY_REQUIRED", validTapNoA11y.code)
+
+        // Clipboard round-trip via executeByRawIntent meta
+        val emptyClip = executor.setClipboardText("   ")
+        assertFalse(emptyClip.ok)
+        assertEquals("EMPTY_CLIPBOARD", emptyClip.code)
+
+        val setClipRes = executor.executeByRawIntent(
+            "PHONE_SET_CLIPBOARD",
+            null,
+            "copy to phone clipboard: ignored",
+            org.json.JSONObject().put("clipboardText", "JarvisBridgeSync-99")
+        )
+        assertTrue(setClipRes.ok)
+        assertEquals("JarvisBridgeSync-99", setClipRes.clipboardText)
+
+        val getClipRes = executor.executeByRawIntent("PHONE_GET_CLIPBOARD", null, "get phone clipboard", null)
+        assertTrue(getClipRes.ok)
+        assertEquals("JarvisBridgeSync-99", getClipRes.clipboardText)
+
+        // Find phone ring + stop ring toggle state cleanly
+        val startRingRes = executor.executeByRawIntent("PHONE_FIND_RING", null, "ring my phone", null)
+        assertTrue(startRingRes.ok)
+        assertTrue(executor.isFindRingActive.value)
+
+        val stopRingRes = executor.executeByRawIntent("PHONE_STOP_RING", null, "stop ringing", null)
+        assertTrue(stopRingRes.ok)
+        assertFalse(executor.isFindRingActive.value)
+    }
 }
+

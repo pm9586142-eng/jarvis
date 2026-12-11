@@ -1,45 +1,41 @@
-# JARVIS AI — Project Audit (Phase 0 & Release 3.0)
+# AM AI (JARVIS OS) — Project Audit (Phase 1 Stabilization Baseline)
 
 ## 1. Repository Architecture Overview
 
 | Module | Stack | Purpose |
 | --- | --- | --- |
-| `/app` | Kotlin, Jetpack Compose (M3), Room (v5), DataStore, Firebase AI Logic / Gemini (`AiRepository`), AlarmManager, Work-free BroadcastReceiver | Primary Android AI Assistant workspace configured as the root AI Studio applet |
-| `/web` | React 19, TypeScript, Vite 6, Tailwind CSS v4, Express 4, `@google/genai`, Node `--test` | Full-stack browser & Cloud Run / GitHub Pages HUD client + backend proxy |
-| `/.github/workflows` | GitHub Actions (`deploy-pages.yml`) | Builds `/web` static bundle with subpath `VITE_BASE_PATH` and `404.html` SPA fallback |
+| `/app` | Kotlin, Jetpack Compose (M3), Room (v11), DataStore, Firebase Auth / Firestore / Storage / FCM, WebRTC (`stream-webrtc-android`), Credential Manager, Robolectric 4.16.1 | Native Android AM AI Personal AI Operating System workspace |
+| `/web` | React 19, TypeScript, Vite 6, Tailwind CSS v4, Express 4, Node `--test` (ESM) | Full-stack AM AI Web HUD client, server API/proxy, Phone Bridge host & Cloud Sync workspace |
+| `/.github/workflows` | GitHub Actions (`android-apk.yml`, `deploy-pages.yml`) | Android Robolectric test + Debug/Release APK builds & Web static/Cloud workflows |
 
 ---
 
 ## 2. Structural & Dependency Audit Findings
 
 ### 2.1 Android (`/app`)
-- **Gradle & Wrapper**: Container uses system `gradle` directly (`gradlew` wrapper is absent/unsupported in the AI Studio Android runtime). `compileSdk = 36`, `targetSdk = 36`, `minSdk = 24`.
-- **Persistence**: Room database `JarvisDatabase` upgraded cleanly with explicit non-destructive migrations (`MIGRATION_1_2`, `MIGRATION_2_3`, `MIGRATION_3_4`, `MIGRATION_4_5`) up to **version 5** across 6 entities: `MemoryEntity`, `ConversationEntity`, `ChatSessionEntity`, `TaskEntity`, `SecurityLogEntity`, `CustomAgentEntity`. Settings persist in Jetpack DataStore (`SettingsPreferences`).
-- **Permissions (`AndroidManifest.xml`)**: Only `INTERNET`, `ACCESS_NETWORK_STATE`, `VIBRATE` (normal), plus runtime-requested `RECORD_AUDIO`, `CAMERA`, and `POST_NOTIFICATIONS`. Media selection uses `ActivityResultContracts.PickVisualMedia` (zero broad storage permissions). Note: Calendar Provider read access is **not** declared in `AndroidManifest.xml` to follow least-privilege policy.
+- **Gradle & SDK**: AGP 9.1.1, Kotlin 2.2.10, `compileSdk = 36`, `targetSdk = 36`, `minSdk = 24`. Local `stageRobolectricRuntime` task pre-stages Robolectric runtime jars deterministically across CI and local builds.
+- **Persistence**: Room database `JarvisDatabase` upgraded with non-destructive migrations (`MIGRATION_1_2` through `MIGRATION_10_11`) up to **version 11** across `MemoryEntity`, `ConversationEntity`, `ChatSessionEntity`, `TaskEntity`, `SecurityLogEntity`, `CustomAgentEntity`, `MacroEntity`, `VideoGenerationEntity`, `AiUsageLogEntity`, and `PromptTemplateEntity`. Preferences persist in Jetpack DataStore (`JarvisPreferencesRepository`).
+- **Cloud & Messaging**: Firebase Auth (Google Sign-In via `CredentialManager` + Phone OTP linking), Cloud Firestore (multi-device sync + real-time AM AI Messages), Firebase Storage, and Firebase Cloud Messaging (`AmAiFirebaseMessagingService`).
+- **Voice Architecture**: Unified ElevenLabs streaming TTS (`Voice ID: ohvvU75FpBEB8fdaLOMh`, `Model: eleven_multilingual_v2`) paired with circuit breaker cooldowns and automatic built-in AM AI Android `TextToSpeech` fallback across Hindi, English, and Hinglish.
+- **Phone Bridge & Execution (`PhoneActionExecutor.kt`)**: Supports Camera, Home/Back/Recents navigation, media controls, volume/mute (with DND notification policy permission check), flashlight, battery status, notification/quick-settings panels, Accessibility tap/swipe/type gestures, Find Phone alarm ring, cross-device clipboard sync, confirmation-gated Dialer/SMS intents, and Wi-Fi mDNS + BLE/Bluetooth bridge discovery.
+- **Build Cleanliness**: All Kotlin source & test deprecation warnings (24 prior diagnostics across icons, `LocalLifecycleOwner`, `Locale`, `WebSettings.databaseEnabled`, and Firebase Messaging annotations) resolved to **0 compiler warnings**.
 
 ### 2.2 Web & Express Backend (`/web`)
-- **Frontend**: 15 modular views under `web/src/views/` preserving the Cosmic Iron-Man HUD (`QuantumCoreCanvas`, `OpeningScreen`, `BiometricPad`, `HeaderHud`, `SidebarNav`).
-- **Backend Proxy (`/web/server/index.js`)**: Express 4 app factored into `createApp(options)` + exported `app` (Vercel compatible) and standalone `0.0.0.0:$PORT` HTTP listener (Cloud Run compatible). Keeps `GEMINI_API_KEY` and `APP_ACCESS_TOKEN` strictly server-side.
-- **Root Cause of `ais-pre-*.asia-northeast1.run.app` 404**:
-  1. The AI Studio workspace is configured as an **Android** applet (root `build.gradle.kts`, `app/`, `metadata.json`), so AI Studio's hosted preview container runs the Android build/emulator environment rather than `web/server/index.js`.
-  2. When deploying `/web` independently to Google Cloud Run, `web/Dockerfile` originally omitted `src/services` in the runner image (fixed) and `/web/server/index.js` needed explicit static MIME/404 guards and `trust proxy` + `pushState` SPA routing in `App.tsx` (all fixed and locally verified).
+- **Frontend**: Modular React 19 + TypeScript workspace organized around the black Cosmic HUD aesthetic (`OpeningScreen`, `OrangeGoldenReactor`, `HeaderHud`, `SidebarNav`, `PhoneConnectView`, `PhoneMirrorPanel`, `ChatView`, `MessagesWorkspaceView`, `MultiAiControlCenterView`, `MemoryVaultView`, `InsightsView`, `ResearchStudioView`, `OrbitalGameView`, `SettingsView`, `OpenJarvisWorkspaceView`, etc.).
+- **Type Contract & Shared Utilities**: `jarvisCommandRegistry.d.ts` now exposes the complete set of 24 `JarvisDeviceIntent` values and optional gesture/confirmation properties (`actionTarget`, `messageBody`, `requiresConfirmation`, `confirmationPrompt`). Shared deterministic QR matrix generation lives in `web/src/utils/qrMatrix.ts`.
+- **Phone Mirror Modal (`PhoneMirrorPanel.tsx`)**: Full parity with `PhoneConnectView`, including touch-control toggle, live tap & swipe gesture dispatch, frame snapshot download, Find Phone ring / stop ring controls, two-way clipboard pull/push sync, and inline YES/NO confirmation prompts.
+- **Phone Bridge Client (`phoneBridgeClient.ts`)**: Combines EventSource SSE streaming with an active HTTP status polling fallback during connection setup and serverless/proxy reconnects.
+- **Backend Proxy (`/web/server/index.js`)**: Express 4 app supporting standalone HTTP/LAN mode, Vercel deployment, and serverless environments. Secrets (`GEMINI_API_KEY`, `GROQ_API_KEY`, `OPENROUTER_API_KEY`, `ELEVENLABS_API_KEY`, `APP_ACCESS_TOKEN`, `AUTH_SESSION_SECRET`) remain server-side.
 
 ---
 
-## 3. Final Feature Classification Matrix
+## 3. Feature Status Matrix
 
 | Feature | Classification | Notes |
 | --- | --- | --- |
-| Multi-Session Neural Chat + Streaming (`AiChatScreen` / `ChatView`) | **Fully implemented and tested** | Markdown rendering, code copy, regenerate, stop generation, edit/resend, Room & localStorage persistence |
-| Document & Image Multimodal Q&A | **Fully implemented and tested** | Images, PDF, and text files via `/api/chat/multimodal` & Android `AiRepository`; persisted attachment metadata (Room v4) |
-| Long-Term Memory Vault & Auto-Extraction + Deduplication | **Fully implemented and tested** | Token Jaccard + substring deduplication verified by unit tests on both Android and Web |
-| Smart Natural-Language Reminders & Tasks | **Fully implemented and tested** | Deterministic parser + Gemini JSON parser; Android `AlarmManager` + `ReminderBroadcastReceiver`; browser notifications |
-| Daily Executive Briefing (Dashboard) | **Fully implemented and tested** | Open-Meteo live weather telemetry (with New York fallback), pending tasks count, battery/link status, 1-hour cache |
-| Multi-Agent Hub & Custom Agents + Keyword Routing | **Fully implemented and tested** | Built-in personas + user-defined agents (`CustomAgentEntity` / `localStorage`) with color & trigger keywords |
-| Usage & Insights Analytics Dashboard | **Fully implemented and tested** | Android Jetpack Compose `Canvas` charts + Web pure-SVG 7-day bar, agent distribution, task donut, modality split |
-| Settings & Vault Backup Export/Import (JSON & Markdown) | **Fully implemented and tested** | Jetpack DataStore (Android) & `localStorage` + `sessionStorage` token (Web); validated import preview with dedupe |
-| Music Studio (`MusicStudioView` / Lyria routes) | **Requires API credentials** | Web audio playback & queue work; `/api/music/generate` requires a valid `GEMINI_API_KEY` with Lyria model access |
-| Gemini Cloud AI Generation & Web Search Grounding | **Requires API credentials** | Requires `GEMINI_API_KEY` configured in AI Studio Secrets (Android) or server env / Cloud Run Secret Manager (Web) |
-| External Plugins (GitHub / Trello / Home Assistant Bridges) | **Requires API credentials** | Outbound bridges require user-supplied endpoints/tokens |
-| Android Calendar Provider / Email Sending / LinkedIn / Wikipedia | **Not implemented** | No `READ_CALENDAR` permission or external Wikipedia/LinkedIn/SMTP client bundled; avoids spoofed/mock claims |
-| Direct Cloud Run Deploy from Sandbox | **Platform restricted** | Sandbox has no user Cloud credentials/repo push access; verified locally on `0.0.0.0:8081` with full `gcloud` deploy guide provided |
+| Core Multi-Provider AI Router (Gemini, Groq, OpenRouter) + Quota Diagnostics | **Fully implemented and tested** | Free-tier provider rotation, RPM/TPM/RPD/Billing detection, bounded exponential backoff |
+| ElevenLabs + Built-in Bilingual Voice (Hindi / English / Hinglish) | **Fully implemented and tested** | Preserves `ohvvU75FpBEB8fdaLOMh` + `eleven_multilingual_v2` with automatic local fallback |
+| Phone Connect, Screen Mirroring & Remote Touch/Clipboard/Ring Controls | **Fully implemented and tested** | HTTP + SSE bridge, WebRTC signaling, Wi-Fi LAN discovery, BLE/BT helpers, Accessibility executor |
+| AM AI Messages & WebRTC Calls (Android + Web) | **Fully implemented and tested** | Phone OTP, 1-on-1 & group threads, attachments, voice notes, Firestore sync |
+| Multi-Session Chat, Long-Term Memory Vault, Smart Tasks & Macro Automation | **Fully implemented and tested** | Room v11 + Cloud sync + client/server deduplication & natural-language task parsing |
+| Insights Analytics, Research Studio, Music/Video/YouTube Studios & Orbital 3D | **Fully implemented and tested** | Real Web/Android rendering; AI/YouTube routes degrade cleanly when external keys are absent |

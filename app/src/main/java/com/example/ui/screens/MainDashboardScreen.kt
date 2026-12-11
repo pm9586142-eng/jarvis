@@ -45,8 +45,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.filled.CameraAlt
-import androidx.compose.material.icons.filled.Chat
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CloudSync
 import androidx.compose.material.icons.filled.Extension
@@ -72,7 +72,7 @@ import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.TaskAlt
 import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material.icons.filled.ViewInAr
-import androidx.compose.material.icons.filled.VolumeUp
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.DrawerValue
@@ -1755,7 +1755,7 @@ private fun HeroCommandCoreCard(
                     shape = RoundedCornerShape(10.dp),
                     border = BorderStroke(1.dp, tokens.accent.copy(alpha = 0.45f))
                 ) {
-                    Icon(Icons.Default.Chat, contentDescription = "Open Neural Chat", tint = tokens.accentBright, modifier = Modifier.size(16.dp))
+                    Icon(Icons.AutoMirrored.Filled.Chat, contentDescription = "Open Neural Chat", tint = tokens.accentBright, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(6.dp))
                     Text("Neural Chat", color = tokens.accentBright, fontSize = 11.5.sp)
                 }
@@ -1831,7 +1831,7 @@ private fun HeroCommandCoreCard(
                                 .testTag("briefing_speak_btn"),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Icon(Icons.Default.VolumeUp, contentDescription = "Read aloud", tint = tokens.accentBright, modifier = Modifier.size(14.dp))
+                            Icon(Icons.AutoMirrored.Filled.VolumeUp, contentDescription = "Read aloud", tint = tokens.accentBright, modifier = Modifier.size(14.dp))
                             Spacer(modifier = Modifier.width(4.dp))
                             Text("Speak", color = tokens.accentBright, fontSize = 10.sp, fontFamily = FontFamily.Monospace)
                         }

@@ -54,9 +54,9 @@ class VoiceAssistantTest {
 
     @Test
     fun resolveTtsLocale_detectsHindiHinglishGujaratiAndEnglish() {
-        assertEquals(Locale("hi", "IN"), SpeechFormatter.resolveTtsLocale("नमस्ते सर, क्या हाल हैं?", JarvisLanguage.ENGLISH))
-        assertEquals(Locale("gu", "IN"), SpeechFormatter.resolveTtsLocale("નમસ્તે સર", JarvisLanguage.ENGLISH))
-        assertEquals(Locale("en", "IN"), SpeechFormatter.resolveTtsLocale("System ready hai, Sir.", JarvisLanguage.HINGLISH))
+        assertEquals(Locale.forLanguageTag("hi-IN"), SpeechFormatter.resolveTtsLocale("नमस्ते सर, क्या हाल हैं?", JarvisLanguage.ENGLISH))
+        assertEquals(Locale.forLanguageTag("gu-IN"), SpeechFormatter.resolveTtsLocale("નમસ્તે સર", JarvisLanguage.ENGLISH))
+        assertEquals(Locale.forLanguageTag("en-IN"), SpeechFormatter.resolveTtsLocale("System ready hai, Sir.", JarvisLanguage.HINGLISH))
         assertEquals(Locale.UK, SpeechFormatter.resolveTtsLocale("All systems nominal, Sir.", JarvisLanguage.ENGLISH))
     }
 
@@ -74,7 +74,7 @@ class VoiceAssistantTest {
         assertTrue(segments.size >= 3)
         assertEquals("en", segments[0].locale.language)
         assertTrue(segments[0].pauseAfterMs >= 240L)
-        val hindiSeg = segments.firstOrNull { it.locale == Locale("hi", "IN") }
+        val hindiSeg = segments.firstOrNull { it.locale == Locale.forLanguageTag("hi-IN") }
         assertTrue(hindiSeg != null && hindiSeg.text.contains("नमस्ते सर"))
         assertEquals(0L, segments.last().pauseAfterMs)
     }

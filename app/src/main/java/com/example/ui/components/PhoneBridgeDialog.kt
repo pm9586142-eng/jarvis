@@ -22,16 +22,16 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.BluetoothSearching
+import androidx.compose.material.icons.automirrored.filled.ScreenShare
+import androidx.compose.material.icons.automirrored.filled.StopScreenShare
 import androidx.compose.material.icons.filled.AccessibilityNew
 import androidx.compose.material.icons.filled.Bluetooth
-import androidx.compose.material.icons.filled.BluetoothSearching
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.LinkOff
-import androidx.compose.material.icons.filled.ScreenShare
 import androidx.compose.material.icons.filled.Smartphone
 import androidx.compose.material.icons.filled.Stop
-import androidx.compose.material.icons.filled.StopScreenShare
 import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material.icons.filled.WifiFind
 import androidx.compose.material3.Button
@@ -504,7 +504,7 @@ private fun PairingTabContent(
                     .height(48.dp)
                     .testTag("phone_start_mirror_btn")
             ) {
-                Icon(Icons.Default.ScreenShare, contentDescription = null, modifier = Modifier.size(18.dp))
+                Icon(Icons.AutoMirrored.Filled.ScreenShare, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(modifier = Modifier.width(8.dp))
                 Text("SHARE PHONE SCREEN", fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
             }
@@ -519,7 +519,7 @@ private fun PairingTabContent(
                     .height(48.dp)
                     .testTag("phone_stop_mirror_btn")
             ) {
-                Icon(Icons.Default.StopScreenShare, contentDescription = null, modifier = Modifier.size(18.dp))
+                Icon(Icons.AutoMirrored.Filled.StopScreenShare, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(modifier = Modifier.width(8.dp))
                 Text("STOP SCREEN SHARING", fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
             }
@@ -944,7 +944,7 @@ private fun BluetoothTabContent(
                 .height(48.dp)
                 .testTag("bt_scan_nearby_btn")
         ) {
-            Icon(Icons.Default.BluetoothSearching, contentDescription = null, modifier = Modifier.size(16.dp))
+            Icon(Icons.AutoMirrored.Filled.BluetoothSearching, contentDescription = null, modifier = Modifier.size(16.dp))
             Spacer(modifier = Modifier.width(6.dp))
             Text(
                 text = if (bluetoothState.isScanning) "STOP SCAN" else "SCAN NEARBY BT",

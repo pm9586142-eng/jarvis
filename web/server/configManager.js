@@ -296,6 +296,12 @@ export function verifyAdminToken(req, res, next) {
   const expectedToken = (process.env.APP_ACCESS_TOKEN || '').trim();
 
   if (!expectedToken || expectedToken.toLowerCase() === 'unset') {
+    if (process.env.VERCEL === '1' && process.env.NODE_ENV === 'production') {
+      return res.status(403).json({
+        code: 'ADMIN_TOKEN_NOT_CONFIGURED',
+        error: 'Admin configuration mutation requires APP_ACCESS_TOKEN in hosted production.',
+      });
+    }
     return next();
   }
 

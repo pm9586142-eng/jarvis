@@ -1,9 +1,9 @@
 package com.example.agents
 
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.EventNote
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Build
-import androidx.compose.material.icons.filled.EventNote
 import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.TravelExplore
 import androidx.compose.ui.graphics.Color
@@ -57,7 +57,7 @@ enum class JarvisAgent(
             JARVIS_PRIME -> Icons.Default.AutoAwesome
             VERONICA_RESEARCH -> Icons.Default.TravelExplore
             DUM_E_ENGINEER -> Icons.Default.Build
-            FRIDAY_COORDINATOR -> Icons.Default.EventNote
+            FRIDAY_COORDINATOR -> Icons.AutoMirrored.Filled.EventNote
             HOMER_DIAGNOSTICS -> Icons.Default.Memory
         }
 }
