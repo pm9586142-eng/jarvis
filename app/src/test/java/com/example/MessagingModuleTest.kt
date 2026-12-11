@@ -1,6 +1,8 @@
 package com.example
 
 import com.example.messaging.MessagingPublicProfile
+import com.example.messaging.MessagingRepository
+import com.example.messaging.MessagingThemePreference
 import com.example.messaging.MessagingVoiceIntent
 import com.example.messaging.PhoneNumberUtils
 import org.junit.Assert.assertEquals
@@ -32,9 +34,34 @@ class MessagingModuleTest {
     }
 
     @Test
-    fun maskPhoneNumber_preservesPrefixAndLast4() {
-        assertEquals("+91••••3210", PhoneNumberUtils.maskPhoneNumber("+919876543210"))
-        assertEquals("1234", PhoneNumberUtils.maskPhoneNumber("1234"))
+    fun maskEmailAddress_masksLocalPartWhilePreservingDomain() {
+        assertEquals("ra•••@gmail.com", PhoneNumberUtils.maskEmailAddress("rahul@gmail.com"))
+        assertEquals("a•••@am.ai", PhoneNumberUtils.maskEmailAddress("A@AM.AI"))
+        assertEquals("", PhoneNumberUtils.maskEmailAddress(""))
+    }
+
+    @Test
+    fun formatFileSize_andCallDuration_formatCleanly() {
+        assertEquals("420 B", PhoneNumberUtils.formatFileSize(420L))
+        assertEquals("512 KB", PhoneNumberUtils.formatFileSize(512L * 1024L))
+        assertEquals("1.8 MB", PhoneNumberUtils.formatFileSize((1.8 * 1024 * 1024).toLong()))
+        assertEquals("00:12", PhoneNumberUtils.formatCallDuration(12L))
+        assertEquals("03:05", PhoneNumberUtils.formatCallDuration(185L))
+        assertEquals("3 min", PhoneNumberUtils.formatCompactCallDuration(185L))
+    }
+
+    @Test
+    fun messagingThemePreference_andMimeAllowlist_enforceValidValues() {
+        assertEquals(MessagingThemePreference.DARK, MessagingThemePreference.fromString("dark"))
+        assertEquals(MessagingThemePreference.LIGHT, MessagingThemePreference.fromString("LIGHT"))
+        assertEquals(MessagingThemePreference.SYSTEM, MessagingThemePreference.fromString(null))
+
+        assertTrue(MessagingRepository.isAllowedAttachmentMime("image/png"))
+        assertTrue(MessagingRepository.isAllowedAttachmentMime("application/pdf"))
+        assertTrue(MessagingRepository.isAllowedAttachmentMime("audio/mp4"))
+        assertTrue(MessagingRepository.isAllowedAttachmentMime("video/mp4"))
+        assertFalse(MessagingRepository.isAllowedAttachmentMime("application/x-msdownload"))
+        assertFalse(MessagingRepository.isAllowedAttachmentMime(""))
     }
 
     @Test

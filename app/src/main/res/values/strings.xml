@@ -140,17 +140,22 @@
     <string name="voice_mode_state_disabled">DISABLED</string>
     <string name="voice_mode_toast_dismiss_desc">Dismiss mode update notice</string>
     <string name="messages_title">AM AI Messages</string>
-    <string name="messages_subtitle">Real-time encrypted-transport internet messaging across Android &amp; Web</string>
+    <string name="messages_subtitle">Private 1-to-1 chat, file sharing, and HD calls across Android &amp; Web</string>
     <string name="messages_notif_channel_name">AM AI Messages</string>
-    <string name="messages_notif_channel_desc">Real-time 1:1 and group message alerts for AM AI Messages</string>
-    <string name="messages_search_placeholder">Search contacts or chats…</string>
+    <string name="messages_notif_channel_desc">Real-time 1:1 message and call alerts for AM AI Messages</string>
+    <string name="messages_search_placeholder">Search chats…</string>
+    <string name="messages_search_directory_placeholder">Search AM AI users by name or email…</string>
+    <string name="messages_search_calls_placeholder">Search call history…</string>
+    <string name="messages_tab_chats">Chats</string>
+    <string name="messages_tab_contacts">Contacts</string>
+    <string name="messages_tab_calls">Calls</string>
+    <string name="messages_settings_title">Settings</string>
+    <string name="messages_find_users_desc">Find AM AI users</string>
+    <string name="messages_recent_calls">Recent Calls</string>
     <string name="messages_new_chat">New Chat</string>
-    <string name="messages_new_group">New Group</string>
+    <string name="messages_new_call">New Call</string>
     <string name="messages_privacy_settings">Privacy Settings</string>
-    <string name="messages_phone_verify_title">Link Verified Mobile Number</string>
-    <string name="messages_phone_verify_subtitle">Verify your mobile number via OTP to discover and message other AM AI users.</string>
-    <string name="messages_unregistered_notice">This number is not registered with AM AI.</string>
-    <string name="messages_invite_action">Share Invite</string>
+    <string name="messages_thread_privacy_banner">This chat is between AM AI users and can only be accessed by the conversation participants.</string>
     <string name="messages_voice_confirm_title">CONFIRM VOICE MESSAGE</string>
     <string name="messages_voice_confirm_send">Confirm &amp; Send</string>
     <string name="messages_voice_confirm_cancel">Cancel</string>
@@ -160,6 +165,5 @@
     <string name="messages_send_desc">Send message</string>
     <string name="messages_voice_call_desc">Start voice call</string>
     <string name="messages_video_call_desc">Start video call</string>
-    <string name="messages_group_info_desc">Group info and members</string>
     <string name="messages_back_desc">Back to conversations</string>
 </resources>

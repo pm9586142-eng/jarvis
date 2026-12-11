@@ -14,6 +14,13 @@
       "fields": [
         { "fieldPath": "clientCreatedAtMillis", "order": "ASCENDING" }
       ]
+    },
+    {
+      "collectionGroup": "userDirectory",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "displayNameLower", "order": "ASCENDING" }
+      ]
     }
   ],
   "fieldOverrides": []

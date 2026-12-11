@@ -8,7 +8,9 @@ import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.ListenerRegistration
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -57,6 +59,7 @@ class MessagingWebRtcManager(
 
     private var callListener: ListenerRegistration? = null
     private var candidatesListener: ListenerRegistration? = null
+    private var ringTimeoutJob: Job? = null
 
     private val _activeCall = MutableStateFlow<CallSignalingSession?>(null)
     val activeCall: StateFlow<CallSignalingSession?> = _activeCall.asStateFlow()
@@ -69,6 +72,9 @@ class MessagingWebRtcManager(
 
     private val _isSpeakerOn = MutableStateFlow(true)
     val isSpeakerOn: StateFlow<Boolean> = _isSpeakerOn.asStateFlow()
+
+    private val _connectionHealth = MutableStateFlow(CallConnectionHealth.CONNECTING)
+    val connectionHealth: StateFlow<CallConnectionHealth> = _connectionHealth.asStateFlow()
 
     private val _callError = MutableStateFlow<String?>(null)
     val callError: StateFlow<String?> = _callError.asStateFlow()
@@ -122,26 +128,19 @@ class MessagingWebRtcManager(
         _isMuted.value = false
         _isVideoEnabled.value = callType == CallType.VIDEO
         _isSpeakerOn.value = callType == CallType.VIDEO
+        _connectionHealth.value = CallConnectionHealth.CONNECTING
         _callError.value = null
         configureAudioRouting(speaker = callType == CallType.VIDEO)
 
         scope.launch {
             try {
                 ensureInitialized()
-                val pc = createPeerConnection(conversation.id, callId = "", isCaller = true, myUid = myUid)
-                    ?: throw IllegalStateException("Unable to initialize WebRTC peer connection.")
-                peerConnection = pc
-
-                setupLocalMedia(callType == CallType.VIDEO, pc)
-
+                val iceServers = repository.fetchIceServers()
                 val callId = "call_${System.currentTimeMillis()}_${(1000..9999).random()}"
                 val callRef = db.collection("conversations").document(conversation.id)
                     .collection("calls").document(callId)
 
-                // Re-bind ICE callback to actual callId
-                peerConnection?.close()
-                cleanupMediaTracksOnly()
-                val realPc = createPeerConnection(conversation.id, callId, isCaller = true, myUid = myUid)
+                val realPc = createPeerConnection(conversation.id, callId, isCaller = true, myUid = myUid, iceServers = iceServers)
                     ?: throw IllegalStateException("Unable to create WebRTC peer connection.")
                 peerConnection = realPc
                 setupLocalMedia(callType == CallType.VIDEO, realPc)
@@ -180,11 +179,23 @@ class MessagingWebRtcManager(
                     )
                 ).await()
 
+                ringTimeoutJob?.cancel()
+                ringTimeoutJob = scope.launch {
+                    delay(45_000L)
+                    val current = _activeCall.value
+                    if (current != null && current.id == callId && current.status == CallStatus.RINGING) {
+                        endOrDeclineCall(conversation, current, CallStatus.MISSED, callerName)
+                    }
+                }
+
                 callListener = callRef.addSnapshotListener { snap, _ ->
                     if (snap == null || !snap.exists()) return@addSnapshotListener
                     val status = CallStatus.fromString(snap.getString("status"))
                     val answerSdp = snap.getString("answerSdp")
                     val endedAt = snap.getLong("endedAtMillis")
+                    if (status != CallStatus.RINGING) {
+                        ringTimeoutJob?.cancel()
+                    }
                     _activeCall.value = _activeCall.value?.copy(
                         status = status,
                         answerSdp = answerSdp,
@@ -221,6 +232,7 @@ class MessagingWebRtcManager(
             } catch (e: Exception) {
                 Log.e(TAG, "Outgoing call failed: ${e.message}")
                 _callError.value = e.message ?: "Unable to start call."
+                _connectionHealth.value = CallConnectionHealth.FAILED
                 cleanupCallResources()
             }
         }
@@ -235,13 +247,15 @@ class MessagingWebRtcManager(
         _isMuted.value = false
         _isVideoEnabled.value = call.callType == CallType.VIDEO
         _isSpeakerOn.value = call.callType == CallType.VIDEO
+        _connectionHealth.value = CallConnectionHealth.CONNECTING
         _callError.value = null
         configureAudioRouting(speaker = call.callType == CallType.VIDEO)
 
         scope.launch {
             try {
                 ensureInitialized()
-                val pc = createPeerConnection(call.conversationId, call.id, isCaller = false, myUid = myUid)
+                val iceServers = repository.fetchIceServers()
+                val pc = createPeerConnection(call.conversationId, call.id, isCaller = false, myUid = myUid, iceServers = iceServers)
                     ?: throw IllegalStateException("Unable to initialize WebRTC peer connection.")
                 peerConnection = pc
                 setupLocalMedia(call.callType == CallType.VIDEO, pc)
@@ -294,6 +308,7 @@ class MessagingWebRtcManager(
             } catch (e: Exception) {
                 Log.e(TAG, "Accept incoming call failed: ${e.message}")
                 _callError.value = e.message ?: "Unable to answer call."
+                _connectionHealth.value = CallConnectionHealth.FAILED
                 cleanupCallResources()
             }
         }
@@ -306,6 +321,7 @@ class MessagingWebRtcManager(
         actorName: String
     ) {
         val db = repository.firestore
+        ringTimeoutJob?.cancel()
         cleanupCallResources()
         if (db == null || conversation == null) return
 
@@ -321,17 +337,25 @@ class MessagingWebRtcManager(
                         )
                     ).await()
 
-                val durationSec = ((System.currentTimeMillis() - call.startedAtMillis) / 1000L).coerceAtLeast(0L)
+                val durationSec = if (status == CallStatus.ENDED) {
+                    ((System.currentTimeMillis() - call.startedAtMillis) / 1000L).coerceAtLeast(1L)
+                } else {
+                    0L
+                }
                 val label = when (status) {
                     CallStatus.DECLINED -> if (call.callType == CallType.VIDEO) "Video call declined" else "Voice call declined"
                     CallStatus.MISSED -> if (call.callType == CallType.VIDEO) "Missed video call" else "Missed voice call"
-                    else -> "${if (call.callType == CallType.VIDEO) "Video" else "Voice"} call (${durationSec}s)"
+                    else -> "${if (call.callType == CallType.VIDEO) "Video" else "Voice"} call • ${PhoneNumberUtils.formatCallDuration(durationSec)}"
                 }
                 repository.sendChatMessage(
                     conversation = conversation,
                     senderName = actorName,
                     type = MessagingMessageType.CALL_LOG,
-                    text = label
+                    text = label,
+                    callId = call.id,
+                    callType = call.callType,
+                    callStatus = status,
+                    callDurationSec = durationSec
                 )
             }
         }
@@ -347,6 +371,12 @@ class MessagingWebRtcManager(
         val next = !_isVideoEnabled.value
         _isVideoEnabled.value = next
         videoTrack?.setEnabled(next)
+    }
+
+    fun switchCamera() {
+        runCatching {
+            videoCapturer?.switchCamera(null)
+        }
     }
 
     fun toggleSpeakerphone() {
@@ -402,13 +432,10 @@ class MessagingWebRtcManager(
         conversationId: String,
         callId: String,
         isCaller: Boolean,
-        myUid: String
+        myUid: String,
+        iceServers: List<PeerConnection.IceServer>
     ): PeerConnection? {
         val f = factory ?: return null
-        val iceServers = listOf(
-            PeerConnection.IceServer.builder("stun:stun.l.google.com:19302").createIceServer(),
-            PeerConnection.IceServer.builder("stun:stun1.l.google.com:19302").createIceServer()
-        )
         val config = PeerConnection.RTCConfiguration(iceServers)
         return f.createPeerConnection(config, object : PeerConnection.Observer {
             override fun onIceCandidate(candidate: IceCandidate?) {
@@ -442,7 +469,19 @@ class MessagingWebRtcManager(
             }
 
             override fun onSignalingChange(newState: PeerConnection.SignalingState?) {}
-            override fun onIceConnectionChange(newState: PeerConnection.IceConnectionState?) {}
+
+            override fun onIceConnectionChange(newState: PeerConnection.IceConnectionState?) {
+                val mapped = when (newState) {
+                    PeerConnection.IceConnectionState.CONNECTED,
+                    PeerConnection.IceConnectionState.COMPLETED -> CallConnectionHealth.CONNECTED
+                    PeerConnection.IceConnectionState.DISCONNECTED -> CallConnectionHealth.RECONNECTING
+                    PeerConnection.IceConnectionState.FAILED,
+                    PeerConnection.IceConnectionState.CLOSED -> CallConnectionHealth.FAILED
+                    else -> CallConnectionHealth.CONNECTING
+                }
+                _connectionHealth.value = mapped
+            }
+
             override fun onIceConnectionReceivingChange(receiving: Boolean) {}
             override fun onIceGatheringChange(newState: PeerConnection.IceGatheringState?) {}
             override fun onIceCandidatesRemoved(candidates: Array<out IceCandidate>?) {}
@@ -473,6 +512,8 @@ class MessagingWebRtcManager(
     }
 
     fun cleanupCallResources() {
+        ringTimeoutJob?.cancel()
+        ringTimeoutJob = null
         callListener?.remove()
         callListener = null
         candidatesListener?.remove()
@@ -482,6 +523,7 @@ class MessagingWebRtcManager(
         runCatching { peerConnection?.dispose() }
         peerConnection = null
         _activeCall.value = null
+        _connectionHealth.value = CallConnectionHealth.CONNECTING
         runCatching {
             val am = appContext.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
             if (am != null) am.mode = AudioManager.MODE_NORMAL

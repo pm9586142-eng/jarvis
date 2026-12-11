@@ -1,12 +1,12 @@
 package com.example.ui.screens.messages
 
-import android.app.Activity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
@@ -22,17 +22,27 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.CallMade
+import androidx.compose.material.icons.automirrored.filled.CallMissed
+import androidx.compose.material.icons.automirrored.filled.CallReceived
 import androidx.compose.material.icons.automirrored.filled.Chat
-import androidx.compose.material.icons.filled.Group
-import androidx.compose.material.icons.filled.GroupAdd
-import androidx.compose.material.icons.filled.PersonAdd
+import androidx.compose.material.icons.filled.AddComment
+import androidx.compose.material.icons.filled.Call
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.People
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Shield
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -42,307 +52,472 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.example.R
+import com.example.messaging.CallHistoryEntry
+import com.example.messaging.CallStatus
+import com.example.messaging.CallType
+import com.example.messaging.MessagesTab
 import com.example.messaging.MessagingConversation
 import com.example.messaging.MessagingPublicProfile
 import com.example.messaging.PhoneNumberUtils
-import com.example.messaging.PhoneVerificationStep
-import com.example.messaging.PrivateMessagingConfig
-import com.example.ui.theme.AtmosphericVioletGlow
-import com.example.ui.theme.LocalJarvisTokens
-import com.example.ui.theme.SentinelEmerald
+import com.example.messaging.UserDirectoryResult
 
 @Composable
 fun ConversationListPane(
+    activeTab: MessagesTab,
     conversations: List<MessagingConversation>,
     activeConversationId: String?,
     myUid: String,
-    publicProfile: MessagingPublicProfile?,
-    privateConfig: PrivateMessagingConfig?,
-    otpStep: PhoneVerificationStep,
-    otpPhoneE164: String,
-    otpError: String?,
+    directoryUsers: List<UserDirectoryResult>,
+    isSearchingUsers: Boolean,
+    callHistory: List<CallHistoryEntry>,
+    onSelectTab: (MessagesTab) -> Unit,
     onBackDashboard: () -> Unit,
     onSelectConversation: (String) -> Unit,
+    onSearchDirectory: (String) -> Unit,
+    onStartChatWithUser: (UserDirectoryResult) -> Unit,
+    onStartCallWithUser: (UserDirectoryResult, CallType) -> Unit,
+    onCallbackFromHistory: (String, CallType) -> Unit,
     onOpenNewChat: () -> Unit,
-    onOpenNewGroup: () -> Unit,
-    onOpenPrivacy: () -> Unit,
-    onSendOtp: (Activity, String, String) -> Unit,
-    onVerifyOtp: (String, String) -> Unit,
-    onResetOtp: () -> Unit,
+    onOpenSettingsTab: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val tokens = LocalJarvisTokens.current
+    val palette = LocalMessagesPalette.current
     var searchQuery by remember { mutableStateOf("") }
 
-    val filtered = remember(conversations, searchQuery, myUid) {
+    val filteredConversations = remember(conversations, searchQuery, myUid) {
         val q = searchQuery.trim().lowercase()
         if (q.isBlank()) conversations
         else conversations.filter { conv ->
-            val label = if (conv.type == "GROUP") {
-                conv.title
-            } else {
-                val peerUid = conv.participantUids.firstOrNull { it != myUid }
-                conv.participantProfiles[peerUid]?.displayName ?: "AM AI User"
-            }
-            label.lowercase().contains(q) || conv.lastMessageText.lowercase().contains(q)
+            val peerUid = conv.participantUids.firstOrNull { it != myUid }
+            val peerName = conv.participantProfiles[peerUid]?.displayName ?: "AM AI User"
+            val peerEmail = conv.participantProfiles[peerUid]?.emailMasked.orEmpty()
+            peerName.lowercase().contains(q) ||
+                peerEmail.lowercase().contains(q) ||
+                conv.lastMessageText.lowercase().contains(q)
         }
     }
 
-    Column(
+    val peerOnlineMap = remember(directoryUsers) {
+        directoryUsers.associate { user ->
+            user.uid to PhoneNumberUtils.isProfileEffectivelyOnline(
+                MessagingPublicProfile(
+                    uid = user.uid,
+                    online = user.online,
+                    lastHeartbeatAtMillis = user.lastHeartbeatAtMillis,
+                    showOnlineStatus = user.showOnlineStatus
+                )
+            )
+        }
+    }
+
+    Box(
         modifier = modifier
             .fillMaxSize()
-            .background(tokens.screenBg)
-            .padding(12.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+            .background(palette.screenBg)
     ) {
-        // Header Row
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            IconButton(
-                onClick = onBackDashboard,
+        Column(modifier = Modifier.fillMaxSize()) {
+            // Top Header matching AM AI Mobile reference
+            Row(
                 modifier = Modifier
-                    .size(48.dp)
-                    .testTag("messages_back_dashboard_btn")
+                    .fillMaxWidth()
+                    .background(palette.surfaceBg)
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                    contentDescription = "Back to Dashboard",
-                    tint = tokens.textPrimary
-                )
-            }
-            Column(modifier = Modifier.weight(1f)) {
+                IconButton(
+                    onClick = onBackDashboard,
+                    modifier = Modifier
+                        .size(48.dp)
+                        .testTag("messages_back_dashboard_btn")
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                        contentDescription = stringResource(R.string.messages_back_desc),
+                        tint = palette.textPrimary
+                    )
+                }
+
+                Box(
+                    modifier = Modifier
+                        .size(34.dp)
+                        .clip(CircleShape)
+                        .background(palette.emeraldPrimary),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "AM",
+                        color = Color.White,
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = 13.sp
+                    )
+                }
+
                 Text(
-                    text = stringResource(R.string.messages_title),
-                    color = tokens.textPrimary,
-                    fontSize = 18.sp,
+                    text = stringResource(R.string.app_name),
+                    color = palette.textPrimary,
+                    fontSize = 20.sp,
                     fontWeight = FontWeight.ExtraBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    modifier = Modifier.weight(1f)
                 )
-                Text(
-                    text = "ENCRYPTED TRANSPORT • REAL-TIME SYNC",
-                    color = tokens.accentBright,
-                    fontSize = 9.5.sp,
-                    fontFamily = FontFamily.Monospace
-                )
+
+                IconButton(
+                    onClick = onOpenNewChat,
+                    modifier = Modifier
+                        .size(48.dp)
+                        .testTag("messages_header_new_chat_btn")
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Search,
+                        contentDescription = stringResource(R.string.messages_find_users_desc),
+                        tint = palette.textPrimary
+                    )
+                }
+
+                IconButton(
+                    onClick = onOpenSettingsTab,
+                    modifier = Modifier
+                        .size(48.dp)
+                        .testTag("messages_header_settings_btn")
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Settings,
+                        contentDescription = stringResource(R.string.messages_settings_title),
+                        tint = palette.textPrimary
+                    )
+                }
             }
-            IconButton(
-                onClick = onOpenNewGroup,
+
+            // Rounded Pill Search Bar
+            OutlinedTextField(
+                value = searchQuery,
+                onValueChange = { next ->
+                    searchQuery = next
+                    if (activeTab == MessagesTab.CONTACTS) {
+                        onSearchDirectory(next)
+                    }
+                },
+                leadingIcon = {
+                    Icon(Icons.Default.Search, contentDescription = null, tint = palette.textMuted)
+                },
+                trailingIcon = {
+                    if (searchQuery.isNotBlank()) {
+                        IconButton(onClick = {
+                            searchQuery = ""
+                            if (activeTab == MessagesTab.CONTACTS) onSearchDirectory("")
+                        }) {
+                            Icon(Icons.Default.Close, contentDescription = "Clear search", tint = palette.textMuted)
+                        }
+                    }
+                },
+                placeholder = {
+                    Text(
+                        text = when (activeTab) {
+                            MessagesTab.CONTACTS -> stringResource(R.string.messages_search_directory_placeholder)
+                            MessagesTab.CALLS -> stringResource(R.string.messages_search_calls_placeholder)
+                            else -> stringResource(R.string.messages_search_placeholder)
+                        },
+                        fontSize = 13.sp,
+                        color = palette.textMuted
+                    )
+                },
+                singleLine = true,
+                shape = RoundedCornerShape(24.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedContainerColor = palette.filterPillInactiveBg,
+                    unfocusedContainerColor = palette.filterPillInactiveBg,
+                    focusedBorderColor = palette.emeraldPrimary,
+                    unfocusedBorderColor = Color.Transparent,
+                    focusedTextColor = palette.textPrimary,
+                    unfocusedTextColor = palette.textPrimary
+                ),
                 modifier = Modifier
-                    .size(48.dp)
-                    .testTag("messages_new_group_btn")
-            ) {
-                Icon(
-                    imageVector = Icons.Default.GroupAdd,
-                    contentDescription = stringResource(R.string.messages_new_group),
-                    tint = AtmosphericVioletGlow
-                )
-            }
-            IconButton(
-                onClick = onOpenPrivacy,
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 6.dp)
+                    .testTag("messages_search_input")
+            )
+
+            // Quick Filter Pills (Chats | Contacts | Calls)
+            Row(
                 modifier = Modifier
-                    .size(48.dp)
-                    .testTag("messages_privacy_btn")
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Icon(
-                    imageVector = Icons.Default.Shield,
-                    contentDescription = stringResource(R.string.messages_privacy_settings),
-                    tint = tokens.accentBright
+                FilterPillChip(
+                    label = stringResource(R.string.messages_tab_chats),
+                    icon = Icons.AutoMirrored.Filled.Chat,
+                    selected = activeTab == MessagesTab.CHATS,
+                    onClick = { onSelectTab(MessagesTab.CHATS) },
+                    modifier = Modifier.testTag("filter_pill_chats")
+                )
+                FilterPillChip(
+                    label = stringResource(R.string.messages_tab_contacts),
+                    icon = Icons.Default.People,
+                    selected = activeTab == MessagesTab.CONTACTS,
+                    onClick = { onSelectTab(MessagesTab.CONTACTS) },
+                    modifier = Modifier.testTag("filter_pill_contacts")
+                )
+                FilterPillChip(
+                    label = stringResource(R.string.messages_tab_calls),
+                    icon = Icons.Default.Call,
+                    selected = activeTab == MessagesTab.CALLS,
+                    onClick = { onSelectTab(MessagesTab.CALLS) },
+                    modifier = Modifier.testTag("filter_pill_calls")
                 )
             }
-        }
 
-        // Phone verification banner or verified badge
-        PhoneVerificationCard(
-            phoneVerified = publicProfile?.phoneVerified == true,
-            verifiedPhoneE164 = privateConfig?.phoneNumberE164.orEmpty(),
-            otpStep = otpStep,
-            otpPhoneE164 = otpPhoneE164,
-            otpError = otpError,
-            onSendOtp = onSendOtp,
-            onVerifyCode = onVerifyOtp,
-            onResetOtp = onResetOtp
-        )
+            HorizontalDivider(color = palette.dividerColor)
 
-        // Search Bar
-        OutlinedTextField(
-            value = searchQuery,
-            onValueChange = { searchQuery = it },
-            leadingIcon = {
-                Icon(Icons.Default.Search, contentDescription = null, tint = tokens.textMuted)
-            },
-            placeholder = { Text(stringResource(R.string.messages_search_placeholder), fontSize = 13.sp) },
-            singleLine = true,
-            shape = RoundedCornerShape(14.dp),
-            modifier = Modifier
-                .fillMaxWidth()
-                .testTag("messages_search_input")
-        )
-
-        // Conversation List
-        LazyColumn(
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            if (filtered.isEmpty()) {
-                item(key = "empty_conversations") {
-                    Column(
+            // Tab Body
+            when (activeTab) {
+                MessagesTab.CHATS -> {
+                    LazyColumn(
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(tokens.glassBg)
-                            .border(1.dp, tokens.glassBorder, RoundedCornerShape(16.dp))
-                            .padding(24.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                            .weight(1f)
+                            .fillMaxWidth(),
+                        contentPadding = PaddingValues(vertical = 4.dp)
                     ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.Chat,
-                            contentDescription = null,
-                            tint = tokens.accentBright,
-                            modifier = Modifier.size(36.dp)
-                        )
-                        Text(
-                            text = if (searchQuery.isNotBlank()) "No matching conversations" else "No AM AI Messages yet",
-                            color = tokens.textPrimary,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 14.sp
-                        )
-                        Text(
-                            text = "Tap New Chat below to look up any registered mobile number and start messaging.",
-                            color = tokens.textMuted,
-                            fontSize = 12.sp
-                        )
+                        if (filteredConversations.isEmpty()) {
+                            item(key = "empty_chats") {
+                                EmptyListCard(
+                                    title = if (searchQuery.isNotBlank()) "No matching chats" else "No AM AI chats yet",
+                                    subtitle = "Search registered AM AI users by name or email to start a private 1-to-1 chat.",
+                                    ctaLabel = stringResource(R.string.messages_new_chat),
+                                    onCtaClick = onOpenNewChat
+                                )
+                            }
+                        } else {
+                            items(filteredConversations, key = { it.id }) { conv ->
+                                val peerUid = conv.participantUids.firstOrNull { it != myUid }.orEmpty()
+                                val summary = conv.participantProfiles[peerUid]
+                                val displayName = summary?.displayName?.takeIf { it.isNotBlank() } ?: "AM AI User"
+                                val avatarUrl = summary?.avatarUrl.orEmpty()
+                                val unread = conv.unreadCounts[myUid] ?: 0
+                                val isOnline = peerOnlineMap[peerUid] == true
+                                val isSelected = conv.id == activeConversationId
+
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .defaultMinSize(minHeight = 72.dp)
+                                        .background(if (isSelected) palette.emeraldSoftBg else Color.Transparent)
+                                        .clickable { onSelectConversation(conv.id) }
+                                        .padding(horizontal = 16.dp, vertical = 10.dp)
+                                        .testTag("conversation_row_${conv.id}"),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    AvatarWithOnlineDot(
+                                        name = displayName,
+                                        avatarUrl = avatarUrl,
+                                        isOnline = isOnline,
+                                        sizeDp = 50
+                                    )
+
+                                    Column(
+                                        modifier = Modifier.weight(1f),
+                                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Text(
+                                                text = displayName,
+                                                color = palette.textPrimary,
+                                                fontWeight = FontWeight.Bold,
+                                                fontSize = 15.sp,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                            Spacer(Modifier.width(8.dp))
+                                            Text(
+                                                text = PhoneNumberUtils.formatCompactTime(conv.lastMessageAtMillis),
+                                                color = if (unread > 0) palette.emeraldPrimary else palette.textMuted,
+                                                fontSize = 11.5.sp,
+                                                fontWeight = if (unread > 0) FontWeight.SemiBold else FontWeight.Normal
+                                            )
+                                        }
+
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            val previewPrefix = when (conv.lastMessageType) {
+                                                "IMAGE" -> "Photo • "
+                                                "VIDEO" -> "Video • "
+                                                "DOCUMENT" -> "📎 "
+                                                "VOICE", "AUDIO" -> "🎤 "
+                                                "CALL_LOG" -> "📞 "
+                                                else -> ""
+                                            }
+                                            val previewText = if (conv.lastMessageText.isBlank()) {
+                                                "Tap to send a message"
+                                            } else if (conv.lastMessageText.startsWith(previewPrefix.trim())) {
+                                                conv.lastMessageText
+                                            } else {
+                                                "$previewPrefix${conv.lastMessageText}"
+                                            }
+                                            Text(
+                                                text = previewText,
+                                                color = if (unread > 0) palette.textPrimary else palette.textMuted,
+                                                fontSize = 13.sp,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                            if (unread > 0) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .padding(start = 8.dp)
+                                                        .defaultMinSize(minWidth = 22.dp, minHeight = 22.dp)
+                                                        .clip(CircleShape)
+                                                        .background(palette.unreadBadgeBg)
+                                                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                                                    contentAlignment = Alignment.Center
+                                                ) {
+                                                    Text(
+                                                        text = if (unread > 99) "99+" else unread.toString(),
+                                                        color = palette.unreadBadgeText,
+                                                        fontSize = 11.sp,
+                                                        fontWeight = FontWeight.Bold
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
-            } else {
-                items(filtered, key = { it.id }) { conv ->
-                    val isGroup = conv.type == "GROUP"
-                    val peerUid = if (!isGroup) conv.participantUids.firstOrNull { it != myUid } else null
-                    val peerSummary = peerUid?.let { conv.participantProfiles[it] }
-                    val displayName = if (isGroup) conv.title.ifBlank { "Group Chat" } else (peerSummary?.displayName ?: "AM AI User")
-                    val avatarUrl = if (isGroup) conv.photoUrl else peerSummary?.avatarUrl.orEmpty()
-                    val unread = conv.unreadCounts[myUid] ?: 0
-                    val selected = conv.id == activeConversationId
 
-                    Row(
+                MessagesTab.CONTACTS -> {
+                    val q = searchQuery.trim().lowercase()
+                    val filteredDir = remember(directoryUsers, q) {
+                        if (q.isBlank()) directoryUsers
+                        else directoryUsers.filter {
+                            it.displayName.lowercase().contains(q) ||
+                                it.emailMasked.lowercase().contains(q) ||
+                                it.bio.lowercase().contains(q)
+                        }
+                    }
+
+                    LazyColumn(
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .defaultMinSize(minHeight = 68.dp)
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(
-                                if (selected) tokens.accent.copy(alpha = 0.16f) else tokens.glassBg
-                            )
-                            .border(
-                                1.dp,
-                                if (selected) tokens.accentBright.copy(alpha = 0.65f) else tokens.glassBorder,
-                                RoundedCornerShape(14.dp)
-                            )
-                            .clickable { onSelectConversation(conv.id) }
-                            .padding(horizontal = 12.dp, vertical = 10.dp)
-                            .testTag("conversation_row_${conv.id}"),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            .weight(1f)
+                            .fillMaxWidth(),
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        // Avatar with Neon Ring
-                        Box(
-                            modifier = Modifier
-                                .size(46.dp)
-                                .clip(CircleShape)
-                                .background(
-                                    Brush.linearGradient(
-                                        listOf(tokens.accent.copy(alpha = 0.35f), AtmosphericVioletGlow.copy(alpha = 0.35f))
-                                    )
-                                )
-                                .border(1.5.dp, tokens.accentBright.copy(alpha = 0.6f), CircleShape),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            if (avatarUrl.isNotBlank()) {
-                                AsyncImage(
-                                    model = avatarUrl,
-                                    contentDescription = displayName,
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier.fillMaxSize().clip(CircleShape)
-                                )
-                            } else if (isGroup) {
-                                Icon(Icons.Default.Group, contentDescription = displayName, tint = tokens.accentBright, modifier = Modifier.size(22.dp))
-                            } else {
+                        item(key = "directory_header") {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
                                 Text(
-                                    text = displayName.take(2).uppercase(),
-                                    color = tokens.textPrimary,
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 14.sp
+                                    text = "AM AI Directory (${filteredDir.size})",
+                                    color = palette.textMuted,
+                                    fontSize = 12.5.sp,
+                                    fontWeight = FontWeight.SemiBold
                                 )
+                                if (isSearchingUsers) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(16.dp),
+                                        strokeWidth = 2.dp,
+                                        color = palette.emeraldPrimary
+                                    )
+                                }
                             }
                         }
 
-                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = displayName,
-                                    color = tokens.textPrimary,
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 14.sp,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f)
-                                )
-                                Spacer(Modifier.width(6.dp))
-                                Text(
-                                    text = PhoneNumberUtils.formatCompactTime(conv.lastMessageAtMillis),
-                                    color = if (unread > 0) tokens.accentBright else tokens.textMuted,
-                                    fontSize = 10.5.sp,
-                                    fontFamily = FontFamily.Monospace
+                        if (filteredDir.isEmpty() && !isSearchingUsers) {
+                            item(key = "empty_contacts") {
+                                EmptyListCard(
+                                    title = "No AM AI users found",
+                                    subtitle = "Registered AM AI accounts appear here. Search by full name or email address.",
+                                    ctaLabel = "Refresh Directory",
+                                    onCtaClick = { onSearchDirectory(searchQuery) }
                                 )
                             }
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = conv.lastMessageText.ifBlank { "Tap to start chatting..." },
-                                    color = if (unread > 0) tokens.textPrimary else tokens.textMuted,
-                                    fontSize = 12.sp,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f)
+                        } else {
+                            items(filteredDir, key = { it.uid }) { user ->
+                                val isOnline = PhoneNumberUtils.isProfileEffectivelyOnline(
+                                    MessagingPublicProfile(
+                                        uid = user.uid,
+                                        online = user.online,
+                                        lastHeartbeatAtMillis = user.lastHeartbeatAtMillis,
+                                        showOnlineStatus = user.showOnlineStatus
+                                    )
                                 )
-                                if (unread > 0) {
-                                    Box(
-                                        modifier = Modifier
-                                            .padding(start = 8.dp)
-                                            .clip(CircleShape)
-                                            .background(AtmosphericVioletGlow)
-                                            .padding(horizontal = 7.dp, vertical = 2.dp),
-                                        contentAlignment = Alignment.Center
-                                    ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .background(palette.surfaceBg)
+                                        .border(1.dp, palette.dividerColor, RoundedCornerShape(14.dp))
+                                        .clickable { onStartChatWithUser(user) }
+                                        .padding(horizontal = 12.dp, vertical = 10.dp)
+                                        .testTag("contact_row_${user.uid}"),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    AvatarWithOnlineDot(
+                                        name = user.displayName,
+                                        avatarUrl = user.avatarUrl,
+                                        isOnline = isOnline,
+                                        sizeDp = 46
+                                    )
+                                    Column(modifier = Modifier.weight(1f)) {
                                         Text(
-                                            text = if (unread > 99) "99+" else unread.toString(),
-                                            color = Color.White,
-                                            fontSize = 10.5.sp,
-                                            fontWeight = FontWeight.Bold
+                                            text = user.displayName,
+                                            color = palette.textPrimary,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 14.5.sp,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = user.emailMasked.ifBlank { user.bio.ifBlank { "AM AI User" } },
+                                            color = palette.textMuted,
+                                            fontSize = 12.sp,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    IconButton(
+                                        onClick = { onStartCallWithUser(user, CallType.AUDIO) },
+                                        modifier = Modifier.size(44.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Call,
+                                            contentDescription = "Voice call ${user.displayName}",
+                                            tint = palette.emeraldPrimary
+                                        )
+                                    }
+                                    IconButton(
+                                        onClick = { onStartCallWithUser(user, CallType.VIDEO) },
+                                        modifier = Modifier.size(44.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Videocam,
+                                            contentDescription = "Video call ${user.displayName}",
+                                            tint = palette.emeraldPrimary
                                         )
                                     }
                                 }
@@ -350,25 +525,299 @@ fun ConversationListPane(
                         }
                     }
                 }
+
+                MessagesTab.CALLS -> {
+                    val q = searchQuery.trim().lowercase()
+                    val filteredCalls = remember(callHistory, q) {
+                        if (q.isBlank()) callHistory
+                        else callHistory.filter { it.peerName.lowercase().contains(q) }
+                    }
+                    Column(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                        LazyColumn(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxWidth(),
+                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            item(key = "recent_calls_hdr") {
+                                Text(
+                                    text = stringResource(R.string.messages_recent_calls),
+                                    color = palette.textPrimary,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 15.sp
+                                )
+                            }
+                            if (filteredCalls.isEmpty()) {
+                                item(key = "empty_calls") {
+                                    EmptyListCard(
+                                        title = "No recent calls",
+                                        subtitle = "Start a HD voice or video call from any 1-to-1 AM AI conversation.",
+                                        ctaLabel = stringResource(R.string.messages_new_call),
+                                        onCtaClick = onOpenNewChat
+                                    )
+                                }
+                            } else {
+                                items(filteredCalls, key = { it.id }) { entry ->
+                                    val isMissed = entry.status == CallStatus.MISSED || entry.status == CallStatus.DECLINED
+                                    val dirIcon = when {
+                                        isMissed -> Icons.AutoMirrored.Filled.CallMissed
+                                        entry.isOutgoing -> Icons.AutoMirrored.Filled.CallMade
+                                        else -> Icons.AutoMirrored.Filled.CallReceived
+                                    }
+                                    val dirColor = if (isMissed) palette.alertCrimson else palette.emeraldPrimary
+                                    val dirLabel = when {
+                                        isMissed -> "Missed"
+                                        entry.callType == CallType.VIDEO -> "Video Call"
+                                        entry.isOutgoing -> "Outgoing"
+                                        else -> "Incoming"
+                                    }
+                                    val durLabel = PhoneNumberUtils.formatCompactCallDuration(entry.durationSec)
+
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .defaultMinSize(minHeight = 60.dp)
+                                            .clickable { onCallbackFromHistory(entry.conversationId, entry.callType) }
+                                            .testTag("call_history_row_${entry.id}"),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                    ) {
+                                        AvatarWithOnlineDot(
+                                            name = entry.peerName,
+                                            avatarUrl = entry.peerAvatarUrl,
+                                            isOnline = peerOnlineMap[entry.peerUid] == true,
+                                            sizeDp = 46
+                                        )
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = entry.peerName,
+                                                color = palette.textPrimary,
+                                                fontWeight = FontWeight.Bold,
+                                                fontSize = 15.sp,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                            ) {
+                                                Icon(
+                                                    imageVector = dirIcon,
+                                                    contentDescription = null,
+                                                    tint = dirColor,
+                                                    modifier = Modifier.size(14.dp)
+                                                )
+                                                Text(
+                                                    text = "$dirLabel • ${PhoneNumberUtils.formatCompactTime(entry.timestampMillis)}",
+                                                    color = palette.textMuted,
+                                                    fontSize = 12.sp,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
+                                        }
+                                        if (durLabel.isNotBlank()) {
+                                            Text(
+                                                text = durLabel,
+                                                color = palette.textMuted,
+                                                fontSize = 11.5.sp
+                                            )
+                                        }
+                                        IconButton(
+                                            onClick = { onCallbackFromHistory(entry.conversationId, entry.callType) },
+                                            modifier = Modifier
+                                                .size(44.dp)
+                                                .clip(CircleShape)
+                                                .background(palette.emeraldSoftBg)
+                                        ) {
+                                            Icon(
+                                                imageVector = if (entry.callType == CallType.VIDEO) Icons.Default.Videocam else Icons.Default.Call,
+                                                contentDescription = "Call back ${entry.peerName}",
+                                                tint = palette.emeraldPrimary,
+                                                modifier = Modifier.size(20.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // Full-width Emerald New Call CTA matching Image 2 Screen 3
+                        Button(
+                            onClick = onOpenNewChat,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = palette.emeraldPrimary,
+                                contentColor = Color.White
+                            ),
+                            shape = RoundedCornerShape(26.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 20.dp, vertical = 12.dp)
+                                .height(50.dp)
+                                .testTag("calls_new_call_btn")
+                        ) {
+                            Icon(Icons.Default.Call, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = stringResource(R.string.messages_new_call),
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 15.sp
+                            )
+                        }
+                    }
+                }
+
+                MessagesTab.SETTINGS -> {
+                    // Handled at MessagesScreen level
+                    Spacer(Modifier.weight(1f))
+                }
             }
         }
 
-        // Primary New Chat CTA matching neon Cosmic design
-        Button(
-            onClick = onOpenNewChat,
+        if (activeTab == MessagesTab.CHATS) {
+            FloatingActionButton(
+                onClick = onOpenNewChat,
+                containerColor = palette.emeraldPrimary,
+                contentColor = Color.White,
+                shape = CircleShape,
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(16.dp)
+                    .size(56.dp)
+                    .testTag("messages_new_chat_btn")
+            ) {
+                Icon(
+                    imageVector = Icons.Default.AddComment,
+                    contentDescription = stringResource(R.string.messages_new_chat)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun FilterPillChip(
+    label: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val palette = LocalMessagesPalette.current
+    Row(
+        modifier = modifier
+            .defaultMinSize(minHeight = 36.dp)
+            .clip(RoundedCornerShape(18.dp))
+            .background(if (selected) palette.emeraldPrimary else palette.filterPillInactiveBg)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 7.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp)
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = if (selected) Color.White else palette.textMuted,
+            modifier = Modifier.size(15.dp)
+        )
+        Text(
+            text = label,
+            color = if (selected) Color.White else palette.textPrimary,
+            fontSize = 12.5.sp,
+            fontWeight = FontWeight.SemiBold
+        )
+    }
+}
+
+@Composable
+fun AvatarWithOnlineDot(
+    name: String,
+    avatarUrl: String,
+    isOnline: Boolean,
+    sizeDp: Int = 46
+) {
+    val palette = LocalMessagesPalette.current
+    Box(modifier = Modifier.size(sizeDp.dp)) {
+        Box(
             modifier = Modifier
-                .fillMaxWidth()
-                .defaultMinSize(minHeight = 50.dp)
-                .testTag("messages_new_chat_btn"),
-            shape = RoundedCornerShape(14.dp),
-            colors = ButtonDefaults.buttonColors(
-                containerColor = AtmosphericVioletGlow,
-                contentColor = Color.White
-            )
+                .fillMaxSize()
+                .clip(CircleShape)
+                .background(palette.emeraldSoftBg)
+                .border(1.dp, palette.emeraldPrimary.copy(alpha = 0.35f), CircleShape),
+            contentAlignment = Alignment.Center
         ) {
-            Icon(Icons.Default.PersonAdd, contentDescription = null, modifier = Modifier.size(18.dp))
-            Spacer(Modifier.width(8.dp))
-            Text(stringResource(R.string.messages_new_chat), fontWeight = FontWeight.Bold, fontSize = 14.sp)
+            if (avatarUrl.isNotBlank()) {
+                AsyncImage(
+                    model = avatarUrl,
+                    contentDescription = name,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize().clip(CircleShape)
+                )
+            } else {
+                Text(
+                    text = name.trim().take(2).uppercase().ifBlank { "AM" },
+                    color = palette.emeraldPrimary,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = (sizeDp / 3).sp
+                )
+            }
+        }
+        if (isOnline) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .size(13.dp)
+                    .clip(CircleShape)
+                    .background(Color(0xFF22C55E))
+                    .border(2.dp, palette.surfaceBg, CircleShape)
+            )
+        }
+    }
+}
+
+@Composable
+private fun EmptyListCard(
+    title: String,
+    subtitle: String,
+    ctaLabel: String,
+    onCtaClick: () -> Unit
+) {
+    val palette = LocalMessagesPalette.current
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(20.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(palette.surfaceBg)
+            .border(1.dp, palette.dividerColor, RoundedCornerShape(16.dp))
+            .padding(22.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Icon(
+            imageVector = Icons.AutoMirrored.Filled.Chat,
+            contentDescription = null,
+            tint = palette.emeraldPrimary,
+            modifier = Modifier.size(36.dp)
+        )
+        Text(
+            text = title,
+            color = palette.textPrimary,
+            fontWeight = FontWeight.Bold,
+            fontSize = 15.sp
+        )
+        Text(
+            text = subtitle,
+            color = palette.textMuted,
+            fontSize = 12.5.sp
+        )
+        Spacer(Modifier.height(4.dp))
+        OutlinedButton(
+            onClick = onCtaClick,
+            shape = RoundedCornerShape(20.dp)
+        ) {
+            Text(ctaLabel, color = palette.emeraldPrimary, fontWeight = FontWeight.SemiBold)
         }
     }
 }

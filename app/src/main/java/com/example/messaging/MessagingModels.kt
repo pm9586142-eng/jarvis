@@ -1,7 +1,31 @@
 package com.example.messaging
 
+import android.net.Uri
 import androidx.annotation.Keep
 import com.google.firebase.firestore.IgnoreExtraProperties
+
+enum class MessagesTab {
+    CHATS,
+    CONTACTS,
+    CALLS,
+    SETTINGS
+}
+
+enum class MessagingThemePreference {
+    SYSTEM,
+    LIGHT,
+    DARK;
+
+    companion object {
+        fun fromString(raw: String?): MessagingThemePreference {
+            return when (raw?.trim()?.uppercase()) {
+                "LIGHT" -> LIGHT
+                "DARK" -> DARK
+                else -> SYSTEM
+            }
+        }
+    }
+}
 
 enum class MessagingMessageType {
     TEXT,
@@ -47,12 +71,11 @@ enum class CallStatus {
     }
 }
 
-enum class PhoneVerificationStep {
-    IDLE,
-    SENDING_CODE,
-    CODE_SENT,
-    VERIFYING,
-    VERIFIED
+enum class CallConnectionHealth {
+    CONNECTING,
+    CONNECTED,
+    RECONNECTING,
+    FAILED
 }
 
 data class CountryDialCode(
@@ -67,11 +90,13 @@ data class CountryDialCode(
 data class MessagingPublicProfile(
     val uid: String = "",
     val displayName: String = "AM AI User",
+    val displayNameLower: String = "",
     val avatarUrl: String = "",
+    val emailMasked: String = "",
     val phoneLast4: String = "",
     val phoneHash: String = "",
     val phoneVerified: Boolean = false,
-    val bio: String = "",
+    val bio: String = "Available on AM AI",
     val online: Boolean = false,
     val lastHeartbeatAtMillis: Long = 0L,
     val lastSeenAtMillis: Long = 0L,
@@ -84,6 +109,7 @@ data class MessagingPublicProfile(
 @IgnoreExtraProperties
 data class PrivateMessagingConfig(
     val userId: String = "",
+    val email: String = "",
     val phoneNumberE164: String = "",
     val countryCode: String = "+91",
     val phoneHash: String = "",
@@ -91,7 +117,21 @@ data class PrivateMessagingConfig(
     val showPreviews: Boolean = true,
     val showOnlineStatus: Boolean = true,
     val sendReadReceipts: Boolean = true,
-    val allowGroupInvites: Boolean = true
+    val themePreference: MessagingThemePreference = MessagingThemePreference.SYSTEM
+)
+
+@Keep
+@IgnoreExtraProperties
+data class UserDirectoryResult(
+    val uid: String = "",
+    val displayName: String = "AM AI User",
+    val emailMasked: String = "",
+    val avatarUrl: String = "",
+    val bio: String = "",
+    val online: Boolean = false,
+    val lastHeartbeatAtMillis: Long = 0L,
+    val lastSeenAtMillis: Long = 0L,
+    val showOnlineStatus: Boolean = true
 )
 
 @Keep
@@ -104,21 +144,12 @@ data class BlockedUserEntry(
     val createdAtMillis: Long = 0L
 )
 
-data class PhoneLookupResult(
-    val registered: Boolean,
-    val uid: String = "",
-    val displayName: String = "",
-    val avatarUrl: String = "",
-    val phoneLast4: String = "",
-    val phoneE164: String = "",
-    val phoneHash: String = ""
-)
-
 @Keep
 @IgnoreExtraProperties
 data class ParticipantSummary(
     val displayName: String = "AM AI User",
     val avatarUrl: String = "",
+    val emailMasked: String = "",
     val phoneLast4: String = ""
 )
 
@@ -126,7 +157,7 @@ data class ParticipantSummary(
 @IgnoreExtraProperties
 data class MessagingConversation(
     val id: String = "",
-    val type: String = "DIRECT", // DIRECT | GROUP
+    val type: String = "DIRECT", // 1-to-1 private AM AI chat only
     val title: String = "",
     val photoUrl: String = "",
     val participantUids: List<String> = emptyList(),
@@ -161,6 +192,10 @@ data class MessagingChatMessage(
     val replyToSenderName: String? = null,
     val replyToPreview: String? = null,
     val forwardedFromUid: String? = null,
+    val callId: String? = null,
+    val callType: CallType? = null,
+    val callStatus: CallStatus? = null,
+    val callDurationSec: Long? = null,
     val reactions: Map<String, List<String>> = emptyMap(),
     val deliveredToUids: List<String> = emptyList(),
     val readByUids: List<String> = emptyList(),
@@ -195,6 +230,27 @@ data class CallSignalingSession(
     val answerSdp: String? = null,
     val startedAtMillis: Long = 0L,
     val endedAtMillis: Long? = null
+)
+
+data class CallHistoryEntry(
+    val id: String,
+    val conversationId: String,
+    val peerUid: String,
+    val peerName: String,
+    val peerAvatarUrl: String = "",
+    val callType: CallType = CallType.AUDIO,
+    val isOutgoing: Boolean = true,
+    val status: CallStatus = CallStatus.ENDED,
+    val durationSec: Long = 0L,
+    val timestampMillis: Long = 0L
+)
+
+data class StagedAttachment(
+    val uri: Uri,
+    val fileName: String,
+    val mimeType: String,
+    val sizeBytes: Long,
+    val messageType: MessagingMessageType
 )
 
 data class PendingVoiceMessageDraft(

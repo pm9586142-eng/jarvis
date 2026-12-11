@@ -580,9 +580,16 @@ test("AM AI Messages: messagingUsers, private config, fcmTokens, blockedUsers, a
   await assertFails(aliceDb.collection("messagingUsers").get());
   await assertFails(aliceDb.collection("phoneDirectory").get());
 
-  // phoneVerified: true requires phone_number claim in auth token
+  // Non-phone users CAN register messagingUsers profile with phoneVerified: false,
+  // while phoneVerified: true requires phone_number claim in auth token
   await assertFails(
     aliceNoPhoneDb.collection("messagingUsers").doc(ALICE_UID).set(validMessagingUserPayload(ALICE_UID))
+  );
+  const charlieNoPhoneDb = testEnv.authenticatedContext(CHARLIE_UID).firestore();
+  await assertSucceeds(
+    charlieNoPhoneDb.collection("messagingUsers").doc(CHARLIE_UID).set(
+      validMessagingUserPayload(CHARLIE_UID, { phoneVerified: false, phoneHash: "", phoneLast4: "" })
+    )
   );
   await assertSucceeds(
     aliceDb.collection("messagingUsers").doc(ALICE_UID).set(validMessagingUserPayload(ALICE_UID))
@@ -590,6 +597,35 @@ test("AM AI Messages: messagingUsers, private config, fcmTokens, blockedUsers, a
   await assertSucceeds(bobDb.collection("messagingUsers").doc(ALICE_UID).get());
   await assertFails(
     bobDb.collection("messagingUsers").doc(ALICE_UID).update({ displayName: "Spoofed", updatedAt: pastDate(1000) })
+  );
+
+  // userDirectory permits owner writes & capped list queries, but rejects unlimited scrapes or cross-user overwrites
+  await assertSucceeds(
+    aliceNoPhoneDb.collection("userDirectory").doc(ALICE_UID).set({
+      uid: ALICE_UID,
+      displayName: "Alice Sharma",
+      displayNameLower: "alice sharma",
+      emailMasked: "a***@am-ai.app",
+      emailHash: VALID_PHONE_HASH,
+      avatarUrl: "",
+      bio: "On AM AI",
+      online: true,
+      lastHeartbeatAtMillis: Date.now() - 1000,
+      showOnlineStatus: true,
+      updatedAt: pastDate(1000),
+    })
+  );
+  await assertSucceeds(
+    bobDb.collection("userDirectory").orderBy("displayNameLower").limit(20).get()
+  );
+  await assertFails(bobDb.collection("userDirectory").get());
+  await assertFails(
+    bobDb.collection("userDirectory").doc(ALICE_UID).set({
+      uid: BOB_UID,
+      displayName: "Spoof",
+      displayNameLower: "spoof",
+      updatedAt: pastDate(1000),
+    })
   );
 
   // phoneDirectory allows verified phone owner to create & another signed-in user to get by hash, but not overwrite
@@ -634,7 +670,7 @@ test("AM AI Messages: messagingUsers, private config, fcmTokens, blockedUsers, a
       showPreviews: true,
       showOnlineStatus: true,
       sendReadReceipts: true,
-      allowGroupInvites: true,
+      themePreference: "DARK",
       updatedAt: ts,
     })
   );
@@ -669,7 +705,7 @@ test("AM AI Messages: messagingUsers, private config, fcmTokens, blockedUsers, a
   );
 });
 
-test("AM AI Messages: conversations, messages, typing, WebRTC calls, and abuse reports enforce participant & admin isolation", async () => {
+test("AM AI Messages: strict 1:1 conversations, messages, typing, WebRTC calls, and abuse reports enforce participant isolation", async () => {
   const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
   const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
   const charlieDb = testEnv.authenticatedContext(CHARLIE_UID).firestore();
@@ -677,9 +713,24 @@ test("AM AI Messages: conversations, messages, typing, WebRTC calls, and abuse r
   const dmId = `dm_${ALICE_UID}_${BOB_UID}`;
   const dmRef = aliceDb.collection("conversations").doc(dmId);
 
-  // Check nonexistent deterministic DM doc allowed; create DM
+  // Check nonexistent deterministic DM doc allowed; create 1:1 DM
   await assertSucceeds(dmRef.get());
   await assertSucceeds(dmRef.set(validConversationPayload([ALICE_UID, BOB_UID], ALICE_UID)));
+
+  // Reject group conversations and 3-member conversations
+  await assertFails(
+    aliceDb.collection("conversations").doc("grp_family_001").set(
+      validConversationPayload([ALICE_UID, BOB_UID], ALICE_UID, {
+        type: "GROUP",
+        title: "Disallowed Group",
+      })
+    )
+  );
+  await assertFails(
+    aliceDb.collection("conversations").doc(`dm_${ALICE_UID}_${CHARLIE_UID}`).set(
+      validConversationPayload([ALICE_UID, BOB_UID, CHARLIE_UID], ALICE_UID)
+    )
+  );
 
   // Query parity: listing via participantUids array-contains works for participants, unfiltered list denied
   await assertFails(aliceDb.collection("conversations").get());
@@ -702,6 +753,15 @@ test("AM AI Messages: conversations, messages, typing, WebRTC calls, and abuse r
       text: "Hello Bob! (edited)",
       editedAtMillis: Date.now() - 1000,
       updatedAt: pastDate(1000),
+    })
+  );
+  await assertSucceeds(
+    msgRef.update({
+      deletedForEveryone: true,
+      text: "This message was deleted",
+      mediaUrl: "",
+      mediaStoragePath: "",
+      updatedAt: pastDate(800),
     })
   );
   await assertFails(
@@ -735,37 +795,11 @@ test("AM AI Messages: conversations, messages, typing, WebRTC calls, and abuse r
     })
   );
 
-  // Group chat admin vs non-admin member control
-  const groupId = "grp_family_001";
-  const groupRef = aliceDb.collection("conversations").doc(groupId);
-  await assertSucceeds(
-    groupRef.set(
-      validConversationPayload([ALICE_UID, BOB_UID], ALICE_UID, {
-        type: "GROUP",
-        title: "Family Command",
-      })
-    )
-  );
-  // Non-admin Bob cannot add Charlie
+  // Participants cannot mutate participantUids on a 1:1 DM
   await assertFails(
-    bobDb.collection("conversations").doc(groupId).update({
+    dmRef.update({
       participantUids: [ALICE_UID, BOB_UID, CHARLIE_UID],
       updatedAt: pastDate(1000),
-    })
-  );
-  // Admin Alice can add Charlie
-  await assertSucceeds(
-    groupRef.update({
-      participantUids: [ALICE_UID, BOB_UID, CHARLIE_UID],
-      updatedAt: pastDate(1000),
-    })
-  );
-  // Non-admin Charlie can leave voluntarily
-  await assertSucceeds(
-    charlieDb.collection("conversations").doc(groupId).update({
-      participantUids: [ALICE_UID, BOB_UID],
-      adminUids: [ALICE_UID],
-      updatedAt: pastDate(800),
     })
   );
 
@@ -822,4 +856,5 @@ test("AM AI Messages: conversations, messages, typing, WebRTC calls, and abuse r
   await assertFails(aliceDb.collection("reports").doc("rep_001").get());
   await assertFails(aliceDb.collection("reports").get());
 });
+
 

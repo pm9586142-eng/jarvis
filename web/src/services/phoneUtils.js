@@ -45,6 +45,31 @@ export function maskPhoneNumber(e164) {
   return `${clean.slice(0, 3)}••••${clean.slice(-4)}`;
 }
 
+export function maskEmailAddress(email) {
+  const clean = String(email || '').trim().toLowerCase();
+  const atIdx = clean.indexOf('@');
+  if (atIdx <= 0) return '';
+  const local = clean.slice(0, atIdx);
+  const domain = clean.slice(atIdx + 1);
+  if (!domain) return '';
+  const visible = local.length <= 2 ? local[0] : local.slice(0, 2);
+  return `${visible}***@${domain}`;
+}
+
+export function formatFileSize(bytes) {
+  const n = Number(bytes || 0);
+  if (!Number.isFinite(n) || n <= 0) return '0 KB';
+  if (n >= 1024 * 1024) return `${(n / (1024 * 1024)).toFixed(1)} MB`;
+  return `${Math.max(1, Math.round(n / 1024))} KB`;
+}
+
+export function formatCallDuration(seconds) {
+  const total = Math.max(0, Math.floor(Number(seconds || 0)));
+  const mins = String(Math.floor(total / 60)).padStart(2, '0');
+  const secs = String(total % 60).padStart(2, '0');
+  return `${mins}:${secs}`;
+}
+
 export function buildDirectConversationId(uidA, uidB) {
   const cleanA = String(uidA || '').trim().replace(/[^a-zA-Z0-9_-]/g, '');
   const cleanB = String(uidB || '').trim().replace(/[^a-zA-Z0-9_-]/g, '');

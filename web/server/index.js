@@ -850,6 +850,7 @@ export function createApp(options = {}) {
         'Authorization',
         'X-Jarvis-User-Id',
         'X-AM-Auth-Token',
+        'X-Firebase-Id-Token',
         'x-phone-token',
         'x-phone-bridge-token',
       ],

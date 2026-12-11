@@ -1,6 +1,5 @@
 package com.example.messaging
 
-import android.app.Activity
 import android.app.Application
 import android.media.MediaPlayer
 import android.media.MediaRecorder
@@ -9,8 +8,6 @@ import android.os.Build
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.BuildConfig
-import com.google.firebase.auth.PhoneAuthCredential
-import com.google.firebase.auth.PhoneAuthProvider
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -20,6 +17,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.launch
 import java.io.File
+import java.util.Locale
 
 class MessagingViewModel @JvmOverloads constructor(
     application: Application,
@@ -28,6 +26,12 @@ class MessagingViewModel @JvmOverloads constructor(
 
     val repository = MessagingRepository(application, backendUrlProvider)
     val webRtcManager = MessagingWebRtcManager(application, repository)
+
+    private val _activeTab = MutableStateFlow(MessagesTab.CHATS)
+    val activeTab: StateFlow<MessagesTab> = _activeTab.asStateFlow()
+
+    private val _themePreference = MutableStateFlow(MessagingThemePreference.SYSTEM)
+    val themePreference: StateFlow<MessagingThemePreference> = _themePreference.asStateFlow()
 
     private val _publicProfile = MutableStateFlow<MessagingPublicProfile?>(null)
     val publicProfile: StateFlow<MessagingPublicProfile?> = _publicProfile.asStateFlow()
@@ -44,6 +48,16 @@ class MessagingViewModel @JvmOverloads constructor(
     private val _messages = MutableStateFlow<List<MessagingChatMessage>>(emptyList())
     val messages: StateFlow<List<MessagingChatMessage>> = _messages.asStateFlow()
 
+    private val _olderMessages = MutableStateFlow<List<MessagingChatMessage>>(emptyList())
+    private val _hasMoreMessages = MutableStateFlow(false)
+    val hasMoreMessages: StateFlow<Boolean> = _hasMoreMessages.asStateFlow()
+
+    private val _isLoadingOlderMessages = MutableStateFlow(false)
+    val isLoadingOlderMessages: StateFlow<Boolean> = _isLoadingOlderMessages.asStateFlow()
+
+    private val _inChatSearchQuery = MutableStateFlow("")
+    val inChatSearchQuery: StateFlow<String> = _inChatSearchQuery.asStateFlow()
+
     private val _typingUsers = MutableStateFlow<List<TypingState>>(emptyList())
     val typingUsers: StateFlow<List<TypingState>> = _typingUsers.asStateFlow()
 
@@ -52,6 +66,9 @@ class MessagingViewModel @JvmOverloads constructor(
 
     private val _blockedUsers = MutableStateFlow<List<BlockedUserEntry>>(emptyList())
     val blockedUsers: StateFlow<List<BlockedUserEntry>> = _blockedUsers.asStateFlow()
+
+    private val _callHistory = MutableStateFlow<List<CallHistoryEntry>>(emptyList())
+    val callHistory: StateFlow<List<CallHistoryEntry>> = _callHistory.asStateFlow()
 
     private val _incomingCall = MutableStateFlow<CallSignalingSession?>(null)
     val incomingCall: StateFlow<CallSignalingSession?> = _incomingCall.asStateFlow()
@@ -71,32 +88,24 @@ class MessagingViewModel @JvmOverloads constructor(
     private val _uploadProgress = MutableStateFlow<Int?>(null)
     val uploadProgress: StateFlow<Int?> = _uploadProgress.asStateFlow()
 
-    private val _otpStep = MutableStateFlow(PhoneVerificationStep.IDLE)
-    val otpStep: StateFlow<PhoneVerificationStep> = _otpStep.asStateFlow()
+    private val _stagedAttachment = MutableStateFlow<StagedAttachment?>(null)
+    val stagedAttachment: StateFlow<StagedAttachment?> = _stagedAttachment.asStateFlow()
 
-    private val _otpPhoneE164 = MutableStateFlow("")
-    val otpPhoneE164: StateFlow<String> = _otpPhoneE164.asStateFlow()
+    // Directory search for registered AM AI users by name or email
+    private val _directoryUsers = MutableStateFlow<List<UserDirectoryResult>>(emptyList())
+    val directoryUsers: StateFlow<List<UserDirectoryResult>> = _directoryUsers.asStateFlow()
 
-    private val _otpError = MutableStateFlow<String?>(null)
-    val otpError: StateFlow<String?> = _otpError.asStateFlow()
+    private val _isSearchingUsers = MutableStateFlow(false)
+    val isSearchingUsers: StateFlow<Boolean> = _isSearchingUsers.asStateFlow()
 
-    private var verificationId: String? = null
-    private var resendToken: PhoneAuthProvider.ForceResendingToken? = null
-
-    private val _lookupResult = MutableStateFlow<PhoneLookupResult?>(null)
-    val lookupResult: StateFlow<PhoneLookupResult?> = _lookupResult.asStateFlow()
-
-    private val _isLookingUpPhone = MutableStateFlow(false)
-    val isLookingUpPhone: StateFlow<Boolean> = _isLookingUpPhone.asStateFlow()
-
-    private val _lookupError = MutableStateFlow<String?>(null)
-    val lookupError: StateFlow<String?> = _lookupError.asStateFlow()
+    private val _directoryError = MutableStateFlow<String?>(null)
+    val directoryError: StateFlow<String?> = _directoryError.asStateFlow()
 
     private val _isNewChatDialogOpen = MutableStateFlow(false)
     val isNewChatDialogOpen: StateFlow<Boolean> = _isNewChatDialogOpen.asStateFlow()
 
-    private val _newChatPrefillPhone = MutableStateFlow("")
-    val newChatPrefillPhone: StateFlow<String> = _newChatPrefillPhone.asStateFlow()
+    private val _newChatPrefillQuery = MutableStateFlow("")
+    val newChatPrefillQuery: StateFlow<String> = _newChatPrefillQuery.asStateFlow()
 
     private val _isRecordingVoiceNote = MutableStateFlow(false)
     val isRecordingVoiceNote: StateFlow<Boolean> = _isRecordingVoiceNote.asStateFlow()
@@ -113,26 +122,35 @@ class MessagingViewModel @JvmOverloads constructor(
     private var activeUid: String = ""
     private var userDisplayName: String = "AM AI User"
     private var userAvatarUrl: String = ""
+    private var userEmail: String = ""
 
     private var convsJob: Job? = null
     private var blockedJob: Job? = null
     private var incomingCallsJob: Job? = null
+    private var callHistoryJob: Job? = null
     private var messagesJob: Job? = null
     private var typingJob: Job? = null
     private var peerJob: Job? = null
     private var heartbeatJob: Job? = null
     private var typingStopJob: Job? = null
     private var recordingTimerJob: Job? = null
+    private var searchUsersJob: Job? = null
 
     private var mediaRecorder: MediaRecorder? = null
     private var voiceNoteFile: File? = null
     private var voiceRecordingStartedMs: Long = 0L
     private var mediaPlayer: MediaPlayer? = null
 
-    fun syncSignedInUser(uid: String?, displayName: String?, avatarUrl: String?) {
+    fun syncSignedInUser(
+        uid: String?,
+        displayName: String?,
+        avatarUrl: String?,
+        email: String? = null
+    ) {
         val cleanUid = uid?.trim().orEmpty()
         userDisplayName = displayName?.takeIf { it.isNotBlank() } ?: "AM AI User"
         userAvatarUrl = avatarUrl.orEmpty()
+        userEmail = email.orEmpty()
 
         if (cleanUid.isBlank() || repository.currentUid().isBlank()) {
             teardownUserSession()
@@ -149,12 +167,14 @@ class MessagingViewModel @JvmOverloads constructor(
         teardownListenersOnly()
         viewModelScope.launch {
             _isLoadingProfile.value = true
-            repository.ensureMessagingProfile(userDisplayName, userAvatarUrl).fold(
+            repository.ensureMessagingProfile(userDisplayName, userAvatarUrl, userEmail).fold(
                 onSuccess = { (pub, priv) ->
                     _publicProfile.value = pub
                     _privateConfig.value = priv
+                    _themePreference.value = priv.themePreference
                     _errorBanner.value = null
                     repository.registerFcmToken()
+                    searchDirectoryUsers("")
                 },
                 onFailure = { err ->
                     _errorBanner.value = err.message ?: "Unable to initialize AM AI Messages."
@@ -174,10 +194,11 @@ class MessagingViewModel @JvmOverloads constructor(
                     _conversations.value = list
                     _totalUnreadCount.value = list.sumOf { it.unreadCounts[uid] ?: 0 }
                     restartIncomingCallWatcher(list.map { it.id }, uid)
+                    restartCallHistoryWatcher(list, uid)
                     val activeId = _activeConversationId.value
                     if (activeId != null) {
                         val conv = list.firstOrNull { it.id == activeId }
-                        if (conv != null && conv.type == "DIRECT") {
+                        if (conv != null) {
                             val peerUid = conv.participantUids.firstOrNull { it != uid }.orEmpty()
                             if (peerUid.isNotBlank() && _activePeerProfile.value?.uid != peerUid) {
                                 subscribePeer(peerUid)
@@ -214,6 +235,15 @@ class MessagingViewModel @JvmOverloads constructor(
         }
     }
 
+    private fun restartCallHistoryWatcher(convs: List<MessagingConversation>, uid: String) {
+        callHistoryJob?.cancel()
+        callHistoryJob = viewModelScope.launch {
+            repository.observeCallHistory(convs, uid)
+                .catch { /* ignore */ }
+                .collect { _callHistory.value = it }
+        }
+    }
+
     fun onAppForegroundChanged(inForeground: Boolean) {
         if (activeUid.isBlank()) return
         viewModelScope.launch {
@@ -235,9 +265,14 @@ class MessagingViewModel @JvmOverloads constructor(
         _conversations.value = emptyList()
         _activeConversationId.value = null
         _messages.value = emptyList()
+        _olderMessages.value = emptyList()
+        _hasMoreMessages.value = false
         _typingUsers.value = emptyList()
         _activePeerProfile.value = null
         _blockedUsers.value = emptyList()
+        _callHistory.value = emptyList()
+        _directoryUsers.value = emptyList()
+        _stagedAttachment.value = null
         _incomingCall.value = null
         _totalUnreadCount.value = 0
         stopAudioPlayback()
@@ -249,10 +284,42 @@ class MessagingViewModel @JvmOverloads constructor(
         convsJob?.cancel()
         blockedJob?.cancel()
         incomingCallsJob?.cancel()
+        callHistoryJob?.cancel()
         messagesJob?.cancel()
         typingJob?.cancel()
         peerJob?.cancel()
         heartbeatJob?.cancel()
+    }
+
+    fun setActiveTab(tab: MessagesTab) {
+        _activeTab.value = tab
+        if (tab == MessagesTab.CONTACTS && _directoryUsers.value.isEmpty()) {
+            searchDirectoryUsers("")
+        }
+    }
+
+    fun updateThemePreference(pref: MessagingThemePreference) {
+        _themePreference.value = pref
+        viewModelScope.launch {
+            repository.updateThemePreference(pref).onSuccess {
+                _privateConfig.value = _privateConfig.value?.copy(themePreference = pref)
+            }
+        }
+    }
+
+    fun updateBio(newBio: String) {
+        viewModelScope.launch {
+            repository.updateBio(newBio).onSuccess { savedBio ->
+                _publicProfile.value = _publicProfile.value?.copy(bio = savedBio)
+                _statusBanner.value = "About bio updated."
+            }.onFailure { err ->
+                _errorBanner.value = err.message ?: "Unable to update bio."
+            }
+        }
+    }
+
+    fun updateInChatSearchQuery(query: String) {
+        _inChatSearchQuery.value = query
     }
 
     fun selectConversation(conversationId: String?) {
@@ -261,6 +328,10 @@ class MessagingViewModel @JvmOverloads constructor(
         typingJob?.cancel()
         peerJob?.cancel()
         _messages.value = emptyList()
+        _olderMessages.value = emptyList()
+        _hasMoreMessages.value = false
+        _inChatSearchQuery.value = ""
+        _stagedAttachment.value = null
         _typingUsers.value = emptyList()
         _activePeerProfile.value = null
 
@@ -268,25 +339,34 @@ class MessagingViewModel @JvmOverloads constructor(
 
         val conv = _conversations.value.firstOrNull { it.id == conversationId }
         val myUid = activeUid
-        if (conv != null && conv.type == "DIRECT" && myUid.isNotBlank()) {
+        if (conv != null && myUid.isNotBlank()) {
             val peerUid = conv.participantUids.firstOrNull { it != myUid }.orEmpty()
             if (peerUid.isNotBlank()) subscribePeer(peerUid)
         }
 
         messagesJob = viewModelScope.launch {
-            repository.observeMessages(conversationId)
+            repository.observeMessages(conversationId, LIVE_PAGE_SIZE)
                 .catch { err ->
                     if (err !is CancellationException) {
                         _errorBanner.value = err.message ?: "Unable to sync messages."
                     }
                 }
-                .collect { items ->
-                    val filtered = items.filter { activeUid !in it.deletedForUids }
-                    _messages.value = filtered
+                .collect { liveItems ->
+                    val mergedById = linkedMapOf<String, MessagingChatMessage>()
+                    _olderMessages.value.forEach { mergedById[it.id] = it }
+                    liveItems.forEach { mergedById[it.id] = it }
+                    val merged = mergedById.values
+                        .filter { activeUid !in it.deletedForUids }
+                        .sortedBy { it.clientCreatedAtMillis }
+
+                    _messages.value = merged
+                    if (_olderMessages.value.isEmpty()) {
+                        _hasMoreMessages.value = liveItems.size >= LIVE_PAGE_SIZE.toInt()
+                    }
                     val currentConv = _conversations.value.firstOrNull { it.id == conversationId }
                     if (currentConv != null) {
                         val sendReceipts = _privateConfig.value?.sendReadReceipts ?: true
-                        repository.markConversationMessagesRead(currentConv, filtered, sendReceipts)
+                        repository.markConversationMessagesRead(currentConv, merged, sendReceipts)
                     }
                 }
         }
@@ -295,6 +375,40 @@ class MessagingViewModel @JvmOverloads constructor(
             repository.observeTypingStates(conversationId, activeUid)
                 .catch { /* ignore */ }
                 .collect { _typingUsers.value = it }
+        }
+    }
+
+    fun loadOlderMessages() {
+        val convId = _activeConversationId.value ?: return
+        if (_isLoadingOlderMessages.value || !_hasMoreMessages.value) return
+        val oldestTs = _messages.value.minOfOrNull { it.clientCreatedAtMillis } ?: return
+
+        viewModelScope.launch {
+            _isLoadingOlderMessages.value = true
+            repository.loadOlderMessages(convId, oldestTs, 30L).fold(
+                onSuccess = { olderBatch ->
+                    if (olderBatch.isEmpty()) {
+                        _hasMoreMessages.value = false
+                    } else {
+                        val combinedOlder = (_olderMessages.value + olderBatch)
+                            .distinctBy { it.id }
+                            .sortedBy { it.clientCreatedAtMillis }
+                        _olderMessages.value = combinedOlder
+
+                        val mergedById = linkedMapOf<String, MessagingChatMessage>()
+                        combinedOlder.forEach { mergedById[it.id] = it }
+                        _messages.value.forEach { mergedById[it.id] = it }
+                        _messages.value = mergedById.values
+                            .filter { activeUid !in it.deletedForUids }
+                            .sortedBy { it.clientCreatedAtMillis }
+                        _hasMoreMessages.value = olderBatch.size >= 30
+                    }
+                },
+                onFailure = { err ->
+                    _errorBanner.value = err.message ?: "Unable to load older messages."
+                }
+            )
+            _isLoadingOlderMessages.value = false
         }
     }
 
@@ -312,202 +426,91 @@ class MessagingViewModel @JvmOverloads constructor(
         _statusBanner.value = null
     }
 
-    // --- Phone OTP Verification ---
+    // --- AM AI User Directory & 1-to-1 Direct Conversations ---
 
-    fun sendPhoneOtp(activity: Activity, dialCode: String, rawLocalPhone: String) {
-        val e164 = PhoneNumberUtils.normalizePhoneToE164(rawLocalPhone, dialCode)
-        if (!PhoneNumberUtils.isValidE164PhoneNumber(e164)) {
-            _otpError.value = "Enter a valid mobile number with country code."
-            return
-        }
-        _otpError.value = null
-        _otpPhoneE164.value = e164
-        _otpStep.value = PhoneVerificationStep.SENDING_CODE
-
-        repository.sendPhoneOtp(
-            activity = activity,
-            phoneE164 = e164,
-            resendToken = resendToken,
-            onCodeSent = { verId, token ->
-                verificationId = verId
-                resendToken = token
-                _otpStep.value = PhoneVerificationStep.CODE_SENT
-            },
-            onAutoVerifiedCredential = { cred ->
-                completePhoneCredentialLinking(cred, dialCode)
-            },
-            onError = { msg ->
-                _otpError.value = msg
-                _otpStep.value = PhoneVerificationStep.IDLE
-            }
-        )
-    }
-
-    fun verifyOtpCode(code: String, dialCode: String = "+91") {
-        val verId = verificationId
-        val cleanCode = code.trim()
-        if (verId.isNullOrBlank()) {
-            _otpError.value = "Request an OTP code first."
-            return
-        }
-        if (cleanCode.length < 6) {
-            _otpError.value = "Enter the 6-digit verification code."
-            return
-        }
-        val credential = PhoneAuthProvider.getCredential(verId, cleanCode)
-        completePhoneCredentialLinking(credential, dialCode)
-    }
-
-    private fun completePhoneCredentialLinking(credential: PhoneAuthCredential, dialCode: String) {
-        viewModelScope.launch {
-            _otpStep.value = PhoneVerificationStep.VERIFYING
-            _otpError.value = null
-            repository.linkPhoneCredential(credential).fold(
-                onSuccess = {
-                    repository.ensureMessagingProfile(userDisplayName, userAvatarUrl, dialCode).fold(
-                        onSuccess = { (pub, priv) ->
-                            _publicProfile.value = pub
-                            _privateConfig.value = priv
-                            _otpStep.value = PhoneVerificationStep.VERIFIED
-                            _statusBanner.value = "Verified mobile number linked to AM AI."
-                        },
-                        onFailure = { err ->
-                            _otpError.value = err.message
-                            _otpStep.value = PhoneVerificationStep.CODE_SENT
-                        }
-                    )
-                },
-                onFailure = { err ->
-                    _otpError.value = err.message ?: "Verification failed."
-                    _otpStep.value = PhoneVerificationStep.CODE_SENT
-                }
-            )
-        }
-    }
-
-    fun resetOtpFlow() {
-        _otpStep.value = PhoneVerificationStep.IDLE
-        _otpError.value = null
-    }
-
-    // --- Contact Discovery & Direct / Group Conversations ---
-
-    fun openNewChatDialog(prefillPhone: String = "") {
-        _newChatPrefillPhone.value = prefillPhone
-        _lookupResult.value = null
-        _lookupError.value = null
+    fun openNewChatDialog(prefillQuery: String = "") {
+        _newChatPrefillQuery.value = prefillQuery
+        _directoryError.value = null
         _isNewChatDialogOpen.value = true
+        searchDirectoryUsers(prefillQuery)
     }
 
     fun closeNewChatDialog() {
         _isNewChatDialogOpen.value = false
     }
 
-    fun lookupPhoneNumber(rawInput: String, dialCode: String = "+91") {
-        viewModelScope.launch {
-            _isLookingUpPhone.value = true
-            _lookupError.value = null
-            repository.lookupUserByPhone(rawInput, dialCode).fold(
-                onSuccess = { _lookupResult.value = it },
-                onFailure = { _lookupError.value = it.message ?: "Lookup failed." }
+    fun searchDirectoryUsers(query: String) {
+        searchUsersJob?.cancel()
+        searchUsersJob = viewModelScope.launch {
+            if (query.isNotBlank()) delay(180L)
+            _isSearchingUsers.value = true
+            _directoryError.value = null
+            repository.searchAmAiUsers(query).fold(
+                onSuccess = { _directoryUsers.value = it },
+                onFailure = { _directoryError.value = it.message ?: "Unable to search AM AI users." }
             )
-            _isLookingUpPhone.value = false
+            _isSearchingUsers.value = false
         }
     }
 
-    fun startDirectChatWithLookup(result: PhoneLookupResult) {
-        if (!result.registered || result.uid.isBlank()) return
-        if (result.uid == activeUid) {
-            _lookupError.value = "You cannot start a chat with your own number."
-            return
-        }
+    fun startDirectChatWithUser(user: UserDirectoryResult) {
+        if (user.uid.isBlank() || user.uid == activeUid) return
         viewModelScope.launch {
+            val myEmailMasked = _publicProfile.value?.emailMasked.orEmpty()
             repository.createOrOpenDirectConversation(
-                targetUid = result.uid,
-                targetName = result.displayName,
-                targetAvatarUrl = result.avatarUrl,
-                targetPhoneLast4 = result.phoneLast4,
+                targetUid = user.uid,
+                targetName = user.displayName,
+                targetAvatarUrl = user.avatarUrl,
+                targetEmailMasked = user.emailMasked,
                 currentDisplayName = userDisplayName,
-                currentAvatarUrl = userAvatarUrl
+                currentAvatarUrl = userAvatarUrl,
+                currentEmailMasked = myEmailMasked
             ).fold(
                 onSuccess = { convId ->
                     _isNewChatDialogOpen.value = false
+                    _activeTab.value = MessagesTab.CHATS
                     selectConversation(convId)
                 },
                 onFailure = { err ->
-                    _lookupError.value = err.message ?: "Unable to start conversation."
+                    _directoryError.value = err.message ?: "Unable to open conversation."
+                    _errorBanner.value = err.message ?: "Unable to open conversation."
                 }
             )
         }
     }
 
-    fun createGroup(
-        title: String,
-        members: List<Pair<String, ParticipantSummary>>,
-        photoUri: Uri?,
-        onCreated: () -> Unit
-    ) {
+    fun startCallWithUser(user: UserDirectoryResult, callType: CallType) {
+        if (user.uid.isBlank() || user.uid == activeUid) return
         viewModelScope.launch {
-            repository.createGroupConversation(
-                title = title,
-                members = members,
+            val myEmailMasked = _publicProfile.value?.emailMasked.orEmpty()
+            repository.createOrOpenDirectConversation(
+                targetUid = user.uid,
+                targetName = user.displayName,
+                targetAvatarUrl = user.avatarUrl,
+                targetEmailMasked = user.emailMasked,
                 currentDisplayName = userDisplayName,
                 currentAvatarUrl = userAvatarUrl,
-                photoUri = photoUri
+                currentEmailMasked = myEmailMasked
             ).fold(
                 onSuccess = { convId ->
+                    _activeTab.value = MessagesTab.CHATS
                     selectConversation(convId)
-                    onCreated()
+                    val conv = _conversations.value.firstOrNull { it.id == convId }
+                        ?: MessagingConversation(
+                            id = convId,
+                            type = "DIRECT",
+                            participantUids = listOf(activeUid, user.uid).sorted(),
+                            participantProfiles = mapOf(
+                                activeUid to ParticipantSummary(userDisplayName, userAvatarUrl, myEmailMasked),
+                                user.uid to ParticipantSummary(user.displayName, user.avatarUrl, user.emailMasked)
+                            )
+                        )
+                    startCall(conv, callType)
                 },
                 onFailure = { err ->
-                    _errorBanner.value = err.message ?: "Unable to create group."
+                    _errorBanner.value = err.message ?: "Unable to start call."
                 }
             )
-        }
-    }
-
-    fun addMemberToGroupByPhone(conversation: MessagingConversation, rawPhone: String, dialCode: String, onDone: (String?) -> Unit) {
-        viewModelScope.launch {
-            repository.lookupUserByPhone(rawPhone, dialCode).fold(
-                onSuccess = { res ->
-                    if (!res.registered || res.uid.isBlank()) {
-                        onDone("This number is not registered with AM AI.")
-                    } else {
-                        repository.addGroupMembers(
-                            conversation,
-                            listOf(res.uid to ParticipantSummary(res.displayName, res.avatarUrl, res.phoneLast4))
-                        ).fold(
-                            onSuccess = { onDone(null) },
-                            onFailure = { onDone(it.message) }
-                        )
-                    }
-                },
-                onFailure = { onDone(it.message) }
-            )
-        }
-    }
-
-    fun removeGroupMember(conversation: MessagingConversation, targetUid: String) {
-        viewModelScope.launch {
-            repository.removeGroupMember(conversation, targetUid).onFailure {
-                _errorBanner.value = it.message
-            }
-        }
-    }
-
-    fun promoteGroupAdmin(conversation: MessagingConversation, targetUid: String) {
-        viewModelScope.launch {
-            repository.promoteGroupAdmin(conversation, targetUid).onFailure {
-                _errorBanner.value = it.message
-            }
-        }
-    }
-
-    fun updateGroupTitle(conversationId: String, title: String) {
-        viewModelScope.launch {
-            repository.updateGroupTitle(conversationId, title).onFailure {
-                _errorBanner.value = it.message
-            }
         }
     }
 
@@ -548,6 +551,37 @@ class MessagingViewModel @JvmOverloads constructor(
         }
     }
 
+    fun stageAttachment(uri: Uri, explicitType: MessagingMessageType? = null) {
+        viewModelScope.launch {
+            repository.inspectAttachmentUri(uri, explicitType).fold(
+                onSuccess = { _stagedAttachment.value = it },
+                onFailure = { err ->
+                    _errorBanner.value = err.message ?: "Unsupported or unreadable file."
+                }
+            )
+        }
+    }
+
+    fun clearStagedAttachment() {
+        _stagedAttachment.value = null
+    }
+
+    fun sendStagedAttachment(
+        conversation: MessagingConversation,
+        caption: String = "",
+        replyTo: MessagingChatMessage? = null
+    ) {
+        val staged = _stagedAttachment.value ?: return
+        _stagedAttachment.value = null
+        uploadAndSendAttachment(
+            conversation = conversation,
+            uri = staged.uri,
+            explicitType = staged.messageType,
+            caption = caption,
+            replyTo = replyTo
+        )
+    }
+
     fun uploadAndSendAttachment(
         conversation: MessagingConversation,
         uri: Uri,
@@ -559,6 +593,7 @@ class MessagingViewModel @JvmOverloads constructor(
             _uploadProgress.value = 1
             repository.uploadAttachmentFromUri(
                 conversationId = conversation.id,
+                participantUids = conversation.participantUids,
                 uri = uri,
                 explicitType = explicitType,
                 onProgress = { pct -> _uploadProgress.value = pct }
@@ -641,6 +676,7 @@ class MessagingViewModel @JvmOverloads constructor(
             _uploadProgress.value = 1
             repository.uploadVoiceNoteFile(
                 conversationId = conversation.id,
+                participantUids = conversation.participantUids,
                 audioFile = recordedFile,
                 durationMs = durationMs,
                 onProgress = { pct -> _uploadProgress.value = pct }
@@ -710,6 +746,22 @@ class MessagingViewModel @JvmOverloads constructor(
         mediaPlayer = null
     }
 
+    fun verifyAndOpenAttachment(
+        conversationId: String,
+        storagePath: String?,
+        mediaUrl: String,
+        onAuthorized: (String) -> Unit
+    ) {
+        viewModelScope.launch {
+            val ok = repository.verifyAttachmentDownloadAccess(conversationId, storagePath)
+            if (ok) {
+                onAuthorized(mediaUrl)
+            } else {
+                _errorBanner.value = "You are not authorized to access this attachment."
+            }
+        }
+    }
+
     fun editMessage(conversationId: String, messageId: String, newText: String) {
         viewModelScope.launch {
             repository.editChatMessage(conversationId, messageId, newText).onFailure {
@@ -770,21 +822,18 @@ class MessagingViewModel @JvmOverloads constructor(
     fun updatePrivacy(
         showPreviews: Boolean,
         showOnlineStatus: Boolean,
-        sendReadReceipts: Boolean,
-        allowGroupInvites: Boolean
+        sendReadReceipts: Boolean
     ) {
         viewModelScope.launch {
             repository.updatePrivacySettings(
                 showPreviews = showPreviews,
                 showOnlineStatus = showOnlineStatus,
-                sendReadReceipts = sendReadReceipts,
-                allowGroupInvites = allowGroupInvites
+                sendReadReceipts = sendReadReceipts
             ).onSuccess {
                 _privateConfig.value = _privateConfig.value?.copy(
                     showPreviews = showPreviews,
                     showOnlineStatus = showOnlineStatus,
-                    sendReadReceipts = sendReadReceipts,
-                    allowGroupInvites = allowGroupInvites
+                    sendReadReceipts = sendReadReceipts
                 )
                 _publicProfile.value = _publicProfile.value?.copy(
                     showPreviews = showPreviews,
@@ -844,6 +893,11 @@ class MessagingViewModel @JvmOverloads constructor(
         )
     }
 
+    fun startCallById(conversationId: String, callType: CallType) {
+        val conv = _conversations.value.firstOrNull { it.id == conversationId } ?: return
+        startCall(conv, callType)
+    }
+
     fun acceptIncomingCall() {
         val incoming = _incomingCall.value ?: return
         _incomingCall.value = null
@@ -867,6 +921,10 @@ class MessagingViewModel @JvmOverloads constructor(
             CallStatus.ENDED
         }
         webRtcManager.endOrDeclineCall(conv, active, finalStatus, userDisplayName)
+    }
+
+    fun switchCamera() {
+        webRtcManager.switchCamera()
     }
 
     // --- Voice Assistant Integration (Requires Confirmation Before Sending) ---
@@ -914,36 +972,8 @@ class MessagingViewModel @JvmOverloads constructor(
 
             is MessagingVoiceIntent.StartChatWithPhone -> {
                 onNavigateToMessages()
-                viewModelScope.launch {
-                    val dialCode = _privateConfig.value?.countryCode ?: "+91"
-                    repository.lookupUserByPhone(intent.rawPhone, dialCode).fold(
-                        onSuccess = { res ->
-                            if (res.registered && res.uid.isNotBlank()) {
-                                _isNewChatDialogOpen.value = false
-                                repository.createOrOpenDirectConversation(
-                                    targetUid = res.uid,
-                                    targetName = res.displayName,
-                                    targetAvatarUrl = res.avatarUrl,
-                                    targetPhoneLast4 = res.phoneLast4,
-                                    currentDisplayName = userDisplayName,
-                                    currentAvatarUrl = userAvatarUrl
-                                ).onSuccess { convId ->
-                                    selectConversation(convId)
-                                    onSpeakReply("Opened conversation with ${res.displayName}.")
-                                }
-                            } else {
-                                _newChatPrefillPhone.value = intent.rawPhone
-                                _lookupResult.value = res
-                                _isNewChatDialogOpen.value = true
-                                onSpeakReply("This number is not registered with AM AI. Would you like to share an invite?")
-                            }
-                        },
-                        onFailure = { err ->
-                            openNewChatDialog(intent.rawPhone)
-                            onSpeakReply(err.message ?: "Unable to verify phone number.")
-                        }
-                    )
-                }
+                openNewChatDialog(intent.rawPhone)
+                onSpeakReply("Searching registered AM AI contacts.")
             }
 
             is MessagingVoiceIntent.OpenMessagesTarget -> {
@@ -951,21 +981,18 @@ class MessagingViewModel @JvmOverloads constructor(
                 val match = findConversationByRecipientQuery(intent.recipientQuery)
                 if (match != null) {
                     selectConversation(match.id)
-                    onSpeakReply("Opened chat with ${resolveConversationDisplayName(match)}. What would you like to say?")
+                    onSpeakReply("Opened chat with ${resolveConversationDisplayName(match)}.")
                 } else {
-                    val normalizedPhone = PhoneNumberUtils.normalizePhoneToE164(
-                        intent.recipientQuery,
-                        _privateConfig.value?.countryCode ?: "+91"
-                    )
-                    if (PhoneNumberUtils.isValidE164PhoneNumber(normalizedPhone)) {
-                        handleVoiceMessagingIntent(
-                            MessagingVoiceIntent.StartChatWithPhone(intent.recipientQuery),
-                            onSpeakReply,
-                            onNavigateToMessages
-                        )
-                    } else {
-                        openNewChatDialog()
-                        onSpeakReply("I could not find ${intent.recipientQuery} in your recent chats. Search by mobile number in New Chat.")
+                    viewModelScope.launch {
+                        val results = repository.searchAmAiUsers(intent.recipientQuery).getOrNull().orEmpty()
+                        val firstMatch = results.firstOrNull()
+                        if (firstMatch != null) {
+                            startDirectChatWithUser(firstMatch)
+                            onSpeakReply("Opened chat with ${firstMatch.displayName}.")
+                        } else {
+                            openNewChatDialog(intent.recipientQuery)
+                            onSpeakReply("Search for ${intent.recipientQuery} in AM AI Contacts.")
+                        }
                     }
                 }
             }
@@ -974,8 +1001,8 @@ class MessagingViewModel @JvmOverloads constructor(
                 onNavigateToMessages()
                 val match = findConversationByRecipientQuery(intent.recipientQuery)
                 if (match == null) {
-                    openNewChatDialog()
-                    onSpeakReply("Recipient ${intent.recipientQuery} was not found in your AM AI conversations. Please select a contact first.")
+                    openNewChatDialog(intent.recipientQuery)
+                    onSpeakReply("Recipient ${intent.recipientQuery} was not found in your AM AI chats. Please select a contact.")
                     return
                 }
                 val recipientName = resolveConversationDisplayName(match)
@@ -1007,7 +1034,6 @@ class MessagingViewModel @JvmOverloads constructor(
     }
 
     fun resolveConversationDisplayName(conv: MessagingConversation): String {
-        if (conv.type == "GROUP") return conv.title.ifBlank { "Group Chat" }
         val peerUid = conv.participantUids.firstOrNull { it != activeUid }
         return if (peerUid != null) {
             conv.participantProfiles[peerUid]?.displayName ?: "AM AI User"
@@ -1017,11 +1043,13 @@ class MessagingViewModel @JvmOverloads constructor(
     }
 
     private fun findConversationByRecipientQuery(query: String): MessagingConversation? {
-        val q = query.trim().lowercase()
+        val q = query.trim().lowercase(Locale.ROOT)
         if (q.isBlank()) return null
         return _conversations.value.firstOrNull { conv ->
-            val label = resolveConversationDisplayName(conv).lowercase()
-            label == q || label.contains(q)
+            val label = resolveConversationDisplayName(conv).lowercase(Locale.ROOT)
+            val peerUid = conv.participantUids.firstOrNull { it != activeUid }
+            val emailMasked = peerUid?.let { conv.participantProfiles[it]?.emailMasked?.lowercase(Locale.ROOT) }.orEmpty()
+            label == q || label.contains(q) || (emailMasked.isNotBlank() && emailMasked.contains(q))
         }
     }
 
@@ -1029,5 +1057,9 @@ class MessagingViewModel @JvmOverloads constructor(
         super.onCleared()
         teardownUserSession()
         webRtcManager.release()
+    }
+
+    companion object {
+        private const val LIVE_PAGE_SIZE = 50L
     }
 }

@@ -314,10 +314,13 @@
       "properties": {
         "uid": { "type": "string", "description": "Firebase Auth UID owning this profile." },
         "displayName": { "type": "string", "description": "User display name (1-100 chars)." },
+        "displayNameLower": { "type": "string", "description": "Lowercase display name for user directory matching." },
+        "email": { "type": "string", "description": "Verified account email address (private to profile/server search)." },
+        "emailLower": { "type": "string", "description": "Lowercase email for server directory matching." },
         "avatarUrl": { "type": "string", "description": "Optional avatar image URL." },
-        "phoneLast4": { "type": "string", "description": "Masked last 4 digits of verified phone number." },
-        "phoneHash": { "type": "string", "description": "SHA-256 hex digest of verified E.164 phone number." },
-        "phoneVerified": { "type": "boolean", "description": "Whether a verified phone number is linked." },
+        "phoneLast4": { "type": "string", "description": "Optional masked last 4 digits of linked phone number." },
+        "phoneHash": { "type": "string", "description": "Optional SHA-256 hex digest of verified E.164 phone number." },
+        "phoneVerified": { "type": "boolean", "description": "Whether a verified phone number is optionally linked." },
         "bio": { "type": "string", "description": "Optional short status bio (0-160 chars)." },
         "online": { "type": "boolean", "description": "Client online flag evaluated alongside lastHeartbeatAtMillis staleness." },
         "lastHeartbeatAtMillis": { "type": "integer", "description": "Epoch millis of latest client heartbeat." },
@@ -325,6 +328,7 @@
         "showOnlineStatus": { "type": "boolean", "description": "Privacy preference: show online/last seen status (default true)." },
         "sendReadReceipts": { "type": "boolean", "description": "Privacy preference: send read receipts (default true)." },
         "showPreviews": { "type": "boolean", "description": "Privacy preference: include message preview in push alerts (default true)." },
+        "themePreference": { "type": "string", "enum": ["SYSTEM", "LIGHT", "DARK"] },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -342,20 +346,39 @@
         "updatedAt"
       ]
     },
+    "UserDirectoryEntry": {
+      "title": "Registered User Directory Entry",
+      "description": "Privacy-safe authenticated AM AI user directory entry supporting name/email search without exposing raw PII.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string" },
+        "displayName": { "type": "string" },
+        "displayNameLower": { "type": "string" },
+        "emailMasked": { "type": "string" },
+        "emailHash": { "type": "string" },
+        "avatarUrl": { "type": "string" },
+        "bio": { "type": "string" },
+        "online": { "type": "boolean" },
+        "lastHeartbeatAtMillis": { "type": "integer" },
+        "showOnlineStatus": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "displayNameLower", "updatedAt"]
+    },
     "PrivateMessagingConfig": {
       "title": "Private Messaging Config",
-      "description": "Owner-only private phone number and messaging notification/privacy settings.",
+      "description": "Owner-only private account settings, optional phone number, theme preference, and privacy toggles.",
       "type": "object",
       "properties": {
         "userId": { "type": "string" },
-        "phoneNumberE164": { "type": "string", "description": "Verified E.164 phone number visible only to the owner." },
+        "phoneNumberE164": { "type": "string", "description": "Optional verified E.164 phone number visible only to the owner." },
         "countryCode": { "type": "string", "description": "Selected ISO/dial prefix." },
-        "phoneHash": { "type": "string", "description": "SHA-256 hex digest matching /phoneDirectory/{phoneHash}." },
+        "phoneHash": { "type": "string", "description": "Optional SHA-256 hex digest matching /phoneDirectory/{phoneHash}." },
         "phoneVerified": { "type": "boolean" },
         "showPreviews": { "type": "boolean" },
         "showOnlineStatus": { "type": "boolean" },
         "sendReadReceipts": { "type": "boolean" },
-        "allowGroupInvites": { "type": "boolean" },
+        "themePreference": { "type": "string", "enum": ["SYSTEM", "LIGHT", "DARK"] },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": [
@@ -397,7 +420,7 @@
     },
     "PhoneDirectoryEntry": {
       "title": "Phone Directory Entry",
-      "description": "Privacy-safe hashed E.164 phone lookup entry allowing get-only discovery without enumeration.",
+      "description": "Privacy-safe hashed E.164 phone lookup entry for optional phone linking.",
       "type": "object",
       "properties": {
         "uid": { "type": "string" },
@@ -409,11 +432,11 @@
       "required": ["uid", "displayName", "phoneLast4", "updatedAt"]
     },
     "Conversation": {
-      "title": "Conversation",
-      "description": "1:1 direct or group conversation synchronized across Android and Web.",
+      "title": "Direct Conversation",
+      "description": "Private 1:1 conversation synchronized across Android and Web.",
       "type": "object",
       "properties": {
-        "type": { "type": "string", "enum": ["DIRECT", "GROUP"] },
+        "type": { "type": "string", "enum": ["DIRECT"] },
         "title": { "type": "string" },
         "photoUrl": { "type": "string" },
         "participantUids": { "type": "array" },
@@ -604,15 +627,19 @@
     },
     "/messagingUsers/{userId}": {
       "schema": { "$ref": "#/entities/MessagingPublicProfile" },
-      "description": "Public messaging identity and presence document (get only; list prohibited)."
+      "description": "Messaging identity and presence document (get only; list prohibited)."
+    },
+    "/userDirectory/{userId}": {
+      "schema": { "$ref": "#/entities/UserDirectoryEntry" },
+      "description": "Privacy-safe registered user directory for authenticated name/email search (capped list)."
     },
     "/phoneDirectory/{phoneHash}": {
       "schema": { "$ref": "#/entities/PhoneDirectoryEntry" },
-      "description": "SHA-256 hashed phone lookup index (get only; list prohibited)."
+      "description": "Optional SHA-256 hashed phone lookup index (get only; list prohibited)."
     },
     "/conversations/{conversationId}": {
       "schema": { "$ref": "#/entities/Conversation" },
-      "description": "Participant-isolated 1:1 and group conversations."
+      "description": "Participant-isolated 1:1 direct conversations."
     },
     "/conversations/{conversationId}/messages/{messageId}": {
       "schema": { "$ref": "#/entities/ChatMessage" },

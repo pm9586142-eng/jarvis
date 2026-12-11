@@ -193,6 +193,7 @@ import {
   ensureUserMessagingProfile,
   lookupUserByPhone,
   saveWebFcmToken,
+  searchRegisteredAmAiUsers,
   sendChatMessage,
   subscribeBlockedUsers,
   subscribeConversations,
@@ -202,6 +203,7 @@ import {
   ActiveCallMediaStreams,
   subscribeIncomingCallsForConversations,
   WebRtcCallController,
+  WebRtcConnectionHealth,
 } from './services/webrtcCallService';
 import {
   BlockedUserEntry,
@@ -875,6 +877,8 @@ export const App: React.FC = () => {
   }
   const [activeCall, setActiveCall] = useState<CallSignalingSession | null>(null);
   const [incomingCall, setIncomingCall] = useState<CallSignalingSession | null>(null);
+  const [callConnectionHealth, setCallConnectionHealth] =
+    useState<WebRtcConnectionHealth>('connecting');
   const [callStreams, setCallStreams] = useState<ActiveCallMediaStreams>({
     localStream: null,
     remoteStream: null,
@@ -925,6 +929,7 @@ export const App: React.FC = () => {
 
     void ensureUserMessagingProfile({
       displayName: currentUser?.displayName || currentUser?.fullName || firebaseUser.displayName || 'AM AI User',
+      email: currentUser?.email || firebaseUser.email || '',
       avatarUrl: currentUser?.avatarUrl || firebaseUser.photoURL || '',
     }).then((profileRes) => {
       if (!cancelled && profileRes) {
@@ -974,7 +979,7 @@ export const App: React.FC = () => {
       document.removeEventListener('visibilitychange', handleVisibility);
       window.removeEventListener('beforeunload', handleUnload);
     };
-  }, [firebaseUser, currentUser?.displayName, currentUser?.fullName, currentUser?.avatarUrl, addSystemEvent]);
+  }, [firebaseUser, currentUser?.displayName, currentUser?.fullName, currentUser?.email, currentUser?.avatarUrl, addSystemEvent]);
 
   useEffect(() => {
     if (!firebaseUser?.uid || messagingConversations.length === 0) {
@@ -4187,11 +4192,8 @@ export const App: React.FC = () => {
             if (unreadConvs.length > 0) {
               const showPrev = privateMessagingConfig?.showPreviews !== false;
               const snippets = unreadConvs.slice(0, 3).map((c) => {
-                const peerUid = c.type === 'DIRECT' ? c.participantUids.find((u) => u !== myUid) || '' : '';
-                const name =
-                  c.type === 'GROUP'
-                    ? c.title
-                    : c.participantProfiles[peerUid]?.displayName || 'AM AI Contact';
+                const peerUid = c.participantUids.find((u) => u !== myUid) || '';
+                const name = c.participantProfiles[peerUid]?.displayName || 'AM AI Contact';
                 const count = c.unreadCounts[myUid] || 1;
                 return showPrev
                   ? `${count} from ${name}: ${c.lastMessageText || 'new message'}`
@@ -4223,13 +4225,13 @@ export const App: React.FC = () => {
                 if (settings.voiceModeEnabled && !settings.voiceMuted) speakText(msg);
                 return { handled: true, intent: 'UNKNOWN_COMMAND', status: 'success', spokenReply: msg };
               }
-              const notFoundMsg = 'This number is not registered with AM AI.';
+              const notFoundMsg = 'This user is not registered on AM AI yet.';
               setOpenNewChatSignal((n) => n + 1);
               setStartupCommandFeedback(notFoundMsg);
               if (settings.voiceModeEnabled && !settings.voiceMuted) speakText(notFoundMsg);
               return { handled: true, intent: 'UNKNOWN_COMMAND', status: 'clarification', spokenReply: notFoundMsg };
             } catch (err) {
-              const errMsg = err instanceof Error ? err.message : 'Unable to look up phone number.';
+              const errMsg = err instanceof Error ? err.message : 'Unable to look up contact.';
               setStartupCommandFeedback(errMsg);
               return { handled: true, intent: 'UNKNOWN_COMMAND', status: 'error', spokenReply: errMsg };
             }
@@ -4238,20 +4240,15 @@ export const App: React.FC = () => {
             const targetQ = messagingIntent.recipientQuery.toLowerCase();
             const myUid = firebaseUser?.uid || '';
             const matching = messagingConversations.filter((conv) => {
-              if (conv.type === 'GROUP') {
-                return conv.title.toLowerCase().includes(targetQ);
-              }
               const peerUid = conv.participantUids.find((u) => u !== myUid) || '';
               const name = (conv.participantProfiles[peerUid]?.displayName || '').toLowerCase();
               return name.includes(targetQ);
             });
             if (matching.length === 1) {
               const conv = matching[0];
-              const peerUid = conv.type === 'DIRECT' ? conv.participantUids.find((u) => u !== myUid) || '' : '';
+              const peerUid = conv.participantUids.find((u) => u !== myUid) || '';
               const recipientName =
-                conv.type === 'GROUP'
-                  ? conv.title
-                  : conv.participantProfiles[peerUid]?.displayName || messagingIntent.recipientQuery;
+                conv.participantProfiles[peerUid]?.displayName || messagingIntent.recipientQuery;
               setSelectedMessageConvId(conv.id);
               setPendingVoiceMsgConfirm({
                 id: `vmsg_${Date.now()}`,
@@ -4273,6 +4270,21 @@ export const App: React.FC = () => {
           }
           if (messagingIntent.type === 'OPEN_MESSAGES_TARGET') {
             navigateTo('messages', { navKey: 'messages' });
+            if (firebaseUser) {
+              const found = await searchRegisteredAmAiUsers(messagingIntent.recipientQuery).catch(() => []);
+              if (found.length === 1) {
+                const convId = await createOrOpenDirectConversation({
+                  uid: found[0].uid,
+                  displayName: found[0].displayName,
+                  avatarUrl: found[0].avatarUrl,
+                  emailMasked: found[0].emailMasked,
+                  currentDisplayName:
+                    currentUser?.displayName || firebaseUser?.displayName || 'AM AI User',
+                  currentAvatarUrl: currentUser?.avatarUrl || firebaseUser?.photoURL || '',
+                });
+                setSelectedMessageConvId(convId);
+              }
+            }
             const msg = 'Opening AM AI Messages.';
             if (settings.voiceModeEnabled && !settings.voiceMuted) speakText(msg);
             return { handled: true, intent: 'UNKNOWN_COMMAND', status: 'success', spokenReply: msg };
@@ -6453,6 +6465,7 @@ export const App: React.FC = () => {
                     callType,
                     onSessionChange: setActiveCall,
                     onStreamsChange: setCallStreams,
+                    onConnectionHealth: setCallConnectionHealth,
                     onError: (msg) => setStartupCommandFeedback(msg),
                   });
                 }}
@@ -7000,6 +7013,7 @@ export const App: React.FC = () => {
         activeCall={activeCall}
         incomingCall={incomingCall}
         streams={callStreams}
+        connectionHealth={callConnectionHealth}
         myUid={firebaseUser?.uid || ''}
         onAcceptIncoming={(call) => {
           setIncomingCall(null);
@@ -7007,6 +7021,7 @@ export const App: React.FC = () => {
             call,
             onSessionChange: setActiveCall,
             onStreamsChange: setCallStreams,
+            onConnectionHealth: setCallConnectionHealth,
             onError: (msg) => setStartupCommandFeedback(msg),
           });
         }}

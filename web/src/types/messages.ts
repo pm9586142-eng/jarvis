@@ -10,6 +10,8 @@ export type MessagingMessageType =
 
 export type CallType = 'AUDIO' | 'VIDEO';
 export type CallStatus = 'RINGING' | 'ACCEPTED' | 'DECLINED' | 'ENDED' | 'MISSED';
+export type MessagingThemePreference = 'DARK' | 'LIGHT' | 'SYSTEM';
+export type MessagesWorkspaceTab = 'CHATS' | 'CALLS' | 'CONTACTS' | 'SETTINGS';
 
 export interface CountryDialCode {
   iso: string;
@@ -21,6 +23,9 @@ export interface CountryDialCode {
 export interface MessagingPublicProfile {
   uid: string;
   displayName: string;
+  displayNameLower?: string;
+  email?: string;
+  emailLower?: string;
   avatarUrl: string;
   phoneLast4: string;
   phoneHash: string;
@@ -32,6 +37,18 @@ export interface MessagingPublicProfile {
   showOnlineStatus: boolean;
   sendReadReceipts: boolean;
   showPreviews: boolean;
+  themePreference?: MessagingThemePreference;
+}
+
+export interface UserDirectoryEntry {
+  uid: string;
+  displayName: string;
+  emailMasked: string;
+  avatarUrl: string;
+  bio: string;
+  online: boolean;
+  lastHeartbeatAtMillis: number;
+  showOnlineStatus: boolean;
 }
 
 export interface PrivateMessagingConfig {
@@ -43,7 +60,7 @@ export interface PrivateMessagingConfig {
   showPreviews: boolean;
   showOnlineStatus: boolean;
   sendReadReceipts: boolean;
-  allowGroupInvites: boolean;
+  themePreference: MessagingThemePreference;
 }
 
 export interface BlockedUserEntry {
@@ -68,11 +85,12 @@ export interface ParticipantSummary {
   displayName: string;
   avatarUrl: string;
   phoneLast4?: string;
+  emailMasked?: string;
 }
 
 export interface MessagingConversation {
   id: string;
-  type: 'DIRECT' | 'GROUP';
+  type: 'DIRECT';
   title: string;
   photoUrl: string;
   participantUids: string[];
@@ -101,6 +119,10 @@ export interface MessagingChatMessage {
   mediaFileName?: string;
   mediaSizeBytes?: number;
   mediaDurationMs?: number;
+  callId?: string;
+  callType?: CallType;
+  callStatus?: CallStatus;
+  callDurationSec?: number;
   replyToMessageId?: string;
   replyToSenderName?: string;
   replyToPreview?: string;
@@ -135,6 +157,20 @@ export interface CallSignalingSession {
   answerSdp?: string;
   startedAtMillis: number;
   endedAtMillis?: number;
+}
+
+export interface CallHistoryEntry {
+  id: string;
+  conversationId: string;
+  peerUid: string;
+  peerName: string;
+  peerAvatarUrl: string;
+  callType: CallType;
+  status: CallStatus;
+  direction: 'INCOMING' | 'OUTGOING';
+  startedAtMillis: number;
+  endedAtMillis?: number;
+  durationSec: number;
 }
 
 export interface PendingVoiceMessageConfirmation {

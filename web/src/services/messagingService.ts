@@ -3,8 +3,13 @@ import {
   collection,
   deleteDoc,
   doc,
+  endBefore,
   getDoc,
+  getDocs,
+  limit,
+  limitToLast,
   onSnapshot,
+  orderBy,
   query,
   serverTimestamp,
   setDoc,
@@ -14,23 +19,33 @@ import {
 import { getDownloadURL, ref as storageRef, uploadBytesResumable } from 'firebase/storage';
 import {
   BlockedUserEntry,
+  CallHistoryEntry,
+  CallStatus,
+  CallType,
   MessagingChatMessage,
   MessagingConversation,
   MessagingMessageType,
   MessagingPublicProfile,
+  MessagingThemePreference,
   ParticipantSummary,
   PhoneLookupResult,
   PrivateMessagingConfig,
   TypingState,
+  UserDirectoryEntry,
 } from '../types/messages';
 import { getWebFirebaseServices } from './firebaseClient';
 import {
   buildDirectConversationId,
   isValidE164PhoneNumber,
+  maskEmailAddress,
   maskPhoneNumber,
   normalizePhoneToE164,
   sha256Hex,
 } from './phoneUtils.js';
+
+export const MAX_ATTACHMENT_BYTES = 25 * 1024 * 1024;
+const ALLOWED_MIME_REGEX =
+  /^(image\/(jpeg|jpg|png|webp|gif)|video\/(mp4|webm|quicktime|3gpp)|audio\/(mpeg|mp4|aac|ogg|wav|webm|x-m4a)|application\/pdf|text\/plain|application\/msword|application\/vnd\.openxmlformats-officedocument\.wordprocessingml\.document|application\/vnd\.ms-excel|application\/vnd\.openxmlformats-officedocument\.spreadsheetml\.sheet|application\/vnd\.ms-powerpoint|application\/vnd\.openxmlformats-officedocument\.presentationml\.presentation|application\/zip|application\/x-zip-compressed)$/i;
 
 function resolveApiUrl(path: string): string {
   const base =
@@ -53,8 +68,50 @@ function makeClientId(prefix: string): string {
   return `${prefix}_${Date.now()}_${rand}`.replace(/[^a-zA-Z0-9_-]/g, '');
 }
 
+function mapDocToMessage(
+  id: string,
+  conversationId: string,
+  data: Record<string, unknown>,
+  pendingLocal = false
+): MessagingChatMessage {
+  return {
+    id,
+    conversationId: String(data.conversationId || conversationId),
+    senderUid: String(data.senderUid || ''),
+    senderName: String(data.senderName || 'AM AI User'),
+    recipientUid: String(data.recipientUid || ''),
+    type: (data.type || 'TEXT') as MessagingMessageType,
+    text: String(data.text || ''),
+    mediaUrl: data.mediaUrl ? String(data.mediaUrl) : undefined,
+    mediaStoragePath: data.mediaStoragePath ? String(data.mediaStoragePath) : undefined,
+    mediaMimeType: data.mediaMimeType ? String(data.mediaMimeType) : undefined,
+    mediaFileName: data.mediaFileName ? String(data.mediaFileName) : undefined,
+    mediaSizeBytes: typeof data.mediaSizeBytes === 'number' ? data.mediaSizeBytes : undefined,
+    mediaDurationMs: typeof data.mediaDurationMs === 'number' ? data.mediaDurationMs : undefined,
+    callId: data.callId ? String(data.callId) : undefined,
+    callType: data.callType ? (String(data.callType) as CallType) : undefined,
+    callStatus: data.callStatus ? (String(data.callStatus) as CallStatus) : undefined,
+    callDurationSec: typeof data.callDurationSec === 'number' ? data.callDurationSec : undefined,
+    replyToMessageId: data.replyToMessageId ? String(data.replyToMessageId) : undefined,
+    replyToSenderName: data.replyToSenderName ? String(data.replyToSenderName) : undefined,
+    replyToPreview: data.replyToPreview ? String(data.replyToPreview) : undefined,
+    forwardedFromUid: data.forwardedFromUid ? String(data.forwardedFromUid) : undefined,
+    reactions: (data.reactions || {}) as Record<string, string[]>,
+    deliveredToUids: Array.isArray(data.deliveredToUids) ? (data.deliveredToUids as string[]) : [],
+    readByUids: Array.isArray(data.readByUids) ? (data.readByUids as string[]) : [],
+    deletedForUids: Array.isArray(data.deletedForUids) ? (data.deletedForUids as string[]) : [],
+    deletedForEveryone: Boolean(data.deletedForEveryone),
+    editedAtMillis: typeof data.editedAtMillis === 'number' ? data.editedAtMillis : null,
+    clientCreatedAtMillis: Number(
+      data.clientCreatedAtMillis || toMillis(data.createdAt, Date.now())
+    ),
+    pendingLocal,
+  };
+}
+
 export async function ensureUserMessagingProfile(params: {
   displayName?: string;
+  email?: string;
   avatarUrl?: string;
   countryCode?: string;
 }): Promise<{
@@ -68,6 +125,7 @@ export async function ensureUserMessagingProfile(params: {
   const uid = user.uid;
   const pubRef = doc(svc.db, 'messagingUsers', uid);
   const privRef = doc(svc.db, 'users', uid, 'private', 'messaging');
+  const dirRef = doc(svc.db, 'userDirectory', uid);
 
   const [pubSnap, privSnap] = await Promise.all([
     getDoc(pubRef).catch(() => null),
@@ -89,51 +147,57 @@ export async function ensureUserMessagingProfile(params: {
     typeof existingPriv?.showOnlineStatus === 'boolean' ? existingPriv.showOnlineStatus : true;
   const sendReadReceipts =
     typeof existingPriv?.sendReadReceipts === 'boolean' ? existingPriv.sendReadReceipts : true;
-  const allowGroupInvites =
-    typeof existingPriv?.allowGroupInvites === 'boolean' ? existingPriv.allowGroupInvites : true;
+  const themePreference: MessagingThemePreference =
+    existingPriv?.themePreference === 'LIGHT' ||
+    existingPriv?.themePreference === 'DARK' ||
+    existingPriv?.themePreference === 'SYSTEM'
+      ? (existingPriv.themePreference as MessagingThemePreference)
+      : 'DARK';
 
   const cleanName = String(
     params.displayName || user.displayName || existingPub?.displayName || 'AM AI User'
   )
     .trim()
     .slice(0, 100);
+  const cleanEmail = String(params.email || user.email || existingPub?.email || '')
+    .trim()
+    .toLowerCase()
+    .slice(0, 200);
   const cleanAvatar = String(params.avatarUrl || user.photoURL || existingPub?.avatarUrl || '')
     .trim()
     .slice(0, 1024);
+  const cleanBio = String(existingPub?.bio || 'Available on AM AI Messages').slice(0, 160);
+  const emailHash = cleanEmail ? await sha256Hex(cleanEmail) : '';
+  const emailMasked = maskEmailAddress(cleanEmail);
+
+  const pubPayload = {
+    uid,
+    displayName: cleanName,
+    displayNameLower: cleanName.toLowerCase(),
+    email: cleanEmail,
+    emailLower: cleanEmail,
+    avatarUrl: cleanAvatar,
+    phoneLast4,
+    phoneHash,
+    phoneVerified,
+    bio: cleanBio,
+    online: true,
+    lastHeartbeatAtMillis: nowMs,
+    lastSeenAtMillis: nowMs,
+    showOnlineStatus,
+    sendReadReceipts,
+    showPreviews,
+    themePreference,
+    updatedAt: serverTimestamp(),
+  };
 
   if (!pubSnap?.exists()) {
     await setDoc(pubRef, {
-      uid,
-      displayName: cleanName,
-      avatarUrl: cleanAvatar,
-      phoneLast4,
-      phoneHash,
-      phoneVerified,
-      bio: String(existingPub?.bio || 'Available on AM AI Messages').slice(0, 160),
-      online: true,
-      lastHeartbeatAtMillis: nowMs,
-      lastSeenAtMillis: nowMs,
-      showOnlineStatus,
-      sendReadReceipts,
-      showPreviews,
+      ...pubPayload,
       createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
     });
   } else {
-    await updateDoc(pubRef, {
-      displayName: cleanName,
-      avatarUrl: cleanAvatar,
-      phoneLast4,
-      phoneHash,
-      phoneVerified,
-      online: true,
-      lastHeartbeatAtMillis: nowMs,
-      lastSeenAtMillis: nowMs,
-      showOnlineStatus,
-      sendReadReceipts,
-      showPreviews,
-      updatedAt: serverTimestamp(),
-    });
+    await updateDoc(pubRef, pubPayload);
   }
 
   await setDoc(privRef, {
@@ -145,7 +209,21 @@ export async function ensureUserMessagingProfile(params: {
     showPreviews,
     showOnlineStatus,
     sendReadReceipts,
-    allowGroupInvites,
+    themePreference,
+    updatedAt: serverTimestamp(),
+  });
+
+  await setDoc(dirRef, {
+    uid,
+    displayName: cleanName,
+    displayNameLower: cleanName.toLowerCase(),
+    emailMasked,
+    emailHash,
+    avatarUrl: cleanAvatar,
+    bio: cleanBio,
+    online: true,
+    lastHeartbeatAtMillis: nowMs,
+    showOnlineStatus,
     updatedAt: serverTimestamp(),
   });
 
@@ -159,21 +237,48 @@ export async function ensureUserMessagingProfile(params: {
     });
   }
 
+  // Register on Express server directory cache (non-blocking)
+  void user
+    .getIdToken()
+    .then((token) =>
+      fetch(resolveApiUrl('/api/messages/users/register'), {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+          'X-Firebase-Id-Token': token,
+        },
+        body: JSON.stringify({
+          displayName: cleanName,
+          email: cleanEmail,
+          avatarUrl: cleanAvatar,
+          bio: cleanBio,
+          online: true,
+          showOnlineStatus,
+        }),
+      })
+    )
+    .catch(() => {});
+
   return {
     publicProfile: {
       uid,
       displayName: cleanName,
+      displayNameLower: cleanName.toLowerCase(),
+      email: cleanEmail,
+      emailLower: cleanEmail,
       avatarUrl: cleanAvatar,
       phoneLast4,
       phoneHash,
       phoneVerified,
-      bio: String(existingPub?.bio || 'Available on AM AI Messages'),
+      bio: cleanBio,
       online: true,
       lastHeartbeatAtMillis: nowMs,
       lastSeenAtMillis: nowMs,
       showOnlineStatus,
       sendReadReceipts,
       showPreviews,
+      themePreference,
     },
     privateConfig: {
       userId: uid,
@@ -184,7 +289,7 @@ export async function ensureUserMessagingProfile(params: {
       showPreviews,
       showOnlineStatus,
       sendReadReceipts,
-      allowGroupInvites,
+      themePreference,
     },
   };
 }
@@ -209,12 +314,19 @@ export async function updatePresenceHeartbeat(online: boolean): Promise<void> {
   if (!svc || !uid) return;
   const nowMs = Date.now();
   try {
-    await updateDoc(doc(svc.db, 'messagingUsers', uid), {
-      online,
-      lastHeartbeatAtMillis: online ? nowMs : 0,
-      lastSeenAtMillis: nowMs,
-      updatedAt: serverTimestamp(),
-    });
+    await Promise.all([
+      updateDoc(doc(svc.db, 'messagingUsers', uid), {
+        online,
+        lastHeartbeatAtMillis: online ? nowMs : 0,
+        lastSeenAtMillis: nowMs,
+        updatedAt: serverTimestamp(),
+      }),
+      updateDoc(doc(svc.db, 'userDirectory', uid), {
+        online,
+        lastHeartbeatAtMillis: online ? nowMs : 0,
+        updatedAt: serverTimestamp(),
+      }).catch(() => {}),
+    ]);
   } catch {
     // ignore offline/teardown transient errors
   }
@@ -224,24 +336,138 @@ export async function updatePrivacySettings(patch: {
   showPreviews: boolean;
   showOnlineStatus: boolean;
   sendReadReceipts: boolean;
-  allowGroupInvites: boolean;
+  themePreference?: MessagingThemePreference;
 }): Promise<void> {
   const svc = getWebFirebaseServices();
   const user = svc?.auth.currentUser;
   if (!svc || !user) return;
   const uid = user.uid;
+  const privPatch: Record<string, unknown> = {
+    showPreviews: patch.showPreviews,
+    showOnlineStatus: patch.showOnlineStatus,
+    sendReadReceipts: patch.sendReadReceipts,
+    updatedAt: serverTimestamp(),
+  };
+  const pubPatch: Record<string, unknown> = {
+    showPreviews: patch.showPreviews,
+    showOnlineStatus: patch.showOnlineStatus,
+    sendReadReceipts: patch.sendReadReceipts,
+    updatedAt: serverTimestamp(),
+  };
+  if (patch.themePreference) {
+    privPatch.themePreference = patch.themePreference;
+    pubPatch.themePreference = patch.themePreference;
+  }
   await Promise.all([
-    updateDoc(doc(svc.db, 'users', uid, 'private', 'messaging'), {
-      ...patch,
-      updatedAt: serverTimestamp(),
-    }),
-    updateDoc(doc(svc.db, 'messagingUsers', uid), {
-      showPreviews: patch.showPreviews,
+    updateDoc(doc(svc.db, 'users', uid, 'private', 'messaging'), privPatch),
+    updateDoc(doc(svc.db, 'messagingUsers', uid), pubPatch),
+    updateDoc(doc(svc.db, 'userDirectory', uid), {
       showOnlineStatus: patch.showOnlineStatus,
-      sendReadReceipts: patch.sendReadReceipts,
+      updatedAt: serverTimestamp(),
+    }).catch(() => {}),
+  ]);
+}
+
+export async function updateMessagingBio(bio: string): Promise<void> {
+  const svc = getWebFirebaseServices();
+  const uid = svc?.auth.currentUser?.uid;
+  if (!svc || !uid) return;
+  const cleanBio = bio.trim().slice(0, 160) || 'Available on AM AI Messages';
+  await Promise.all([
+    updateDoc(doc(svc.db, 'messagingUsers', uid), {
+      bio: cleanBio,
       updatedAt: serverTimestamp(),
     }),
+    updateDoc(doc(svc.db, 'userDirectory', uid), {
+      bio: cleanBio,
+      updatedAt: serverTimestamp(),
+    }).catch(() => {}),
   ]);
+}
+
+export async function searchRegisteredAmAiUsers(
+  rawQuery: string
+): Promise<UserDirectoryEntry[]> {
+  const svc = getWebFirebaseServices();
+  const me = svc?.auth.currentUser;
+  if (!svc || !me) {
+    throw new Error('Sign in with your AM AI account to search registered users.');
+  }
+
+  const clean = rawQuery.trim();
+  if (clean.length < 2) return [];
+  const qLower = clean.toLowerCase();
+
+  // 1) Try Express authenticated search endpoint first
+  try {
+    const idToken = await me.getIdToken();
+    const res = await fetch(
+      resolveApiUrl(`/api/messages/users/search?q=${encodeURIComponent(clean)}`),
+      {
+        headers: {
+          Authorization: `Bearer ${idToken}`,
+          'X-Firebase-Id-Token': idToken,
+        },
+      }
+    );
+    if (res.ok) {
+      const json = (await res.json()) as { ok?: boolean; users?: UserDirectoryEntry[] };
+      if (json.ok && Array.isArray(json.users) && json.users.length > 0) {
+        return json.users.filter((u) => u.uid !== me.uid);
+      }
+    }
+  } catch {
+    // Fallback to Firestore userDirectory query directly below
+  }
+
+  // 2) Fallback: Direct Firestore capped query on userDirectory
+  const results = new Map<string, UserDirectoryEntry>();
+  if (qLower.includes('@')) {
+    const emailHash = await sha256Hex(qLower);
+    const emailSnap = await getDocs(
+      query(collection(svc.db, 'userDirectory'), where('emailHash', '==', emailHash), limit(15))
+    ).catch(() => null);
+    emailSnap?.forEach((d) => {
+      if (d.id === me.uid) return;
+      const data = d.data();
+      results.set(d.id, {
+        uid: d.id,
+        displayName: String(data.displayName || 'AM AI User'),
+        emailMasked: String(data.emailMasked || ''),
+        avatarUrl: String(data.avatarUrl || ''),
+        bio: String(data.bio || 'Available on AM AI Messages'),
+        online: Boolean(data.online),
+        lastHeartbeatAtMillis: Number(data.lastHeartbeatAtMillis || 0),
+        showOnlineStatus: data.showOnlineStatus !== false,
+      });
+    });
+  }
+
+  const batchSnap = await getDocs(
+    query(collection(svc.db, 'userDirectory'), orderBy('displayNameLower'), limit(25))
+  ).catch(() => null);
+  batchSnap?.forEach((d) => {
+    if (d.id === me.uid) return;
+    const data = d.data();
+    const nameLower = String(data.displayNameLower || data.displayName || '').toLowerCase();
+    const maskedEmail = String(data.emailMasked || '').toLowerCase();
+    if (nameLower.includes(qLower) || (maskedEmail && maskedEmail.includes(qLower))) {
+      results.set(d.id, {
+        uid: d.id,
+        displayName: String(data.displayName || 'AM AI User'),
+        emailMasked: String(data.emailMasked || ''),
+        avatarUrl: String(data.avatarUrl || ''),
+        bio: String(data.bio || 'Available on AM AI Messages'),
+        online: Boolean(data.online),
+        lastHeartbeatAtMillis: Number(data.lastHeartbeatAtMillis || 0),
+        showOnlineStatus: data.showOnlineStatus !== false,
+      });
+    }
+  });
+
+  return Array.from(results.values()).sort((a, b) =>
+    a.displayName.localeCompare(b.displayName)
+  );
 }
 
 export async function lookupUserByPhone(
@@ -281,6 +507,7 @@ export async function createOrOpenDirectConversation(target: {
   uid: string;
   displayName: string;
   avatarUrl?: string;
+  emailMasked?: string;
   phoneLast4?: string;
   currentDisplayName: string;
   currentAvatarUrl?: string;
@@ -308,10 +535,12 @@ export async function createOrOpenDirectConversation(target: {
       [me.uid]: {
         displayName: target.currentDisplayName || me.displayName || 'AM AI User',
         avatarUrl: target.currentAvatarUrl || me.photoURL || '',
+        ...(me.email ? { emailMasked: maskEmailAddress(me.email) } : {}),
       },
       [target.uid]: {
         displayName: target.displayName || 'AM AI User',
         avatarUrl: target.avatarUrl || '',
+        ...(target.emailMasked ? { emailMasked: target.emailMasked } : {}),
         ...(target.phoneLast4 ? { phoneLast4: target.phoneLast4 } : {}),
       },
     },
@@ -328,158 +557,6 @@ export async function createOrOpenDirectConversation(target: {
     updatedAt: serverTimestamp(),
   });
   return convId;
-}
-
-export async function createGroupConversation(params: {
-  title: string;
-  members: Array<{ uid: string; displayName: string; avatarUrl?: string }>;
-  photoFile?: File | null;
-  currentDisplayName: string;
-  currentAvatarUrl?: string;
-}): Promise<string> {
-  const svc = getWebFirebaseServices();
-  const me = svc?.auth.currentUser;
-  if (!svc || !me) throw new Error('Authentication required.');
-
-  const cleanTitle = params.title.trim().slice(0, 120);
-  if (cleanTitle.length < 2) throw new Error('Group name must be at least 2 characters.');
-
-  const participantSet = new Set([me.uid, ...params.members.map((m) => m.uid)]);
-  if (participantSet.size < 2) {
-    throw new Error('Select at least one other AM AI user for the group.');
-  }
-
-  let photoUrl = '';
-  if (params.photoFile) {
-    const avatarRef = storageRef(
-      svc.storage,
-      `messaging_avatars/${me.uid}/${Date.now()}_${params.photoFile.name.replace(/[^a-zA-Z0-9._-]/g, '_')}`
-    );
-    const task = await uploadBytesResumable(avatarRef, params.photoFile, {
-      contentType: params.photoFile.type || 'image/jpeg',
-    });
-    photoUrl = await getDownloadURL(task.ref);
-  }
-
-  const groupId = makeClientId('grp');
-  const participantUids = Array.from(participantSet);
-  const participantProfiles: Record<string, ParticipantSummary> = {
-    [me.uid]: {
-      displayName: params.currentDisplayName || me.displayName || 'AM AI User',
-      avatarUrl: params.currentAvatarUrl || me.photoURL || '',
-    },
-  };
-  const unreadCounts: Record<string, number> = { [me.uid]: 0 };
-
-  for (const m of params.members) {
-    participantProfiles[m.uid] = {
-      displayName: m.displayName || 'AM AI User',
-      avatarUrl: m.avatarUrl || '',
-    };
-    unreadCounts[m.uid] = 0;
-  }
-
-  await setDoc(doc(svc.db, 'conversations', groupId), {
-    type: 'GROUP',
-    title: cleanTitle,
-    photoUrl,
-    participantUids,
-    adminUids: [me.uid],
-    createdByUid: me.uid,
-    participantProfiles,
-    unreadCounts,
-    lastMessageId: '',
-    lastMessageText: `Group "${cleanTitle}" created`,
-    lastMessageType: 'SYSTEM',
-    lastMessageSenderUid: me.uid,
-    lastMessageAtMillis: Date.now(),
-    createdAt: serverTimestamp(),
-    updatedAt: serverTimestamp(),
-  });
-
-  return groupId;
-}
-
-export async function addGroupMembers(
-  conversation: MessagingConversation,
-  newMembers: Array<{ uid: string; displayName: string; avatarUrl?: string }>
-): Promise<void> {
-  const svc = getWebFirebaseServices();
-  if (!svc?.auth.currentUser) return;
-  const mergedUids = Array.from(
-    new Set([...conversation.participantUids, ...newMembers.map((m) => m.uid)])
-  ).slice(0, 100);
-  const updatedProfiles = { ...conversation.participantProfiles };
-  const updatedUnread = { ...conversation.unreadCounts };
-  for (const m of newMembers) {
-    updatedProfiles[m.uid] = {
-      displayName: m.displayName || 'AM AI User',
-      avatarUrl: m.avatarUrl || '',
-    };
-    if (updatedUnread[m.uid] === undefined) updatedUnread[m.uid] = 0;
-  }
-  await updateDoc(doc(svc.db, 'conversations', conversation.id), {
-    participantUids: mergedUids,
-    participantProfiles: updatedProfiles,
-    unreadCounts: updatedUnread,
-    updatedAt: serverTimestamp(),
-  });
-}
-
-export async function removeGroupMember(
-  conversation: MessagingConversation,
-  targetUid: string
-): Promise<void> {
-  const svc = getWebFirebaseServices();
-  if (!svc?.auth.currentUser) return;
-  const nextParticipants = conversation.participantUids.filter((u) => u !== targetUid);
-  let nextAdmins = conversation.adminUids.filter((u) => u !== targetUid);
-  if (nextAdmins.length === 0 && nextParticipants.length > 0) {
-    nextAdmins = [nextParticipants[0]];
-  }
-  await updateDoc(doc(svc.db, 'conversations', conversation.id), {
-    participantUids: nextParticipants,
-    adminUids: nextAdmins,
-    updatedAt: serverTimestamp(),
-  });
-}
-
-export async function promoteGroupAdmin(
-  conversation: MessagingConversation,
-  targetUid: string
-): Promise<void> {
-  const svc = getWebFirebaseServices();
-  if (!svc?.auth.currentUser) return;
-  const nextAdmins = Array.from(new Set([...conversation.adminUids, targetUid]));
-  await updateDoc(doc(svc.db, 'conversations', conversation.id), {
-    adminUids: nextAdmins,
-    updatedAt: serverTimestamp(),
-  });
-}
-
-export async function updateGroupInfo(
-  conversationId: string,
-  title: string,
-  photoFile?: File | null
-): Promise<void> {
-  const svc = getWebFirebaseServices();
-  const me = svc?.auth.currentUser;
-  if (!svc || !me) return;
-  const patch: Record<string, unknown> = {
-    title: title.trim().slice(0, 120),
-    updatedAt: serverTimestamp(),
-  };
-  if (photoFile) {
-    const avatarRef = storageRef(
-      svc.storage,
-      `messaging_avatars/${me.uid}/${Date.now()}_${photoFile.name.replace(/[^a-zA-Z0-9._-]/g, '_')}`
-    );
-    const task = await uploadBytesResumable(avatarRef, photoFile, {
-      contentType: photoFile.type || 'image/jpeg',
-    });
-    patch.photoUrl = await getDownloadURL(task.ref);
-  }
-  await updateDoc(doc(svc.db, 'conversations', conversationId), patch);
 }
 
 export function subscribeConversations(
@@ -499,25 +576,31 @@ export function subscribeConversations(
   return onSnapshot(
     q,
     (snap) => {
-      const list: MessagingConversation[] = snap.docs.map((d) => {
-        const data = d.data();
-        return {
-          id: d.id,
-          type: data.type === 'GROUP' ? 'GROUP' : 'DIRECT',
-          title: String(data.title || ''),
-          photoUrl: String(data.photoUrl || ''),
-          participantUids: Array.isArray(data.participantUids) ? data.participantUids : [],
-          adminUids: Array.isArray(data.adminUids) ? data.adminUids : [],
-          createdByUid: String(data.createdByUid || ''),
-          participantProfiles: (data.participantProfiles || {}) as Record<string, ParticipantSummary>,
-          unreadCounts: (data.unreadCounts || {}) as Record<string, number>,
-          lastMessageId: String(data.lastMessageId || ''),
-          lastMessageText: String(data.lastMessageText || ''),
-          lastMessageType: String(data.lastMessageType || 'TEXT'),
-          lastMessageSenderUid: String(data.lastMessageSenderUid || ''),
-          lastMessageAtMillis: Number(data.lastMessageAtMillis || 0),
-        };
-      });
+      const list: MessagingConversation[] = snap.docs
+        .map((d) => {
+          const data = d.data();
+          if (data.type && data.type !== 'DIRECT') return null;
+          return {
+            id: d.id,
+            type: 'DIRECT' as const,
+            title: String(data.title || ''),
+            photoUrl: String(data.photoUrl || ''),
+            participantUids: Array.isArray(data.participantUids) ? data.participantUids : [],
+            adminUids: Array.isArray(data.adminUids) ? data.adminUids : [],
+            createdByUid: String(data.createdByUid || ''),
+            participantProfiles: (data.participantProfiles || {}) as Record<
+              string,
+              ParticipantSummary
+            >,
+            unreadCounts: (data.unreadCounts || {}) as Record<string, number>,
+            lastMessageId: String(data.lastMessageId || ''),
+            lastMessageText: String(data.lastMessageText || ''),
+            lastMessageType: String(data.lastMessageType || 'TEXT'),
+            lastMessageSenderUid: String(data.lastMessageSenderUid || ''),
+            lastMessageAtMillis: Number(data.lastMessageAtMillis || 0),
+          };
+        })
+        .filter((c): c is MessagingConversation => Boolean(c));
       list.sort((a, b) => b.lastMessageAtMillis - a.lastMessageAtMillis);
       onChange(list);
     },
@@ -547,6 +630,9 @@ export function subscribePeerProfile(
       onChange({
         uid: String(d.uid || peerUid),
         displayName: String(d.displayName || 'AM AI User'),
+        displayNameLower: d.displayNameLower ? String(d.displayNameLower) : undefined,
+        email: d.email ? String(d.email) : undefined,
+        emailLower: d.emailLower ? String(d.emailLower) : undefined,
         avatarUrl: String(d.avatarUrl || ''),
         phoneLast4: String(d.phoneLast4 || ''),
         phoneHash: String(d.phoneHash || ''),
@@ -558,6 +644,7 @@ export function subscribePeerProfile(
         showOnlineStatus: d.showOnlineStatus !== false,
         sendReadReceipts: d.sendReadReceipts !== false,
         showPreviews: d.showPreviews !== false,
+        themePreference: d.themePreference as MessagingThemePreference | undefined,
       });
     },
     () => onChange(null)
@@ -566,56 +653,138 @@ export function subscribePeerProfile(
 
 export function subscribeConversationMessages(
   conversationId: string,
-  onChange: (items: MessagingChatMessage[]) => void,
-  onError?: (err: Error) => void
+  onChange: (items: MessagingChatMessage[], hasMore: boolean) => void,
+  onError?: (err: Error) => void,
+  messageLimit = 50
 ): () => void {
   const svc = getWebFirebaseServices();
   if (!svc || !conversationId) {
-    onChange([]);
+    onChange([], false);
     return () => {};
   }
-  const col = collection(svc.db, 'conversations', conversationId, 'messages');
+  const q = query(
+    collection(svc.db, 'conversations', conversationId, 'messages'),
+    orderBy('clientCreatedAtMillis', 'asc'),
+    limitToLast(messageLimit)
+  );
   return onSnapshot(
-    col,
+    q,
     { includeMetadataChanges: true },
     (snap) => {
-      const items: MessagingChatMessage[] = snap.docs.map((d) => {
-        const data = d.data({ serverTimestamps: 'estimate' });
-        return {
-          id: d.id,
-          conversationId: String(data.conversationId || conversationId),
-          senderUid: String(data.senderUid || ''),
-          senderName: String(data.senderName || 'AM AI User'),
-          recipientUid: String(data.recipientUid || ''),
-          type: (data.type || 'TEXT') as MessagingMessageType,
-          text: String(data.text || ''),
-          mediaUrl: data.mediaUrl ? String(data.mediaUrl) : undefined,
-          mediaStoragePath: data.mediaStoragePath ? String(data.mediaStoragePath) : undefined,
-          mediaMimeType: data.mediaMimeType ? String(data.mediaMimeType) : undefined,
-          mediaFileName: data.mediaFileName ? String(data.mediaFileName) : undefined,
-          mediaSizeBytes: typeof data.mediaSizeBytes === 'number' ? data.mediaSizeBytes : undefined,
-          mediaDurationMs: typeof data.mediaDurationMs === 'number' ? data.mediaDurationMs : undefined,
-          replyToMessageId: data.replyToMessageId ? String(data.replyToMessageId) : undefined,
-          replyToSenderName: data.replyToSenderName ? String(data.replyToSenderName) : undefined,
-          replyToPreview: data.replyToPreview ? String(data.replyToPreview) : undefined,
-          forwardedFromUid: data.forwardedFromUid ? String(data.forwardedFromUid) : undefined,
-          reactions: (data.reactions || {}) as Record<string, string[]>,
-          deliveredToUids: Array.isArray(data.deliveredToUids) ? data.deliveredToUids : [],
-          readByUids: Array.isArray(data.readByUids) ? data.readByUids : [],
-          deletedForUids: Array.isArray(data.deletedForUids) ? data.deletedForUids : [],
-          deletedForEveryone: Boolean(data.deletedForEveryone),
-          editedAtMillis: typeof data.editedAtMillis === 'number' ? data.editedAtMillis : null,
-          clientCreatedAtMillis: Number(
-            data.clientCreatedAtMillis || toMillis(data.createdAt, Date.now())
-          ),
-          pendingLocal: d.metadata.hasPendingWrites,
-        };
-      });
+      const items = snap.docs.map((d) =>
+        mapDocToMessage(
+          d.id,
+          conversationId,
+          d.data({ serverTimestamps: 'estimate' }) as Record<string, unknown>,
+          d.metadata.hasPendingWrites
+        )
+      );
       items.sort((a, b) => a.clientCreatedAtMillis - b.clientCreatedAtMillis);
-      onChange(items);
+      onChange(items, snap.docs.length >= messageLimit);
     },
     (err) => onError?.(err)
   );
+}
+
+export async function loadOlderConversationMessages(
+  conversationId: string,
+  beforeClientCreatedAtMillis: number,
+  pageSize = 30
+): Promise<{ items: MessagingChatMessage[]; hasMore: boolean }> {
+  const svc = getWebFirebaseServices();
+  if (!svc || !conversationId) return { items: [], hasMore: false };
+  const q = query(
+    collection(svc.db, 'conversations', conversationId, 'messages'),
+    orderBy('clientCreatedAtMillis', 'asc'),
+    endBefore(beforeClientCreatedAtMillis),
+    limitToLast(pageSize)
+  );
+  const snap = await getDocs(q);
+  const items = snap.docs.map((d) =>
+    mapDocToMessage(
+      d.id,
+      conversationId,
+      d.data({ serverTimestamps: 'estimate' }) as Record<string, unknown>,
+      false
+    )
+  );
+  items.sort((a, b) => a.clientCreatedAtMillis - b.clientCreatedAtMillis);
+  return { items, hasMore: snap.docs.length >= pageSize };
+}
+
+export function subscribeCallHistory(
+  myUid: string,
+  conversations: MessagingConversation[],
+  onChange: (entries: CallHistoryEntry[]) => void
+): () => void {
+  const svc = getWebFirebaseServices();
+  if (!svc || !myUid || conversations.length === 0) {
+    onChange([]);
+    return () => {};
+  }
+
+  const byConv = new Map<string, CallHistoryEntry[]>();
+  const emitMerged = () => {
+    const merged: CallHistoryEntry[] = [];
+    for (const arr of byConv.values()) {
+      merged.push(...arr);
+    }
+    merged.sort((a, b) => b.startedAtMillis - a.startedAtMillis);
+    onChange(merged.slice(0, 60));
+  };
+
+  const unsubs = conversations.slice(0, 15).map((conv) => {
+    const peerUid = conv.participantUids.find((u) => u !== myUid) || '';
+    const peerSummary = peerUid ? conv.participantProfiles[peerUid] : undefined;
+    const callsQuery = query(
+      collection(svc.db, 'conversations', conv.id, 'calls'),
+      orderBy('startedAtMillis', 'desc'),
+      limit(10)
+    );
+    return onSnapshot(
+      callsQuery,
+      (snap) => {
+        const list: CallHistoryEntry[] = snap.docs.map((d) => {
+          const data = d.data();
+          const callerUid = String(data.callerUid || '');
+          const direction = callerUid === myUid ? 'OUTGOING' : 'INCOMING';
+          const startedAtMillis = Number(data.startedAtMillis || 0);
+          const endedAtMillis = data.endedAtMillis ? Number(data.endedAtMillis) : undefined;
+          const status = (data.status || 'ENDED') as CallStatus;
+          const durationSec =
+            status === 'ENDED' && endedAtMillis && startedAtMillis
+              ? Math.max(0, Math.round((endedAtMillis - startedAtMillis) / 1000))
+              : 0;
+          return {
+            id: d.id,
+            conversationId: conv.id,
+            peerUid,
+            peerName:
+              direction === 'OUTGOING'
+                ? String(data.calleeName || peerSummary?.displayName || 'AM AI Contact')
+                : String(data.callerName || peerSummary?.displayName || 'AM AI Contact'),
+            peerAvatarUrl: peerSummary?.avatarUrl || '',
+            callType: (data.callType || 'AUDIO') as CallType,
+            status,
+            direction,
+            startedAtMillis,
+            endedAtMillis,
+            durationSec,
+          };
+        });
+        byConv.set(conv.id, list);
+        emitMerged();
+      },
+      () => {
+        byConv.delete(conv.id);
+        emitMerged();
+      }
+    );
+  });
+
+  return () => {
+    unsubs.forEach((u) => u());
+  };
 }
 
 export function subscribeTypingStates(
@@ -757,6 +926,8 @@ async function triggerPushNotification(params: {
   senderName: string;
   messagePreview: string;
   messageType: MessagingMessageType;
+  callType?: CallType;
+  callId?: string;
 }): Promise<void> {
   const svc = getWebFirebaseServices();
   const user = svc?.auth.currentUser;
@@ -767,6 +938,7 @@ async function triggerPushNotification(params: {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
+        Authorization: `Bearer ${idToken}`,
         'X-Firebase-Id-Token': idToken,
       },
       body: JSON.stringify(params),
@@ -783,6 +955,12 @@ export async function sendChatMessage(params: {
   text: string;
   replyTo?: MessagingChatMessage | null;
   forwardedFromUid?: string;
+  callMeta?: {
+    callId: string;
+    callType: CallType;
+    callStatus: CallStatus;
+    callDurationSec?: number;
+  };
   media?: {
     url: string;
     storagePath: string;
@@ -799,10 +977,7 @@ export async function sendChatMessage(params: {
   const msgId = makeClientId('msg');
   const nowMs = Date.now();
   const cleanText = params.text.trim().slice(0, 8000);
-  const recipientUid =
-    params.conversation.type === 'DIRECT'
-      ? params.conversation.participantUids.find((u) => u !== me.uid) || ''
-      : '';
+  const recipientUid = params.conversation.participantUids.find((u) => u !== me.uid) || '';
 
   const payload: Record<string, unknown> = {
     conversationId: params.conversation.id,
@@ -824,12 +999,18 @@ export async function sendChatMessage(params: {
   if (params.replyTo) {
     payload.replyToMessageId = params.replyTo.id;
     payload.replyToSenderName = params.replyTo.senderName.slice(0, 100);
-    payload.replyToPreview = (
-      params.replyTo.text || `[${params.replyTo.type}]`
-    ).slice(0, 300);
+    payload.replyToPreview = (params.replyTo.text || `[${params.replyTo.type}]`).slice(0, 300);
   }
   if (params.forwardedFromUid) {
     payload.forwardedFromUid = params.forwardedFromUid;
+  }
+  if (params.callMeta) {
+    payload.callId = params.callMeta.callId;
+    payload.callType = params.callMeta.callType;
+    payload.callStatus = params.callMeta.callStatus;
+    if (typeof params.callMeta.callDurationSec === 'number') {
+      payload.callDurationSec = params.callMeta.callDurationSec;
+    }
   }
   if (params.media) {
     payload.mediaUrl = params.media.url;
@@ -854,7 +1035,9 @@ export async function sendChatMessage(params: {
           ? 'Video'
           : params.type === 'DOCUMENT'
             ? params.media?.fileName || 'Document'
-            : 'Audio message');
+            : params.type === 'CALL_LOG'
+              ? 'Call event'
+              : 'Audio message');
 
   const nextUnread: Record<string, number> = { ...params.conversation.unreadCounts };
   const recipients: string[] = [];
@@ -877,13 +1060,15 @@ export async function sendChatMessage(params: {
     updatedAt: serverTimestamp(),
   });
 
-  void triggerPushNotification({
-    conversationId: params.conversation.id,
-    recipientUids: recipients,
-    senderName: params.senderName || me.displayName || 'AM AI User',
-    messagePreview: summaryText.slice(0, 140),
-    messageType: params.type,
-  });
+  if (params.type !== 'CALL_LOG') {
+    void triggerPushNotification({
+      conversationId: params.conversation.id,
+      recipientUids: recipients,
+      senderName: params.senderName || me.displayName || 'AM AI User',
+      messagePreview: summaryText.slice(0, 140),
+      messageType: params.type,
+    });
+  }
 
   return msgId;
 }
@@ -903,16 +1088,68 @@ export async function uploadAndSendMediaMessage(params: {
   const svc = getWebFirebaseServices();
   const me = svc?.auth.currentUser;
   if (!svc || !me) throw new Error('Sign in required to send attachments.');
-  if (params.file.size > 25 * 1024 * 1024) {
-    throw new Error('Attachment exceeds maximum 25 MB limit.');
+
+  const cleanMime = (params.mimeType || 'application/octet-stream').split(';')[0].trim().toLowerCase();
+  if (!ALLOWED_MIME_REGEX.test(cleanMime)) {
+    throw new Error('This file type is not supported for sharing.');
+  }
+  if (params.file.size <= 0 || params.file.size > MAX_ATTACHMENT_BYTES) {
+    throw new Error('Attachment must be between 1 byte and 25 MB.');
   }
 
-  const safeName = params.fileName.replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 120);
-  const path = `messaging_media/${params.conversation.id}/${me.uid}/${Date.now()}_${safeName}`;
-  const sRef = storageRef(svc.storage, path);
+  const sortedParticipants = [...params.conversation.participantUids].sort();
+  if (sortedParticipants.length !== 2) {
+    throw new Error('Attachments are allowed only inside 1-to-1 conversations.');
+  }
 
+  const safeName = params.fileName.replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 120) || 'attachment';
+  let path = `messaging_media/${params.conversation.id}/${me.uid}/${Date.now()}_${safeName}`;
+  let customMetadata: Record<string, string> = {
+    conversationId: params.conversation.id,
+    senderUid: me.uid,
+    participantA: sortedParticipants[0],
+    participantB: sortedParticipants[1],
+  };
+
+  try {
+    const token = await me.getIdToken();
+    const authRes = await fetch(resolveApiUrl('/api/messages/attachments/authorize'), {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+        'X-Firebase-Id-Token': token,
+      },
+      body: JSON.stringify({
+        conversationId: params.conversation.id,
+        fileName: safeName,
+        mimeType: cleanMime,
+        sizeBytes: params.file.size,
+      }),
+    });
+    if (authRes.status === 403 || authRes.status === 400) {
+      const errBody = (await authRes.json().catch(() => ({}))) as { error?: string };
+      throw new Error(errBody.error || 'Attachment upload rejected by server policy.');
+    }
+    if (authRes.ok) {
+      const authJson = (await authRes.json()) as {
+        storagePath?: string;
+        customMetadata?: Record<string, string>;
+      };
+      if (authJson.storagePath) path = authJson.storagePath;
+      if (authJson.customMetadata) customMetadata = authJson.customMetadata;
+    }
+  } catch (err) {
+    if (err instanceof Error && /rejected|participant|unsupported|25 MB/i.test(err.message)) {
+      throw err;
+    }
+    // Proceed with validated participant metadata if Express endpoint is offline
+  }
+
+  const sRef = storageRef(svc.storage, path);
   const task = uploadBytesResumable(sRef, params.file, {
-    contentType: params.mimeType || 'application/octet-stream',
+    contentType: cleanMime,
+    customMetadata,
   });
 
   const downloadUrl = await new Promise<string>((resolve, reject) => {
@@ -943,12 +1180,42 @@ export async function uploadAndSendMediaMessage(params: {
     media: {
       url: downloadUrl,
       storagePath: path,
-      mimeType: params.mimeType || 'application/octet-stream',
+      mimeType: cleanMime,
       fileName: safeName,
       sizeBytes: params.file.size,
       durationMs: params.durationMs,
     },
   });
+}
+
+export async function verifyAttachmentDownloadAccess(
+  conversationId: string,
+  storagePath?: string
+): Promise<boolean> {
+  const svc = getWebFirebaseServices();
+  const me = svc?.auth.currentUser;
+  if (!me) return false;
+  if (!storagePath) return true;
+  try {
+    const token = await me.getIdToken();
+    const res = await fetch(
+      resolveApiUrl(
+        `/api/messages/attachments/download?conversationId=${encodeURIComponent(
+          conversationId
+        )}&storagePath=${encodeURIComponent(storagePath)}`
+      ),
+      {
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'X-Firebase-Id-Token': token,
+        },
+      }
+    );
+    if (res.status === 403 || res.status === 401) return false;
+    return true;
+  } catch {
+    return true;
+  }
 }
 
 export async function editChatMessage(
@@ -978,6 +1245,10 @@ export async function deleteChatMessage(
     await updateDoc(msgRef, {
       deletedForEveryone: true,
       text: 'This message was deleted',
+      mediaUrl: '',
+      mediaStoragePath: '',
+      mediaMimeType: '',
+      mediaFileName: '',
       updatedAt: serverTimestamp(),
     });
   } else {

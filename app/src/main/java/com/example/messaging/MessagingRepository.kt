@@ -1,6 +1,5 @@
 package com.example.messaging
 
-import android.app.Activity
 import android.content.ContentResolver
 import android.content.Context
 import android.net.Uri
@@ -12,17 +11,13 @@ import com.example.data.sync.FirestoreErrorHandler
 import com.example.data.sync.OperationType
 import com.example.security.NetworkPolicyGuard.withNetworkPolicyGuard
 import com.google.firebase.Firebase
-import com.google.firebase.FirebaseException
 import com.google.firebase.auth.FirebaseAuth
-import com.google.firebase.auth.FirebaseAuthUserCollisionException
-import com.google.firebase.auth.PhoneAuthCredential
-import com.google.firebase.auth.PhoneAuthOptions
-import com.google.firebase.auth.PhoneAuthProvider
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.MetadataChanges
+import com.google.firebase.firestore.Query
 import com.google.firebase.messaging.FirebaseMessaging
 import com.google.firebase.storage.StorageMetadata
 import com.google.firebase.storage.storage
@@ -42,7 +37,10 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
+import org.webrtc.PeerConnection
 import java.io.File
+import java.net.URLEncoder
+import java.util.Locale
 import java.util.concurrent.TimeUnit
 import kotlin.random.Random
 
@@ -95,6 +93,7 @@ class MessagingRepository(
     suspend fun ensureMessagingProfile(
         displayName: String? = null,
         avatarUrl: String? = null,
+        email: String? = null,
         countryCode: String = "+91"
     ): Result<Pair<MessagingPublicProfile, PrivateMessagingConfig>> {
         val db = firestore ?: return Result.failure(IllegalStateException("Firestore unavailable"))
@@ -107,6 +106,7 @@ class MessagingRepository(
         return try {
             val pubRef = db.collection("messagingUsers").document(uid)
             val privRef = db.collection("users").document(uid).collection("private").document("messaging")
+            val dirRef = db.collection("userDirectory").document(uid)
 
             val pubSnap = pubRef.get().await()
             val privSnap = privRef.get().await()
@@ -117,16 +117,25 @@ class MessagingRepository(
             val phoneHash = if (phoneVerified) PhoneNumberUtils.sha256Hex(authPhone) else ""
             val phoneLast4 = if (phoneVerified) authPhone.takeLast(4) else ""
 
+            val cleanEmail = (email?.takeIf { it.isNotBlank() }
+                ?: fbUser.email?.takeIf { it.isNotBlank() }
+                ?: privSnap.getString("email")
+                ?: "").trim().lowercase(Locale.ROOT)
+            val emailHash = if (cleanEmail.isNotBlank()) PhoneNumberUtils.sha256Hex(cleanEmail) else ""
+            val emailMasked = if (cleanEmail.isNotBlank()) PhoneNumberUtils.maskEmailAddress(cleanEmail) else ""
+
             val showPreviews = privSnap.getBoolean("showPreviews") ?: true
             val showOnlineStatus = privSnap.getBoolean("showOnlineStatus") ?: true
             val sendReadReceipts = privSnap.getBoolean("sendReadReceipts") ?: true
-            val allowGroupInvites = privSnap.getBoolean("allowGroupInvites") ?: true
+            val themePreference = MessagingThemePreference.fromString(privSnap.getString("themePreference"))
             val resolvedCountry = privSnap.getString("countryCode")?.takeIf { it.isNotBlank() } ?: countryCode
 
             val cleanName = (displayName?.takeIf { it.isNotBlank() }
                 ?: fbUser.displayName?.takeIf { it.isNotBlank() }
                 ?: pubSnap.getString("displayName")?.takeIf { it.isNotBlank() }
+                ?: cleanEmail.substringBefore('@').takeIf { it.isNotBlank() }
                 ?: "AM AI User").trim().take(100)
+            val displayNameLower = cleanName.lowercase(Locale.ROOT)
 
             val cleanAvatar = (avatarUrl?.takeIf { it.isNotBlank() }
                 ?: fbUser.photoUrl?.toString()?.takeIf { it.isNotBlank() }
@@ -134,14 +143,17 @@ class MessagingRepository(
                 ?: "").trim().take(1024)
 
             val bio = (pubSnap.getString("bio")?.takeIf { it.isNotBlank() }
-                ?: "Available on AM AI Messages").take(160)
+                ?: "Hey there! I am using AM AI").take(160)
 
             if (!pubSnap.exists()) {
                 op = OperationType.CREATE
                 val payload = hashMapOf<String, Any>(
                     "uid" to uid,
                     "displayName" to cleanName,
+                    "displayNameLower" to displayNameLower,
                     "avatarUrl" to cleanAvatar,
+                    "emailMasked" to emailMasked,
+                    "emailHash" to emailHash,
                     "phoneLast4" to phoneLast4,
                     "phoneHash" to phoneHash,
                     "phoneVerified" to phoneVerified,
@@ -160,7 +172,10 @@ class MessagingRepository(
                 op = OperationType.UPDATE
                 val updates = hashMapOf<String, Any>(
                     "displayName" to cleanName,
+                    "displayNameLower" to displayNameLower,
                     "avatarUrl" to cleanAvatar,
+                    "emailMasked" to emailMasked,
+                    "emailHash" to emailHash,
                     "phoneLast4" to phoneLast4,
                     "phoneHash" to phoneHash,
                     "phoneVerified" to phoneVerified,
@@ -178,6 +193,7 @@ class MessagingRepository(
             op = OperationType.WRITE
             val privPayload = hashMapOf<String, Any>(
                 "userId" to uid,
+                "email" to cleanEmail,
                 "phoneNumberE164" to authPhone,
                 "countryCode" to resolvedCountry,
                 "phoneHash" to phoneHash,
@@ -185,27 +201,36 @@ class MessagingRepository(
                 "showPreviews" to showPreviews,
                 "showOnlineStatus" to showOnlineStatus,
                 "sendReadReceipts" to sendReadReceipts,
-                "allowGroupInvites" to allowGroupInvites,
+                "themePreference" to themePreference.name,
                 "updatedAt" to FieldValue.serverTimestamp()
             )
             privRef.set(privPayload).await()
 
-            if (phoneVerified && phoneHash.isNotEmpty()) {
-                val dirPayload = hashMapOf<String, Any>(
-                    "uid" to uid,
-                    "displayName" to cleanName,
-                    "avatarUrl" to cleanAvatar,
-                    "phoneLast4" to phoneLast4,
-                    "updatedAt" to FieldValue.serverTimestamp()
-                )
-                db.collection("phoneDirectory").document(phoneHash).set(dirPayload).await()
-            }
+            val dirPayload = hashMapOf<String, Any>(
+                "uid" to uid,
+                "displayName" to cleanName,
+                "displayNameLower" to displayNameLower,
+                "emailMasked" to emailMasked,
+                "emailHash" to emailHash,
+                "avatarUrl" to cleanAvatar,
+                "bio" to bio,
+                "online" to true,
+                "lastHeartbeatAtMillis" to nowMs,
+                "lastSeenAtMillis" to nowMs,
+                "showOnlineStatus" to showOnlineStatus,
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            dirRef.set(dirPayload).await()
+
+            syncUserDirectoryToBackend(cleanName, cleanAvatar, cleanEmail, bio)
 
             Result.success(
                 MessagingPublicProfile(
                     uid = uid,
                     displayName = cleanName,
+                    displayNameLower = displayNameLower,
                     avatarUrl = cleanAvatar,
+                    emailMasked = emailMasked,
                     phoneLast4 = phoneLast4,
                     phoneHash = phoneHash,
                     phoneVerified = phoneVerified,
@@ -218,6 +243,7 @@ class MessagingRepository(
                     showPreviews = showPreviews
                 ) to PrivateMessagingConfig(
                     userId = uid,
+                    email = cleanEmail,
                     phoneNumberE164 = authPhone,
                     countryCode = resolvedCountry,
                     phoneHash = phoneHash,
@@ -225,7 +251,7 @@ class MessagingRepository(
                     showPreviews = showPreviews,
                     showOnlineStatus = showOnlineStatus,
                     sendReadReceipts = sendReadReceipts,
-                    allowGroupInvites = allowGroupInvites
+                    themePreference = themePreference
                 )
             )
         } catch (e: CancellationException) {
@@ -236,66 +262,187 @@ class MessagingRepository(
         }
     }
 
-    fun sendPhoneOtp(
-        activity: Activity,
-        phoneE164: String,
-        resendToken: PhoneAuthProvider.ForceResendingToken?,
-        onCodeSent: (verificationId: String, token: PhoneAuthProvider.ForceResendingToken?) -> Unit,
-        onAutoVerifiedCredential: (PhoneAuthCredential) -> Unit,
-        onError: (String) -> Unit
+    private fun syncUserDirectoryToBackend(
+        displayName: String,
+        avatarUrl: String,
+        email: String,
+        bio: String
     ) {
-        val firebaseAuth = auth
-        if (firebaseAuth == null || firebaseAuth.currentUser == null) {
-            onError("Sign in with Google before linking your phone number.")
-            return
-        }
-        val callbacks = object : PhoneAuthProvider.OnVerificationStateChangedCallbacks() {
-            override fun onVerificationCompleted(credential: PhoneAuthCredential) {
-                onAutoVerifiedCredential(credential)
+        val baseUrl = backendUrlProvider().trim().trimEnd('/')
+        val user = auth?.currentUser ?: return
+        if (baseUrl.isBlank()) return
+        notifyScope.launch {
+            runCatching {
+                val idToken = user.getIdToken(false).await().token ?: return@runCatching
+                val payload = JSONObject().apply {
+                    put("displayName", displayName)
+                    put("avatarUrl", avatarUrl)
+                    put("email", email)
+                    put("bio", bio)
+                }.toString()
+                val req = Request.Builder()
+                    .url("$baseUrl/api/messages/users/register")
+                    .addHeader("X-Firebase-Id-Token", idToken)
+                    .post(payload.toRequestBody(jsonMediaType))
+                    .build()
+                httpClient.newCall(req).execute().close()
             }
-
-            override fun onVerificationFailed(e: FirebaseException) {
-                onError(e.message ?: "Phone verification failed. Ensure Phone Auth is enabled in Firebase Console.")
-            }
-
-            override fun onCodeSent(
-                verificationId: String,
-                token: PhoneAuthProvider.ForceResendingToken
-            ) {
-                onCodeSent(verificationId, token)
-            }
         }
-        val builder = PhoneAuthOptions.newBuilder(firebaseAuth)
-            .setPhoneNumber(phoneE164)
-            .setTimeout(60L, TimeUnit.SECONDS)
-            .setActivity(activity)
-            .setCallbacks(callbacks)
-        if (resendToken != null) {
-            builder.setForceResendingToken(resendToken)
-        }
-        PhoneAuthProvider.verifyPhoneNumber(builder.build())
     }
 
-    suspend fun linkPhoneCredential(credential: PhoneAuthCredential): Result<Unit> {
-        val fbUser = auth?.currentUser
-            ?: return Result.failure(IllegalStateException("Google Sign-In required."))
+    suspend fun searchAmAiUsers(query: String): Result<List<UserDirectoryResult>> {
+        val db = firestore ?: return Result.failure(IllegalStateException("Firestore unavailable"))
+        val myUid = requireUid()
+        val trimmed = query.trim()
+        val qLower = trimmed.lowercase(Locale.ROOT)
+        val merged = linkedMapOf<String, UserDirectoryResult>()
+
+        // 1. Try Express directory endpoint first if configured
+        val baseUrl = backendUrlProvider().trim().trimEnd('/')
+        if (baseUrl.isNotBlank()) {
+            withContext(Dispatchers.IO) {
+                runCatching {
+                    val idToken = auth?.currentUser?.getIdToken(false)?.await()?.token
+                    if (!idToken.isNullOrBlank()) {
+                        val encoded = URLEncoder.encode(trimmed, "UTF-8")
+                        val req = Request.Builder()
+                            .url("$baseUrl/api/messages/users/search?q=$encoded")
+                            .addHeader("X-Firebase-Id-Token", idToken)
+                            .get()
+                            .build()
+                        httpClient.newCall(req).execute().use { resp ->
+                            if (resp.isSuccessful) {
+                                val raw = resp.body?.string().orEmpty()
+                                val json = JSONObject(raw)
+                                val users = json.optJSONArray("users") ?: JSONArray()
+                                for (i in 0 until users.length()) {
+                                    val obj = users.optJSONObject(i) ?: continue
+                                    val uid = obj.optString("uid")
+                                    if (uid.isNotBlank() && uid != myUid) {
+                                        merged[uid] = UserDirectoryResult(
+                                            uid = uid,
+                                            displayName = obj.optString("displayName", "AM AI User"),
+                                            emailMasked = obj.optString("emailMasked", ""),
+                                            avatarUrl = obj.optString("avatarUrl", ""),
+                                            bio = obj.optString("bio", ""),
+                                            online = obj.optBoolean("online", false),
+                                            lastHeartbeatAtMillis = obj.optLong("lastHeartbeatAtMillis", 0L),
+                                            lastSeenAtMillis = obj.optLong("lastSeenAtMillis", 0L),
+                                            showOnlineStatus = obj.optBoolean("showOnlineStatus", true)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // 2. Query Firestore userDirectory for live sync and full coverage
         return try {
-            fbUser.linkWithCredential(credential).await()
-            fbUser.getIdToken(true).await()
-            Result.success(Unit)
+            val dirCol = db.collection("userDirectory")
+            if (trimmed.contains("@")) {
+                val emailHash = PhoneNumberUtils.sha256Hex(qLower)
+                val emailSnap = dirCol.whereEqualTo("emailHash", emailHash).limit(10).get().await()
+                emailSnap.documents.forEach { doc ->
+                    val entry = doc.toDirectoryResult()
+                    if (entry.uid.isNotBlank() && entry.uid != myUid) {
+                        merged.putIfAbsent(entry.uid, entry)
+                    }
+                }
+            } else if (qLower.isNotBlank()) {
+                val prefixSnap = dirCol
+                    .orderBy("displayNameLower")
+                    .whereGreaterThanOrEqualTo("displayNameLower", qLower)
+                    .whereLessThan("displayNameLower", "$qLower\uf8ff")
+                    .limit(15)
+                    .get()
+                    .await()
+                prefixSnap.documents.forEach { doc ->
+                    val entry = doc.toDirectoryResult()
+                    if (entry.uid.isNotBlank() && entry.uid != myUid) {
+                        merged.putIfAbsent(entry.uid, entry)
+                    }
+                }
+            }
+
+            // Fill remaining slots with recent directory members (for browse / substring matches)
+            val recentSnap = dirCol
+                .orderBy("displayNameLower", Query.Direction.ASCENDING)
+                .limit(30)
+                .get()
+                .await()
+            recentSnap.documents.forEach { doc ->
+                val entry = doc.toDirectoryResult()
+                if (entry.uid.isNotBlank() && entry.uid != myUid) {
+                    val matches = qLower.isBlank() ||
+                        entry.displayName.lowercase(Locale.ROOT).contains(qLower) ||
+                        entry.emailMasked.lowercase(Locale.ROOT).contains(qLower)
+                    if (matches) {
+                        merged.putIfAbsent(entry.uid, entry)
+                    }
+                }
+            }
+
+            Result.success(merged.values.toList())
         } catch (e: CancellationException) {
             throw e
-        } catch (e: FirebaseAuthUserCollisionException) {
-            Result.failure(
-                IllegalStateException(
-                    "This mobile number is already linked to another AM AI account.",
-                    e
-                )
-            )
         } catch (e: Exception) {
-            Result.failure(
-                IllegalStateException(e.message ?: "Invalid or expired OTP code.", e)
-            )
+            if (merged.isNotEmpty()) {
+                Result.success(merged.values.toList())
+            } else {
+                val msg = FirestoreErrorHandler.handleFirestoreError(e, OperationType.LIST, "userDirectory")
+                Result.failure(IllegalStateException(msg, e))
+            }
+        }
+    }
+
+    suspend fun fetchIceServers(): List<PeerConnection.IceServer> {
+        val fallback = listOf(
+            PeerConnection.IceServer.builder("stun:stun.l.google.com:19302").createIceServer(),
+            PeerConnection.IceServer.builder("stun:stun1.l.google.com:19302").createIceServer()
+        )
+        val baseUrl = backendUrlProvider().trim().trimEnd('/')
+        if (baseUrl.isBlank()) return fallback
+        val user = auth?.currentUser ?: return fallback
+
+        return withContext(Dispatchers.IO) {
+            runCatching {
+                val idToken = user.getIdToken(false).await().token ?: return@runCatching fallback
+                val req = Request.Builder()
+                    .url("$baseUrl/api/messages/ice-servers")
+                    .addHeader("X-Firebase-Id-Token", idToken)
+                    .get()
+                    .build()
+                httpClient.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) return@runCatching fallback
+                    val json = JSONObject(resp.body?.string().orEmpty())
+                    val array = json.optJSONArray("iceServers") ?: return@runCatching fallback
+                    val parsed = mutableListOf<PeerConnection.IceServer>()
+                    for (i in 0 until array.length()) {
+                        val obj = array.optJSONObject(i) ?: continue
+                        val urlsList = mutableListOf<String>()
+                        val urlsAny = obj.opt("urls")
+                        when (urlsAny) {
+                            is JSONArray -> {
+                                for (j in 0 until urlsAny.length()) {
+                                    urlsAny.optString(j).takeIf { it.isNotBlank() }?.let { urlsList.add(it) }
+                                }
+                            }
+                            is String -> if (urlsAny.isNotBlank()) urlsList.add(urlsAny)
+                        }
+                        if (urlsList.isEmpty()) continue
+                        val builder = PeerConnection.IceServer.builder(urlsList)
+                        val username = obj.optString("username").trim()
+                        val credential = obj.optString("credential").trim()
+                        if (username.isNotBlank()) builder.setUsername(username)
+                        if (credential.isNotBlank()) builder.setPassword(credential)
+                        parsed.add(builder.createIceServer())
+                    }
+                    if (parsed.isNotEmpty()) parsed else fallback
+                }
+            }.getOrDefault(fallback)
         }
     }
 
@@ -334,14 +481,14 @@ class MessagingRepository(
         if (uid.isBlank()) return
         val nowMs = System.currentTimeMillis()
         try {
-            db.collection("messagingUsers").document(uid).update(
-                mapOf(
-                    "online" to online,
-                    "lastHeartbeatAtMillis" to if (online) nowMs else 0L,
-                    "lastSeenAtMillis" to nowMs,
-                    "updatedAt" to FieldValue.serverTimestamp()
-                )
-            ).await()
+            val patch = mapOf(
+                "online" to online,
+                "lastHeartbeatAtMillis" to if (online) nowMs else 0L,
+                "lastSeenAtMillis" to nowMs,
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            db.collection("messagingUsers").document(uid).update(patch).await()
+            db.collection("userDirectory").document(uid).update(patch).await()
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
@@ -352,8 +499,7 @@ class MessagingRepository(
     suspend fun updatePrivacySettings(
         showPreviews: Boolean,
         showOnlineStatus: Boolean,
-        sendReadReceipts: Boolean,
-        allowGroupInvites: Boolean
+        sendReadReceipts: Boolean
     ): Result<Unit> {
         val db = firestore ?: return Result.failure(IllegalStateException("Firestore unavailable"))
         val uid = requireUid()
@@ -365,7 +511,6 @@ class MessagingRepository(
                         "showPreviews" to showPreviews,
                         "showOnlineStatus" to showOnlineStatus,
                         "sendReadReceipts" to sendReadReceipts,
-                        "allowGroupInvites" to allowGroupInvites,
                         "updatedAt" to FieldValue.serverTimestamp()
                     )
                 ).await()
@@ -379,6 +524,14 @@ class MessagingRepository(
                         "updatedAt" to FieldValue.serverTimestamp()
                     )
                 ).await()
+
+            db.collection("userDirectory").document(uid)
+                .update(
+                    mapOf(
+                        "showOnlineStatus" to showOnlineStatus,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -388,45 +541,42 @@ class MessagingRepository(
         }
     }
 
-    suspend fun lookupUserByPhone(
-        rawInput: String,
-        defaultDialCode: String = "+91"
-    ): Result<PhoneLookupResult> {
+    suspend fun updateThemePreference(themePreference: MessagingThemePreference): Result<Unit> {
         val db = firestore ?: return Result.failure(IllegalStateException("Firestore unavailable"))
-        requireUid()
-        val phoneE164 = PhoneNumberUtils.normalizePhoneToE164(rawInput, defaultDialCode)
-        if (!PhoneNumberUtils.isValidE164PhoneNumber(phoneE164)) {
-            return Result.failure(IllegalArgumentException("Enter a valid international mobile number with country code."))
-        }
-        val phoneHash = PhoneNumberUtils.sha256Hex(phoneE164)
+        val uid = requireUid()
         return try {
-            val snap = db.collection("phoneDirectory").document(phoneHash).get().await()
-            if (!snap.exists()) {
-                Result.success(
-                    PhoneLookupResult(
-                        registered = false,
-                        phoneE164 = phoneE164,
-                        phoneHash = phoneHash
+            db.collection("users").document(uid)
+                .collection("private").document("messaging")
+                .update(
+                    mapOf(
+                        "themePreference" to themePreference.name,
+                        "updatedAt" to FieldValue.serverTimestamp()
                     )
-                )
-            } else {
-                Result.success(
-                    PhoneLookupResult(
-                        registered = true,
-                        uid = snap.getString("uid").orEmpty(),
-                        displayName = snap.getString("displayName") ?: "AM AI User",
-                        avatarUrl = snap.getString("avatarUrl").orEmpty(),
-                        phoneLast4 = snap.getString("phoneLast4") ?: phoneE164.takeLast(4),
-                        phoneE164 = phoneE164,
-                        phoneHash = phoneHash
-                    )
-                )
-            }
+                ).await()
+            Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            val msg = FirestoreErrorHandler.handleFirestoreError(e, OperationType.GET, "phoneDirectory/$phoneHash")
-            Result.failure(IllegalStateException(msg, e))
+            Result.failure(IllegalStateException(FirestoreErrorHandler.handleFirestoreError(e, OperationType.UPDATE, "users/$uid/private/messaging"), e))
+        }
+    }
+
+    suspend fun updateBio(newBio: String): Result<String> {
+        val db = firestore ?: return Result.failure(IllegalStateException("Firestore unavailable"))
+        val uid = requireUid()
+        val cleanBio = newBio.trim().ifBlank { "Hey there! I am using AM AI" }.take(160)
+        return try {
+            val patch = mapOf(
+                "bio" to cleanBio,
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            db.collection("messagingUsers").document(uid).update(patch).await()
+            db.collection("userDirectory").document(uid).update(patch).await()
+            Result.success(cleanBio)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(IllegalStateException(FirestoreErrorHandler.handleFirestoreError(e, OperationType.UPDATE, "messagingUsers/$uid"), e))
         }
     }
 
@@ -434,9 +584,10 @@ class MessagingRepository(
         targetUid: String,
         targetName: String,
         targetAvatarUrl: String,
-        targetPhoneLast4: String,
+        targetEmailMasked: String = "",
         currentDisplayName: String,
-        currentAvatarUrl: String
+        currentAvatarUrl: String,
+        currentEmailMasked: String = ""
     ): Result<String> {
         val db = firestore ?: return Result.failure(IllegalStateException("Firestore unavailable"))
         val myUid = requireUid()
@@ -450,13 +601,13 @@ class MessagingRepository(
             val participants = listOf(myUid, targetUid).sorted()
             val targetMap = hashMapOf<String, Any>(
                 "displayName" to targetName.ifBlank { "AM AI User" }.take(100),
-                "avatarUrl" to targetAvatarUrl.take(1024)
-            ).apply {
-                if (targetPhoneLast4.isNotBlank()) put("phoneLast4", targetPhoneLast4.take(4))
-            }
+                "avatarUrl" to targetAvatarUrl.take(1024),
+                "emailMasked" to targetEmailMasked.take(120)
+            )
             val meMap = hashMapOf<String, Any>(
                 "displayName" to currentDisplayName.ifBlank { "AM AI User" }.take(100),
-                "avatarUrl" to currentAvatarUrl.take(1024)
+                "avatarUrl" to currentAvatarUrl.take(1024),
+                "emailMasked" to currentEmailMasked.take(120)
             )
             val payload = hashMapOf<String, Any>(
                 "type" to "DIRECT",
@@ -491,214 +642,161 @@ class MessagingRepository(
         }
     }
 
-    suspend fun createGroupConversation(
-        title: String,
-        members: List<Pair<String, ParticipantSummary>>,
-        currentDisplayName: String,
-        currentAvatarUrl: String,
-        photoUri: Uri? = null
-    ): Result<String> {
-        val db = firestore ?: return Result.failure(IllegalStateException("Firestore unavailable"))
-        val myUid = requireUid()
-        val cleanTitle = title.trim().take(120)
-        if (cleanTitle.length < 2) {
-            return Result.failure(IllegalArgumentException("Group name must be at least 2 characters."))
-        }
-        val memberList = members.filter { it.first.isNotBlank() && it.first != myUid }
-        if (memberList.isEmpty()) {
-            return Result.failure(IllegalArgumentException("Add at least one registered AM AI member."))
-        }
-
+    suspend fun inspectAttachmentUri(
+        uri: Uri,
+        explicitType: MessagingMessageType? = null
+    ): Result<StagedAttachment> {
+        val resolver: ContentResolver = appContext.contentResolver
         return try {
-            val photoUrl = if (photoUri != null) {
-                uploadAvatarFromUri(myUid, photoUri).getOrNull().orEmpty()
+            val mimeType = (resolver.getType(uri)?.ifBlank { null } ?: "application/octet-stream").lowercase(Locale.ROOT)
+            if (!isAllowedAttachmentMime(mimeType)) {
+                return Result.failure(IllegalArgumentException("Unsupported file type ($mimeType)."))
+            }
+            val fileName = resolveFileName(resolver, uri)
+                .replace(Regex("[^a-zA-Z0-9._-]"), "_")
+                .take(120)
+                .ifBlank { "attachment_${System.currentTimeMillis()}" }
+
+            val reportedSize = resolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use { cursor ->
+                if (cursor.moveToFirst()) {
+                    val idx = cursor.getColumnIndex(OpenableColumns.SIZE)
+                    if (idx >= 0) cursor.getLong(idx) else -1L
+                } else -1L
+            } ?: -1L
+
+            val sizeBytes = if (reportedSize > 0L) {
+                reportedSize
             } else {
-                ""
+                withContext(Dispatchers.IO) {
+                    resolver.openInputStream(uri)?.use { stream ->
+                        var total = 0L
+                        val buf = ByteArray(8192)
+                        while (true) {
+                            val read = stream.read(buf)
+                            if (read <= 0) break
+                            total += read
+                            if (total > MAX_MEDIA_BYTES) break
+                        }
+                        total
+                    } ?: -1L
+                }
             }
-            val groupId = makeId("grp")
-            val participants = (listOf(myUid) + memberList.map { it.first }).distinct().take(100)
-            val profiles = mutableMapOf<String, Map<String, Any>>(
-                myUid to mapOf(
-                    "displayName" to currentDisplayName.ifBlank { "AM AI User" }.take(100),
-                    "avatarUrl" to currentAvatarUrl.take(1024)
+
+            if (sizeBytes <= 0L) {
+                return Result.failure(IllegalArgumentException("Unable to read selected attachment."))
+            }
+            if (sizeBytes > MAX_MEDIA_BYTES) {
+                return Result.failure(IllegalArgumentException("Attachment exceeds 25 MB limit."))
+            }
+
+            val resolvedType = explicitType ?: when {
+                mimeType.startsWith("image/") -> MessagingMessageType.IMAGE
+                mimeType.startsWith("video/") -> MessagingMessageType.VIDEO
+                mimeType.startsWith("audio/") -> MessagingMessageType.AUDIO
+                else -> MessagingMessageType.DOCUMENT
+            }
+
+            Result.success(
+                StagedAttachment(
+                    uri = uri,
+                    fileName = fileName,
+                    mimeType = mimeType,
+                    sizeBytes = sizeBytes,
+                    messageType = resolvedType
                 )
             )
-            val unreads = mutableMapOf<String, Int>(myUid to 0)
-            memberList.forEach { (uid, summary) ->
-                profiles[uid] = hashMapOf<String, Any>(
-                    "displayName" to summary.displayName.ifBlank { "AM AI User" }.take(100),
-                    "avatarUrl" to summary.avatarUrl.take(1024)
-                )
-                unreads[uid] = 0
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(IllegalStateException(e.message ?: "Unable to inspect file.", e))
+        }
+    }
+
+    private suspend fun authorizeAttachmentUpload(
+        conversationId: String,
+        participantUids: List<String>,
+        fileName: String,
+        mimeType: String,
+        sizeBytes: Long
+    ): Pair<String, Map<String, String>> {
+        val myUid = requireUid()
+        val sorted = (participantUids + myUid).distinct().sorted()
+        val participantA = sorted.getOrNull(0).orEmpty()
+        val participantB = sorted.getOrNull(1).orEmpty()
+        val fallbackPath = "messaging_media/$conversationId/$myUid/${System.currentTimeMillis()}_$fileName"
+        val fallbackMeta = mapOf(
+            "conversationId" to conversationId,
+            "senderUid" to myUid,
+            "participantA" to participantA,
+            "participantB" to participantB
+        )
+
+        val baseUrl = backendUrlProvider().trim().trimEnd('/')
+        if (baseUrl.isBlank()) return fallbackPath to fallbackMeta
+        val user = auth?.currentUser ?: return fallbackPath to fallbackMeta
+
+        return withContext(Dispatchers.IO) {
+            try {
+                val idToken = user.getIdToken(false).await().token ?: return@withContext fallbackPath to fallbackMeta
+                val payload = JSONObject().apply {
+                    put("conversationId", conversationId)
+                    put("fileName", fileName)
+                    put("mimeType", mimeType)
+                    put("sizeBytes", sizeBytes)
+                }.toString()
+                val req = Request.Builder()
+                    .url("$baseUrl/api/messages/attachments/authorize")
+                    .addHeader("X-Firebase-Id-Token", idToken)
+                    .post(payload.toRequestBody(jsonMediaType))
+                    .build()
+                httpClient.newCall(req).execute().use { resp ->
+                    val raw = resp.body?.string().orEmpty()
+                    if (resp.code == 403 || resp.code == 400 || resp.code == 413) {
+                        val errMsg = runCatching { JSONObject(raw).optString("error") }.getOrNull()
+                        throw IllegalStateException(errMsg?.ifBlank { null } ?: "Attachment authorization denied.")
+                    }
+                    if (!resp.isSuccessful) {
+                        return@withContext fallbackPath to fallbackMeta
+                    }
+                    val json = JSONObject(raw)
+                    val path = json.optString("storagePath").ifBlank { fallbackPath }
+                    val metaObj = json.optJSONObject("customMetadata")
+                    val customMeta = if (metaObj != null) {
+                        mapOf(
+                            "conversationId" to metaObj.optString("conversationId", conversationId),
+                            "senderUid" to metaObj.optString("senderUid", myUid),
+                            "participantA" to metaObj.optString("participantA", participantA),
+                            "participantB" to metaObj.optString("participantB", participantB)
+                        )
+                    } else {
+                        fallbackMeta
+                    }
+                    path to customMeta
+                }
+            } catch (e: IllegalStateException) {
+                throw e
+            } catch (_: Exception) {
+                fallbackPath to fallbackMeta
             }
-
-            val payload = hashMapOf<String, Any>(
-                "type" to "GROUP",
-                "title" to cleanTitle,
-                "photoUrl" to photoUrl,
-                "participantUids" to participants,
-                "adminUids" to listOf(myUid),
-                "createdByUid" to myUid,
-                "participantProfiles" to profiles,
-                "unreadCounts" to unreads,
-                "lastMessageId" to "",
-                "lastMessageText" to "Group \"$cleanTitle\" created",
-                "lastMessageType" to "SYSTEM",
-                "lastMessageSenderUid" to myUid,
-                "lastMessageAtMillis" to System.currentTimeMillis(),
-                "createdAt" to FieldValue.serverTimestamp(),
-                "updatedAt" to FieldValue.serverTimestamp()
-            )
-            db.collection("conversations").document(groupId).set(payload).await()
-            Result.success(groupId)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            val msg = FirestoreErrorHandler.handleFirestoreError(e, OperationType.CREATE, "conversations")
-            Result.failure(IllegalStateException(msg, e))
-        }
-    }
-
-    suspend fun addGroupMembers(
-        conversation: MessagingConversation,
-        members: List<Pair<String, ParticipantSummary>>
-    ): Result<Unit> {
-        val db = firestore ?: return Result.failure(IllegalStateException("Firestore unavailable"))
-        requireUid()
-        return try {
-            val mergedUids = (conversation.participantUids + members.map { it.first }).distinct().take(100)
-            val profilesMap = conversation.participantProfiles.mapValues { (_, v) ->
-                hashMapOf<String, Any>(
-                    "displayName" to v.displayName,
-                    "avatarUrl" to v.avatarUrl
-                ).apply { if (v.phoneLast4.isNotBlank()) put("phoneLast4", v.phoneLast4) }
-            }.toMutableMap()
-            val unreadsMap = conversation.unreadCounts.toMutableMap()
-            members.forEach { (uid, summary) ->
-                profilesMap[uid] = hashMapOf(
-                    "displayName" to summary.displayName,
-                    "avatarUrl" to summary.avatarUrl
-                )
-                if (!unreadsMap.containsKey(uid)) unreadsMap[uid] = 0
-            }
-            db.collection("conversations").document(conversation.id).update(
-                mapOf(
-                    "participantUids" to mergedUids,
-                    "participantProfiles" to profilesMap,
-                    "unreadCounts" to unreadsMap,
-                    "updatedAt" to FieldValue.serverTimestamp()
-                )
-            ).await()
-            Result.success(Unit)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            Result.failure(IllegalStateException(FirestoreErrorHandler.handleFirestoreError(e, OperationType.UPDATE, "conversations/${conversation.id}"), e))
-        }
-    }
-
-    suspend fun removeGroupMember(
-        conversation: MessagingConversation,
-        targetUid: String
-    ): Result<Unit> {
-        val db = firestore ?: return Result.failure(IllegalStateException("Firestore unavailable"))
-        requireUid()
-        return try {
-            val nextParticipants = conversation.participantUids.filter { it != targetUid }
-            var nextAdmins = conversation.adminUids.filter { it != targetUid }
-            if (nextAdmins.isEmpty() && nextParticipants.isNotEmpty()) {
-                nextAdmins = listOf(nextParticipants.first())
-            }
-            db.collection("conversations").document(conversation.id).update(
-                mapOf(
-                    "participantUids" to nextParticipants,
-                    "adminUids" to nextAdmins,
-                    "updatedAt" to FieldValue.serverTimestamp()
-                )
-            ).await()
-            Result.success(Unit)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            Result.failure(IllegalStateException(FirestoreErrorHandler.handleFirestoreError(e, OperationType.UPDATE, "conversations/${conversation.id}"), e))
-        }
-    }
-
-    suspend fun promoteGroupAdmin(
-        conversation: MessagingConversation,
-        targetUid: String
-    ): Result<Unit> {
-        val db = firestore ?: return Result.failure(IllegalStateException("Firestore unavailable"))
-        requireUid()
-        return try {
-            val nextAdmins = (conversation.adminUids + targetUid).distinct()
-            db.collection("conversations").document(conversation.id).update(
-                mapOf(
-                    "adminUids" to nextAdmins,
-                    "updatedAt" to FieldValue.serverTimestamp()
-                )
-            ).await()
-            Result.success(Unit)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            Result.failure(IllegalStateException(FirestoreErrorHandler.handleFirestoreError(e, OperationType.UPDATE, "conversations/${conversation.id}"), e))
-        }
-    }
-
-    suspend fun updateGroupTitle(conversationId: String, title: String): Result<Unit> {
-        val db = firestore ?: return Result.failure(IllegalStateException("Firestore unavailable"))
-        requireUid()
-        val clean = title.trim().take(120)
-        if (clean.length < 2) return Result.failure(IllegalArgumentException("Group name too short."))
-        return try {
-            db.collection("conversations").document(conversationId).update(
-                mapOf(
-                    "title" to clean,
-                    "updatedAt" to FieldValue.serverTimestamp()
-                )
-            ).await()
-            Result.success(Unit)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            Result.failure(IllegalStateException(FirestoreErrorHandler.handleFirestoreError(e, OperationType.UPDATE, "conversations/$conversationId"), e))
-        }
-    }
-
-    private suspend fun uploadAvatarFromUri(uid: String, uri: Uri): Result<String> {
-        val store = storage ?: return Result.failure(IllegalStateException("Cloud Storage unavailable"))
-        return try {
-            val bytes = withContext(Dispatchers.IO) {
-                appContext.contentResolver.openInputStream(uri)?.use { it.readBytes() }
-            } ?: return Result.failure(IllegalArgumentException("Unable to read image."))
-            if (bytes.size > 5 * 1024 * 1024) {
-                return Result.failure(IllegalArgumentException("Group photo exceeds 5 MB limit."))
-            }
-            val ref = store.reference.child("messaging_avatars/$uid/${System.currentTimeMillis()}_group.jpg")
-            val meta = StorageMetadata.Builder().setContentType("image/jpeg").build()
-            ref.putBytes(bytes, meta).await()
-            val url = ref.downloadUrl.await().toString()
-            Result.success(url)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            Result.failure(e)
         }
     }
 
     suspend fun uploadAttachmentFromUri(
         conversationId: String,
+        participantUids: List<String>,
         uri: Uri,
         explicitType: MessagingMessageType? = null,
         onProgress: (Int) -> Unit = {}
     ): Result<Pair<MessagingMessageType, MediaAttachmentUpload>> {
         val store = storage ?: return Result.failure(IllegalStateException("Firebase Storage unavailable"))
-        val uid = requireUid()
+        requireUid()
         val resolver: ContentResolver = appContext.contentResolver
 
         return try {
-            val mimeType = resolver.getType(uri)?.ifBlank { null } ?: "application/octet-stream"
+            val mimeType = (resolver.getType(uri)?.ifBlank { null } ?: "application/octet-stream").lowercase(Locale.ROOT)
+            if (!isAllowedAttachmentMime(mimeType)) {
+                return Result.failure(IllegalArgumentException("Unsupported file type ($mimeType)."))
+            }
             val fileName = resolveFileName(resolver, uri)
                 .replace(Regex("[^a-zA-Z0-9._-]"), "_")
                 .take(120)
@@ -718,10 +816,19 @@ class MessagingRepository(
                 else -> MessagingMessageType.DOCUMENT
             }
 
-            val path = "messaging_media/$conversationId/$uid/${System.currentTimeMillis()}_$fileName"
+            val (path, customMeta) = authorizeAttachmentUpload(
+                conversationId = conversationId,
+                participantUids = participantUids,
+                fileName = fileName,
+                mimeType = mimeType,
+                sizeBytes = bytes.size.toLong()
+            )
             val ref = store.reference.child(path)
-            val meta = StorageMetadata.Builder().setContentType(mimeType).build()
-            val task = ref.putBytes(bytes, meta)
+            val metaBuilder = StorageMetadata.Builder().setContentType(mimeType)
+            customMeta.forEach { (k, v) ->
+                if (v.isNotBlank()) metaBuilder.setCustomMetadata(k, v)
+            }
+            val task = ref.putBytes(bytes, metaBuilder.build())
             task.addOnProgressListener { snap ->
                 if (snap.totalByteCount > 0) {
                     onProgress(((snap.bytesTransferred * 100L) / snap.totalByteCount).toInt().coerceIn(0, 100))
@@ -747,12 +854,13 @@ class MessagingRepository(
 
     suspend fun uploadVoiceNoteFile(
         conversationId: String,
+        participantUids: List<String>,
         audioFile: File,
         durationMs: Long,
         onProgress: (Int) -> Unit = {}
     ): Result<MediaAttachmentUpload> {
         val store = storage ?: return Result.failure(IllegalStateException("Firebase Storage unavailable"))
-        val uid = requireUid()
+        requireUid()
         if (!audioFile.exists() || audioFile.length() <= 0L) {
             return Result.failure(IllegalArgumentException("Voice note recording is empty."))
         }
@@ -761,10 +869,19 @@ class MessagingRepository(
         }
         return try {
             val safeName = "voice_${System.currentTimeMillis()}.m4a"
-            val path = "messaging_media/$conversationId/$uid/$safeName"
+            val (path, customMeta) = authorizeAttachmentUpload(
+                conversationId = conversationId,
+                participantUids = participantUids,
+                fileName = safeName,
+                mimeType = "audio/mp4",
+                sizeBytes = audioFile.length()
+            )
             val ref = store.reference.child(path)
-            val meta = StorageMetadata.Builder().setContentType("audio/mp4").build()
-            val task = ref.putFile(Uri.fromFile(audioFile), meta)
+            val metaBuilder = StorageMetadata.Builder().setContentType("audio/mp4")
+            customMeta.forEach { (k, v) ->
+                if (v.isNotBlank()) metaBuilder.setCustomMetadata(k, v)
+            }
+            val task = ref.putFile(Uri.fromFile(audioFile), metaBuilder.build())
             task.addOnProgressListener { snap ->
                 if (snap.totalByteCount > 0) {
                     onProgress(((snap.bytesTransferred * 100L) / snap.totalByteCount).toInt().coerceIn(0, 100))
@@ -789,6 +906,31 @@ class MessagingRepository(
         }
     }
 
+    suspend fun verifyAttachmentDownloadAccess(
+        conversationId: String,
+        storagePath: String?
+    ): Boolean {
+        if (storagePath.isNullOrBlank()) return true
+        val baseUrl = backendUrlProvider().trim().trimEnd('/')
+        if (baseUrl.isBlank()) return true
+        val user = auth?.currentUser ?: return false
+        return withContext(Dispatchers.IO) {
+            runCatching {
+                val idToken = user.getIdToken(false).await().token ?: return@runCatching true
+                val convEncoded = URLEncoder.encode(conversationId, "UTF-8")
+                val pathEncoded = URLEncoder.encode(storagePath, "UTF-8")
+                val req = Request.Builder()
+                    .url("$baseUrl/api/messages/attachments/download?conversationId=$convEncoded&storagePath=$pathEncoded")
+                    .addHeader("X-Firebase-Id-Token", idToken)
+                    .get()
+                    .build()
+                httpClient.newCall(req).execute().use { resp ->
+                    resp.isSuccessful
+                }
+            }.getOrDefault(true)
+        }
+    }
+
     private fun resolveFileName(resolver: ContentResolver, uri: Uri): String {
         resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
             if (cursor.moveToFirst()) {
@@ -808,18 +950,18 @@ class MessagingRepository(
         text: String,
         replyTo: MessagingChatMessage? = null,
         forwardedFromUid: String? = null,
-        media: MediaAttachmentUpload? = null
+        media: MediaAttachmentUpload? = null,
+        callId: String? = null,
+        callType: CallType? = null,
+        callStatus: CallStatus? = null,
+        callDurationSec: Long? = null
     ): Result<String> {
         val db = firestore ?: return Result.failure(IllegalStateException("Firestore unavailable"))
         val myUid = requireUid()
         val msgId = makeId("msg")
         val nowMs = System.currentTimeMillis()
         val cleanText = text.trim().take(8000)
-        val recipientUid = if (conversation.type == "DIRECT") {
-            conversation.participantUids.firstOrNull { it != myUid }.orEmpty()
-        } else {
-            ""
-        }
+        val recipientUid = conversation.participantUids.firstOrNull { it != myUid }.orEmpty()
 
         val payload = hashMapOf<String, Any>(
             "conversationId" to conversation.id,
@@ -845,6 +987,10 @@ class MessagingRepository(
         if (!forwardedFromUid.isNullOrBlank()) {
             payload["forwardedFromUid"] = forwardedFromUid
         }
+        if (!callId.isNullOrBlank()) payload["callId"] = callId
+        if (callType != null) payload["callType"] = callType.name
+        if (callStatus != null) payload["callStatus"] = callStatus.name
+        if (callDurationSec != null) payload["callDurationSec"] = callDurationSec
         if (media != null) {
             payload["mediaUrl"] = media.url
             payload["mediaStoragePath"] = media.storagePath
@@ -865,10 +1011,11 @@ class MessagingRepository(
             val summaryText = cleanText.ifBlank {
                 when (type) {
                     MessagingMessageType.VOICE -> "Voice message"
-                    MessagingMessageType.IMAGE -> "Photo"
-                    MessagingMessageType.VIDEO -> "Video"
+                    MessagingMessageType.IMAGE -> media?.fileName ?: "Photo"
+                    MessagingMessageType.VIDEO -> media?.fileName ?: "Video"
                     MessagingMessageType.DOCUMENT -> media?.fileName ?: "Document"
                     MessagingMessageType.AUDIO -> "Audio message"
+                    MessagingMessageType.CALL_LOG -> "Call"
                     else -> "Message"
                 }
             }.take(500)
@@ -940,6 +1087,31 @@ class MessagingRepository(
                     .build()
                 httpClient.newCall(req).execute().close()
             }
+        }
+    }
+
+    suspend fun loadOlderMessages(
+        conversationId: String,
+        beforeClientCreatedAtMillis: Long,
+        pageSize: Long = 30L
+    ): Result<List<MessagingChatMessage>> {
+        val db = firestore ?: return Result.failure(IllegalStateException("Firestore unavailable"))
+        requireUid()
+        return try {
+            val snap = db.collection("conversations").document(conversationId)
+                .collection("messages")
+                .orderBy("clientCreatedAtMillis", Query.Direction.DESCENDING)
+                .whereLessThan("clientCreatedAtMillis", beforeClientCreatedAtMillis)
+                .limit(pageSize)
+                .get()
+                .await()
+            val list = snap.documents.map { it.toChatMessage(conversationId) }
+                .sortedBy { it.clientCreatedAtMillis }
+            Result.success(list)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(IllegalStateException(FirestoreErrorHandler.handleFirestoreError(e, OperationType.LIST, "conversations/$conversationId/messages"), e))
         }
     }
 
@@ -1170,14 +1342,16 @@ class MessagingRepository(
                     close(err)
                     return@addSnapshotListener
                 }
-                val list = snap?.documents.orEmpty().map { doc -> doc.toConversation() }
+                val list = snap?.documents.orEmpty()
+                    .map { doc -> doc.toConversation() }
+                    .filter { it.type == "DIRECT" && it.id.startsWith("dm_") }
                     .sortedByDescending { it.lastMessageAtMillis }
                 trySend(list)
             }
         awaitClose { listener.remove() }
     }
 
-    fun observeMessages(conversationId: String): Flow<List<MessagingChatMessage>> = callbackFlow {
+    fun observeMessages(conversationId: String, limitCount: Long = 50L): Flow<List<MessagingChatMessage>> = callbackFlow {
         val db = firestore
         if (db == null || conversationId.isBlank()) {
             trySend(emptyList())
@@ -1186,6 +1360,8 @@ class MessagingRepository(
         }
         val listener = db.collection("conversations").document(conversationId)
             .collection("messages")
+            .orderBy("clientCreatedAtMillis", Query.Direction.ASCENDING)
+            .limitToLast(limitCount)
             .addSnapshotListener(MetadataChanges.INCLUDE) { snap, err ->
                 if (err != null) {
                     close(err)
@@ -1308,11 +1484,85 @@ class MessagingRepository(
         awaitClose { registrations.forEach { it.remove() } }
     }
 
+    fun observeCallHistory(
+        conversations: List<MessagingConversation>,
+        myUid: String
+    ): Flow<List<CallHistoryEntry>> = callbackFlow {
+        val db = firestore
+        if (db == null || myUid.isBlank() || conversations.isEmpty()) {
+            trySend(emptyList())
+            close()
+            return@callbackFlow
+        }
+        val callsByConv = mutableMapOf<String, List<CallHistoryEntry>>()
+        val convLookup = conversations.associateBy { it.id }
+        val registrations = conversations.take(15).map { conv ->
+            db.collection("conversations").document(conv.id)
+                .collection("calls")
+                .orderBy("startedAtMillis", Query.Direction.DESCENDING)
+                .limit(12)
+                .addSnapshotListener { snap, _ ->
+                    val convObj = convLookup[conv.id]
+                    val items = snap?.documents.orEmpty().mapNotNull { doc ->
+                        val callerUid = doc.getString("callerUid").orEmpty()
+                        val calleeUid = doc.getString("calleeUid").orEmpty()
+                        if (callerUid.isBlank() && calleeUid.isBlank()) return@mapNotNull null
+                        val isOutgoing = callerUid == myUid
+                        val peerUid = if (isOutgoing) calleeUid else callerUid
+                        val summary = convObj?.participantProfiles?.get(peerUid)
+                        val peerName = summary?.displayName?.takeIf { it.isNotBlank() }
+                            ?: (if (isOutgoing) doc.getString("calleeName") else doc.getString("callerName"))
+                            ?: "AM AI User"
+                        val started = doc.getLong("startedAtMillis") ?: 0L
+                        val ended = doc.getLong("endedAtMillis") ?: started
+                        val status = CallStatus.fromString(doc.getString("status"))
+                        val durationSec = if (status == CallStatus.ENDED && ended > started) {
+                            ((ended - started) / 1000L).coerceAtLeast(1L)
+                        } else {
+                            0L
+                        }
+                        CallHistoryEntry(
+                            id = doc.id,
+                            conversationId = conv.id,
+                            peerUid = peerUid,
+                            peerName = peerName,
+                            peerAvatarUrl = summary?.avatarUrl.orEmpty(),
+                            callType = CallType.fromString(doc.getString("callType")),
+                            isOutgoing = isOutgoing,
+                            status = status,
+                            durationSec = durationSec,
+                            timestampMillis = started
+                        )
+                    }
+                    callsByConv[conv.id] = items
+                    val allSorted = callsByConv.values.flatten().sortedByDescending { it.timestampMillis }.take(40)
+                    trySend(allSorted)
+                }
+        }
+        awaitClose { registrations.forEach { it.remove() } }
+    }
+
+    private fun DocumentSnapshot.toDirectoryResult(): UserDirectoryResult {
+        return UserDirectoryResult(
+            uid = getString("uid") ?: id,
+            displayName = getString("displayName") ?: "AM AI User",
+            emailMasked = getString("emailMasked").orEmpty(),
+            avatarUrl = getString("avatarUrl").orEmpty(),
+            bio = getString("bio").orEmpty(),
+            online = getBoolean("online") == true,
+            lastHeartbeatAtMillis = getLong("lastHeartbeatAtMillis") ?: 0L,
+            lastSeenAtMillis = getLong("lastSeenAtMillis") ?: 0L,
+            showOnlineStatus = getBoolean("showOnlineStatus") ?: true
+        )
+    }
+
     private fun DocumentSnapshot.toPublicProfile(fallbackUid: String): MessagingPublicProfile {
         return MessagingPublicProfile(
             uid = getString("uid") ?: fallbackUid,
             displayName = getString("displayName") ?: "AM AI User",
+            displayNameLower = getString("displayNameLower").orEmpty(),
             avatarUrl = getString("avatarUrl").orEmpty(),
+            emailMasked = getString("emailMasked").orEmpty(),
             phoneLast4 = getString("phoneLast4").orEmpty(),
             phoneHash = getString("phoneHash").orEmpty(),
             phoneVerified = getBoolean("phoneVerified") == true,
@@ -1334,6 +1584,7 @@ class MessagingRepository(
             key to ParticipantSummary(
                 displayName = map["displayName"] as? String ?: "AM AI User",
                 avatarUrl = map["avatarUrl"] as? String ?: "",
+                emailMasked = map["emailMasked"] as? String ?: "",
                 phoneLast4 = map["phoneLast4"] as? String ?: ""
             )
         }?.toMap().orEmpty()
@@ -1347,7 +1598,7 @@ class MessagingRepository(
 
         return MessagingConversation(
             id = id,
-            type = if (getString("type") == "GROUP") "GROUP" else "DIRECT",
+            type = "DIRECT",
             title = getString("title").orEmpty(),
             photoUrl = getString("photoUrl").orEmpty(),
             participantUids = (get("participantUids") as? List<*>)?.mapNotNull { it as? String }.orEmpty(),
@@ -1391,6 +1642,10 @@ class MessagingRepository(
             replyToSenderName = getString("replyToSenderName"),
             replyToPreview = getString("replyToPreview"),
             forwardedFromUid = getString("forwardedFromUid"),
+            callId = getString("callId"),
+            callType = getString("callType")?.let { CallType.fromString(it) },
+            callStatus = getString("callStatus")?.let { CallStatus.fromString(it) },
+            callDurationSec = (get("callDurationSec") as? Number)?.toLong(),
             reactions = reactions,
             deliveredToUids = (get("deliveredToUids") as? List<*>)?.mapNotNull { it as? String }.orEmpty(),
             readByUids = (get("readByUids") as? List<*>)?.mapNotNull { it as? String }.orEmpty(),
@@ -1405,5 +1660,26 @@ class MessagingRepository(
     companion object {
         private const val TAG = "MessagingRepository"
         const val MAX_MEDIA_BYTES = 25 * 1024 * 1024
+
+        private val ALLOWED_MIME_PREFIXES = listOf("image/", "video/", "audio/")
+        private val ALLOWED_EXACT_MIMES = setOf(
+            "application/pdf",
+            "text/plain",
+            "application/msword",
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            "application/vnd.ms-excel",
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            "application/vnd.ms-powerpoint",
+            "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+            "application/zip",
+            "application/octet-stream"
+        )
+
+        fun isAllowedAttachmentMime(mime: String): Boolean {
+            val clean = mime.trim().lowercase(Locale.ROOT)
+            if (clean.isEmpty()) return false
+            if (ALLOWED_MIME_PREFIXES.any { clean.startsWith(it) }) return true
+            return clean in ALLOWED_EXACT_MIMES
+        }
     }
 }

@@ -2,9 +2,12 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   buildDirectConversationId,
+  formatCallDuration,
+  formatFileSize,
   formatLastSeenLabel,
   isProfileEffectivelyOnline,
   isValidE164PhoneNumber,
+  maskEmailAddress,
   maskPhoneNumber,
   normalizePhoneToE164,
   parseMessagingVoiceIntent,
@@ -33,11 +36,20 @@ test('phoneUtils: deterministic direct conversation IDs across Android & Web', (
   assert.throws(() => buildDirectConversationId('same_uid', 'same_uid'));
 });
 
-test('phoneUtils: SHA-256 hex digest is deterministic for phone directory keys', async () => {
+test('phoneUtils: SHA-256 hex digest is deterministic for directory keys', async () => {
   const h1 = await sha256Hex('+919876543210');
   const h2 = await sha256Hex('+919876543210');
   assert.equal(h1.length, 64);
   assert.equal(h1, h2);
+});
+
+test('phoneUtils: email masking and file/call formatters work cleanly', () => {
+  assert.equal(maskEmailAddress('Priya.Verma@example.com'), 'pr***@example.com');
+  assert.equal(maskEmailAddress('a@b.io'), 'a***@b.io');
+  assert.equal(formatFileSize(1887436), '1.8 MB');
+  assert.equal(formatFileSize(2048), '2 KB');
+  assert.equal(formatCallDuration(12), '00:12');
+  assert.equal(formatCallDuration(185), '03:05');
 });
 
 test('phoneUtils: real-time presence staleness prevents false online status', () => {

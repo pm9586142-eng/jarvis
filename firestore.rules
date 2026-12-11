@@ -577,6 +577,7 @@ service cloud.firestore {
                                  incoming().showOnlineStatus is bool &&
                                  incoming().sendReadReceipts is bool &&
                                  (!('allowGroupInvites' in incoming()) || incoming().allowGroupInvites is bool) &&
+                                 (!('themePreference' in incoming()) || incoming().themePreference in ['SYSTEM', 'LIGHT', 'DARK']) &&
                                  (!('countryCode' in incoming()) || incoming().countryCode is string) &&
                                  isValidTimestamp(incoming().updatedAt);
         allow delete: if isOwner(userId) && isValidId(userId);
@@ -635,12 +636,16 @@ service cloud.firestore {
              data.displayName is string &&
              data.displayName.size() >= 1 &&
              data.displayName.size() <= 100 &&
+             (!('displayNameLower' in data) || (data.displayNameLower is string && data.displayNameLower.size() <= 100)) &&
+             (!('email' in data) || (data.email is string && data.email.size() <= 180)) &&
+             (!('emailLower' in data) || (data.emailLower is string && data.emailLower.size() <= 180)) &&
              (!('avatarUrl' in data) || (data.avatarUrl is string && data.avatarUrl.size() <= 1024)) &&
              (!('phoneLast4' in data) || (data.phoneLast4 is string && data.phoneLast4.size() <= 4)) &&
              (!('phoneHash' in data) || data.phoneHash == '' || isValidPhoneHash(data.phoneHash)) &&
              data.phoneVerified is bool &&
              (!data.phoneVerified || hasVerifiedPhoneClaim()) &&
              (!('bio' in data) || (data.bio is string && data.bio.size() <= 160)) &&
+             (!('themePreference' in data) || data.themePreference in ['SYSTEM', 'LIGHT', 'DARK']) &&
              data.online is bool &&
              data.lastHeartbeatAtMillis is int &&
              data.lastHeartbeatAtMillis >= 0 &&
@@ -650,6 +655,26 @@ service cloud.firestore {
              data.sendReadReceipts is bool &&
              data.showPreviews is bool &&
              isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidUserDirectoryEntry(data, userId) {
+      return data.uid is string &&
+             data.uid == userId &&
+             data.uid == request.auth.uid &&
+             data.displayName is string &&
+             data.displayName.size() >= 1 &&
+             data.displayName.size() <= 100 &&
+             data.displayNameLower is string &&
+             data.displayNameLower.size() >= 1 &&
+             data.displayNameLower.size() <= 100 &&
+             (!('emailMasked' in data) || (data.emailMasked is string && data.emailMasked.size() <= 180)) &&
+             (!('emailHash' in data) || data.emailHash == '' || isValidPhoneHash(data.emailHash)) &&
+             (!('avatarUrl' in data) || (data.avatarUrl is string && data.avatarUrl.size() <= 1024)) &&
+             (!('bio' in data) || (data.bio is string && data.bio.size() <= 160)) &&
+             (!('online' in data) || data.online is bool) &&
+             (!('lastHeartbeatAtMillis' in data) || (data.lastHeartbeatAtMillis is int && data.lastHeartbeatAtMillis >= 0)) &&
+             (!('showOnlineStatus' in data) || data.showOnlineStatus is bool) &&
              isValidTimestamp(data.updatedAt);
     }
 
@@ -666,13 +691,15 @@ service cloud.firestore {
     }
 
     function isValidConversationBase(data) {
-      return data.type in ['DIRECT', 'GROUP'] &&
+      return data.type == 'DIRECT' &&
              data.participantUids is list &&
-             data.participantUids.size() >= 2 &&
-             data.participantUids.size() <= 100 &&
+             data.participantUids.size() == 2 &&
+             data.participantUids[0] is string &&
+             data.participantUids[1] is string &&
+             data.participantUids[0] != data.participantUids[1] &&
              data.adminUids is list &&
              data.adminUids.size() >= 1 &&
-             data.adminUids.size() <= 20 &&
+             data.adminUids.size() <= 2 &&
              data.createdByUid is string &&
              data.createdByUid.size() >= 1 &&
              data.lastMessageAtMillis is int &&
@@ -706,6 +733,10 @@ service cloud.firestore {
              (!('mediaFileName' in data) || (data.mediaFileName is string && data.mediaFileName.size() <= 255)) &&
              (!('mediaSizeBytes' in data) || (data.mediaSizeBytes is int && data.mediaSizeBytes >= 0 && data.mediaSizeBytes <= 26214400)) &&
              (!('mediaDurationMs' in data) || (data.mediaDurationMs is int && data.mediaDurationMs >= 0)) &&
+             (!('callId' in data) || (data.callId is string && data.callId.size() <= 128)) &&
+             (!('callType' in data) || data.callType in ['AUDIO', 'VIDEO']) &&
+             (!('callStatus' in data) || data.callStatus in ['RINGING', 'ACCEPTED', 'DECLINED', 'ENDED', 'MISSED']) &&
+             (!('callDurationSec' in data) || (data.callDurationSec is int && data.callDurationSec >= 0)) &&
              (!('replyToMessageId' in data) || (data.replyToMessageId is string && data.replyToMessageId.size() <= 128)) &&
              (!('replyToSenderName' in data) || (data.replyToSenderName is string && data.replyToSenderName.size() <= 100)) &&
              (!('replyToPreview' in data) || (data.replyToPreview is string && data.replyToPreview.size() <= 300)) &&
@@ -760,6 +791,19 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    match /userDirectory/{userId} {
+      allow get: if isSignedIn() && isValidId(userId);
+      allow list: if isSignedIn() &&
+                     request.query.limit != null &&
+                     request.query.limit <= 25;
+
+      allow create, update: if isOwner(userId) &&
+                               isValidId(userId) &&
+                               isValidUserDirectoryEntry(incoming(), userId);
+
+      allow delete: if isOwner(userId) && isValidId(userId);
+    }
+
     match /phoneDirectory/{phoneHash} {
       allow get: if isSignedIn() && isValidPhoneHash(phoneHash);
       allow list: if false;
@@ -792,11 +836,11 @@ service cloud.firestore {
 
       allow create: if isSignedIn() &&
                        isValidId(conversationId) &&
+                       conversationId.matches('^dm_[a-zA-Z0-9_\\-]+$') &&
                        isValidConversationBase(incoming()) &&
                        request.auth.uid in incoming().participantUids &&
                        request.auth.uid in incoming().adminUids &&
-                       incoming().createdByUid == request.auth.uid &&
-                       (incoming().type != 'DIRECT' || incoming().participantUids.size() == 2);
+                       incoming().createdByUid == request.auth.uid;
 
       allow update: if isSignedIn() &&
                        isValidId(conversationId) &&
@@ -805,36 +849,18 @@ service cloud.firestore {
                        incoming().type == existing().type &&
                        incoming().createdByUid == existing().createdByUid &&
                        incoming().createdAt == existing().createdAt &&
-                       (
-                         // Participant messaging metadata / unread counter / profile snapshot update
-                         (
-                           incoming().participantUids == existing().participantUids &&
-                           incoming().adminUids == existing().adminUids &&
-                           incoming().diff(existing()).affectedKeys().hasOnly([
-                             'lastMessageId',
-                             'lastMessageText',
-                             'lastMessageType',
-                             'lastMessageSenderUid',
-                             'lastMessageAtMillis',
-                             'unreadCounts',
-                             'participantProfiles',
-                             'updatedAt'
-                           ])
-                         ) ||
-                         // Group admin updating members, admins, title, or photo
-                         (
-                           existing().type == 'GROUP' &&
-                           request.auth.uid in existing().adminUids
-                         ) ||
-                         // Non-admin leaving a group voluntarily
-                         (
-                           existing().type == 'GROUP' &&
-                           incoming().diff(existing()).affectedKeys().hasOnly(['participantUids', 'adminUids', 'updatedAt']) &&
-                           !(request.auth.uid in incoming().participantUids) &&
-                           existing().participantUids.hasAll(incoming().participantUids) &&
-                           incoming().participantUids.size() == existing().participantUids.size() - 1
-                         )
-                       );
+                       incoming().participantUids == existing().participantUids &&
+                       incoming().adminUids == existing().adminUids &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'lastMessageId',
+                         'lastMessageText',
+                         'lastMessageType',
+                         'lastMessageSenderUid',
+                         'lastMessageAtMillis',
+                         'unreadCounts',
+                         'participantProfiles',
+                         'updatedAt'
+                       ]);
 
       allow delete: if false;
 
@@ -858,13 +884,17 @@ service cloud.firestore {
                          incoming().createdAt == existing().createdAt &&
                          incoming().clientCreatedAtMillis == existing().clientCreatedAtMillis &&
                          (
-                           // Sender edits message text or deletes for everyone
+                           // Sender edits message text or deletes for everyone (optionally clearing media fields)
                            (
                              existing().senderUid == request.auth.uid &&
                              incoming().diff(existing()).affectedKeys().hasOnly([
                                'text',
                                'editedAtMillis',
                                'deletedForEveryone',
+                               'mediaUrl',
+                               'mediaStoragePath',
+                               'mediaMimeType',
+                               'mediaFileName',
                                'updatedAt'
                              ])
                            ) ||

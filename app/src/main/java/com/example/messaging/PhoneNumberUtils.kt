@@ -57,6 +57,16 @@ object PhoneNumberUtils {
         return "${clean.take(3)}••••${clean.takeLast(4)}"
     }
 
+    fun maskEmailAddress(email: String): String {
+        val clean = email.trim().lowercase(Locale.ROOT)
+        val atIdx = clean.indexOf('@')
+        if (atIdx <= 0 || atIdx == clean.lastIndex) return clean
+        val local = clean.substring(0, atIdx)
+        val domain = clean.substring(atIdx + 1)
+        val visible = local.take(2)
+        return "$visible•••@$domain"
+    }
+
     fun buildDirectConversationId(uidA: String, uidB: String): String {
         val cleanA = uidA.trim().replace(Regex("[^a-zA-Z0-9_-]"), "")
         val cleanB = uidB.trim().replace(Regex("[^a-zA-Z0-9_-]"), "")
@@ -71,6 +81,34 @@ object PhoneNumberUtils {
         val digest = MessageDigest.getInstance("SHA-256")
             .digest(input.trim().toByteArray(Charsets.UTF_8))
         return digest.joinToString("") { "%02x".format(it) }
+    }
+
+    fun formatFileSize(bytes: Long?): String {
+        val b = bytes ?: return ""
+        if (b <= 0L) return "0 B"
+        if (b < 1024L) return "$b B"
+        val kb = b / 1024.0
+        if (kb < 1024.0) return String.format(Locale.US, "%.0f KB", kb)
+        val mb = kb / 1024.0
+        return String.format(Locale.US, "%.1f MB", mb)
+    }
+
+    fun formatCallDuration(seconds: Long): String {
+        val safe = seconds.coerceAtLeast(0L)
+        if (safe < 60L) {
+            return String.format(Locale.US, "00:%02d", safe)
+        }
+        val mins = safe / 60L
+        val remSec = safe % 60L
+        return String.format(Locale.US, "%02d:%02d", mins, remSec)
+    }
+
+    fun formatCompactCallDuration(seconds: Long): String {
+        val safe = seconds.coerceAtLeast(0L)
+        if (safe == 0L) return ""
+        if (safe < 60L) return "${safe}s"
+        val mins = safe / 60L
+        return "$mins min"
     }
 
     fun isProfileEffectivelyOnline(
@@ -111,8 +149,39 @@ object PhoneNumberUtils {
         return if (sameDay) {
             SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date(millis))
         } else {
-            SimpleDateFormat("MMM d", Locale.getDefault()).format(Date(millis))
+            val yesterday = Calendar.getInstance().apply {
+                timeInMillis = nowMs
+                add(Calendar.DAY_OF_YEAR, -1)
+            }
+            if (yesterday.get(Calendar.YEAR) == calMsg.get(Calendar.YEAR) &&
+                yesterday.get(Calendar.DAY_OF_YEAR) == calMsg.get(Calendar.DAY_OF_YEAR)
+            ) {
+                "Yesterday"
+            } else {
+                SimpleDateFormat("MMM d", Locale.getDefault()).format(Date(millis))
+            }
         }
+    }
+
+    fun formatDateDividerLabel(millis: Long, nowMs: Long = System.currentTimeMillis()): String {
+        if (millis <= 0L) return "Today"
+        val calNow = Calendar.getInstance().apply { timeInMillis = nowMs }
+        val calMsg = Calendar.getInstance().apply { timeInMillis = millis }
+        if (calNow.get(Calendar.YEAR) == calMsg.get(Calendar.YEAR) &&
+            calNow.get(Calendar.DAY_OF_YEAR) == calMsg.get(Calendar.DAY_OF_YEAR)
+        ) {
+            return "Today"
+        }
+        val yesterday = Calendar.getInstance().apply {
+            timeInMillis = nowMs
+            add(Calendar.DAY_OF_YEAR, -1)
+        }
+        if (yesterday.get(Calendar.YEAR) == calMsg.get(Calendar.YEAR) &&
+            yesterday.get(Calendar.DAY_OF_YEAR) == calMsg.get(Calendar.DAY_OF_YEAR)
+        ) {
+            return "Yesterday"
+        }
+        return SimpleDateFormat("MMMM d, yyyy", Locale.getDefault()).format(Date(millis))
     }
 
     fun parseMessagingVoiceIntent(rawText: String): MessagingVoiceIntent? {
@@ -159,7 +228,7 @@ object PhoneNumberUtils {
         }
 
         val openTargetRegex = Regex(
-            "^(?:please\\s+)?send\\s+(?:a\\s+)?message\\s+to\\s+(.+)$",
+            "^(?:please\\s+)?(?:send\\s+(?:a\\s+)?message\\s+to|message|chat\\s+with)\\s+(.+)$",
             RegexOption.IGNORE_CASE
         )
         openTargetRegex.find(raw)?.groupValues?.getOrNull(1)?.trim()?.let { recipient ->

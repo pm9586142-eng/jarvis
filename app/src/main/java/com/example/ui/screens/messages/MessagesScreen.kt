@@ -14,22 +14,35 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Chat
+import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.People
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -40,8 +53,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -49,12 +63,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import com.example.R
+import com.example.messaging.MessagesTab
 import com.example.messaging.MessagingViewModel
 import com.example.ui.JarvisViewModel
 import com.example.ui.ScreenDestination
-import com.example.ui.theme.AlertCrimson
-import com.example.ui.theme.LocalJarvisTokens
-import com.example.ui.theme.SentinelEmerald
 
 @Composable
 fun MessagesScreen(
@@ -62,44 +74,45 @@ fun MessagesScreen(
     messagingViewModel: MessagingViewModel
 ) {
     val context = LocalContext.current
-    val tokens = LocalJarvisTokens.current
+    val uriHandler = LocalUriHandler.current
 
     val authState by jarvisViewModel.authState.collectAsState()
     val myUid = messagingViewModel.repository.currentUid()
 
+    val activeTab by messagingViewModel.activeTab.collectAsState()
+    val themePreference by messagingViewModel.themePreference.collectAsState()
     val publicProfile by messagingViewModel.publicProfile.collectAsState()
     val privateConfig by messagingViewModel.privateConfig.collectAsState()
     val conversations by messagingViewModel.conversations.collectAsState()
     val activeConversationId by messagingViewModel.activeConversationId.collectAsState()
     val messages by messagingViewModel.messages.collectAsState()
+    val hasMoreMessages by messagingViewModel.hasMoreMessages.collectAsState()
+    val isLoadingOlderMessages by messagingViewModel.isLoadingOlderMessages.collectAsState()
+    val inChatSearchQuery by messagingViewModel.inChatSearchQuery.collectAsState()
+    val stagedAttachment by messagingViewModel.stagedAttachment.collectAsState()
     val typingUsers by messagingViewModel.typingUsers.collectAsState()
     val activePeerProfile by messagingViewModel.activePeerProfile.collectAsState()
     val blockedUsers by messagingViewModel.blockedUsers.collectAsState()
+    val callHistory by messagingViewModel.callHistory.collectAsState()
+    val totalUnreadCount by messagingViewModel.totalUnreadCount.collectAsState()
 
     val errorBanner by messagingViewModel.errorBanner.collectAsState()
     val statusBanner by messagingViewModel.statusBanner.collectAsState()
     val uploadProgress by messagingViewModel.uploadProgress.collectAsState()
 
-    val otpStep by messagingViewModel.otpStep.collectAsState()
-    val otpPhoneE164 by messagingViewModel.otpPhoneE164.collectAsState()
-    val otpError by messagingViewModel.otpError.collectAsState()
-
     val isNewChatOpen by messagingViewModel.isNewChatDialogOpen.collectAsState()
-    val newChatPrefill by messagingViewModel.newChatPrefillPhone.collectAsState()
-    val isLookingUpPhone by messagingViewModel.isLookingUpPhone.collectAsState()
-    val lookupResult by messagingViewModel.lookupResult.collectAsState()
-    val lookupError by messagingViewModel.lookupError.collectAsState()
+    val newChatPrefill by messagingViewModel.newChatPrefillQuery.collectAsState()
+    val isSearchingUsers by messagingViewModel.isSearchingUsers.collectAsState()
+    val directoryUsers by messagingViewModel.directoryUsers.collectAsState()
+    val directoryError by messagingViewModel.directoryError.collectAsState()
 
     val isRecordingVoiceNote by messagingViewModel.isRecordingVoiceNote.collectAsState()
     val recordingDurationSec by messagingViewModel.recordingDurationSec.collectAsState()
     val playingAudioMessageId by messagingViewModel.playingAudioMessageId.collectAsState()
 
-    var showCreateGroupDialog by remember { mutableStateOf(false) }
-    var showGroupInfoDialog by remember { mutableStateOf(false) }
     var showPrivacyDialog by remember { mutableStateOf(false) }
     var reportTargetUid by remember { mutableStateOf<String?>(null) }
 
-    // Request POST_NOTIFICATIONS cleanly when entering AM AI Messages on Android 13+
     val notifLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { _ -> }
@@ -116,274 +129,406 @@ fun MessagesScreen(
         }
     }
 
-    if (authState.user == null || myUid.isBlank()) {
+    MessagesThemeProvider(preference = themePreference) {
+        val palette = LocalMessagesPalette.current
+
+        if (authState.user == null || myUid.isBlank()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(palette.screenBg)
+                    .windowInsetsPadding(WindowInsets.statusBars)
+                    .padding(24.dp)
+                    .testTag("messages_auth_gate"),
+                verticalArrangement = Arrangement.Center,
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Lock,
+                    contentDescription = null,
+                    tint = palette.emeraldPrimary,
+                    modifier = Modifier.size(48.dp)
+                )
+                Spacer(Modifier.size(12.dp))
+                Text(
+                    text = "Sign in to open AM AI Messages",
+                    color = palette.textPrimary,
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                Spacer(Modifier.size(8.dp))
+                Text(
+                    text = "AM AI Messages uses your signed-in AM AI account so you can privately chat, share files, and place HD calls with other registered AM AI users.",
+                    color = palette.textMuted,
+                    fontSize = 13.sp
+                )
+                Spacer(Modifier.size(18.dp))
+                Button(
+                    onClick = { jarvisViewModel.navigateTo(ScreenDestination.AUTH) },
+                    colors = ButtonDefaults.buttonColors(containerColor = palette.emeraldPrimary),
+                    modifier = Modifier
+                        .defaultMinSize(minHeight = 48.dp)
+                        .testTag("messages_goto_signin_btn")
+                ) {
+                    Text("Sign in with Google", color = Color.White)
+                }
+                Spacer(Modifier.size(8.dp))
+                IconButton(onClick = { jarvisViewModel.navigateBack() }) {
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = palette.textMuted)
+                }
+            }
+            return@MessagesThemeProvider
+        }
+
+        val activeConversation = remember(conversations, activeConversationId) {
+            conversations.firstOrNull { it.id == activeConversationId }
+        }
+
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .background(tokens.screenBg)
-                .padding(24.dp)
-                .testTag("messages_auth_gate"),
-            verticalArrangement = Arrangement.Center,
-            horizontalAlignment = Alignment.CenterHorizontally
+                .background(palette.screenBg)
+                .windowInsetsPadding(WindowInsets.statusBars)
+                .testTag("am_ai_messages_screen")
         ) {
-            Icon(
-                imageVector = Icons.Default.Lock,
-                contentDescription = null,
-                tint = tokens.accentBright,
-                modifier = Modifier.size(48.dp)
-            )
-            Spacer(Modifier.size(12.dp))
-            Text(
-                text = "Sign in to open AM AI Messages",
-                color = tokens.textPrimary,
-                fontSize = 18.sp,
-                fontWeight = FontWeight.Bold
-            )
-            Spacer(Modifier.size(8.dp))
-            Text(
-                text = "AM AI Messages uses your Google-authenticated Firebase account and verified mobile number for real-time Android & Web chat.",
-                color = tokens.textMuted,
-                fontSize = 13.sp
-            )
-            Spacer(Modifier.size(18.dp))
-            Button(
-                onClick = { jarvisViewModel.navigateTo(ScreenDestination.AUTH) },
-                modifier = Modifier
-                    .defaultMinSize(minHeight = 48.dp)
-                    .testTag("messages_goto_signin_btn")
-            ) {
-                Text("Sign in with Google")
-            }
-            Spacer(Modifier.size(8.dp))
-            IconButton(onClick = { jarvisViewModel.navigateBack() }) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = tokens.textMuted)
-            }
-        }
-        return
-    }
-
-    val activeConversation = remember(conversations, activeConversationId) {
-        conversations.firstOrNull { it.id == activeConversationId }
-    }
-
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(tokens.screenBg)
-            .testTag("am_ai_messages_screen")
-    ) {
-        if (!errorBanner.isNullOrBlank() || !statusBanner.isNullOrBlank()) {
-            val isError = !errorBanner.isNullOrBlank()
-            val text = errorBanner ?: statusBanner.orEmpty()
-            val bannerColor = if (isError) AlertCrimson else SentinelEmerald
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(bannerColor.copy(alpha = 0.16f))
-                    .border(1.dp, bannerColor.copy(alpha = 0.5f))
-                    .padding(horizontal = 12.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(text = text, color = tokens.textPrimary, fontSize = 12.sp, modifier = Modifier.weight(1f))
-                IconButton(onClick = { messagingViewModel.clearBanners() }, modifier = Modifier.size(32.dp)) {
-                    Icon(Icons.Default.Close, contentDescription = "Dismiss banner", tint = tokens.textPrimary, modifier = Modifier.size(16.dp))
-                }
-            }
-        }
-
-        BoxWithConstraints(modifier = Modifier.weight(1f).fillMaxWidth()) {
-            val isWideTablet = maxWidth >= 780.dp
-
-            if (isWideTablet) {
-                Row(modifier = Modifier.fillMaxSize()) {
-                    ConversationListPane(
-                        conversations = conversations,
-                        activeConversationId = activeConversationId,
-                        myUid = myUid,
-                        publicProfile = publicProfile,
-                        privateConfig = privateConfig,
-                        otpStep = otpStep,
-                        otpPhoneE164 = otpPhoneE164,
-                        otpError = otpError,
-                        onBackDashboard = { jarvisViewModel.navigateBack() },
-                        onSelectConversation = { messagingViewModel.selectConversation(it) },
-                        onOpenNewChat = { messagingViewModel.openNewChatDialog() },
-                        onOpenNewGroup = { showCreateGroupDialog = true },
-                        onOpenPrivacy = { showPrivacyDialog = true },
-                        onSendOtp = messagingViewModel::sendPhoneOtp,
-                        onVerifyOtp = messagingViewModel::verifyOtpCode,
-                        onResetOtp = messagingViewModel::resetOtpFlow,
-                        modifier = Modifier
-                            .width(340.dp)
-                            .fillMaxHeight()
-                            .border(1.dp, tokens.glassBorder)
-                    )
-                    Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
-                        if (activeConversation != null) {
-                            ChatThreadPane(
-                                conversation = activeConversation,
-                                allConversations = conversations,
-                                messages = messages,
-                                myUid = myUid,
-                                peerProfile = activePeerProfile,
-                                typingUsers = typingUsers,
-                                blockedUsers = blockedUsers,
-                                uploadProgress = uploadProgress,
-                                isRecordingVoiceNote = isRecordingVoiceNote,
-                                recordingDurationSec = recordingDurationSec,
-                                playingAudioMessageId = playingAudioMessageId,
-                                showBackButton = false,
-                                onBack = { messagingViewModel.selectConversation(null) },
-                                onSendText = { txt, reply -> messagingViewModel.sendTextMessage(activeConversation, txt, reply) },
-                                onTypingChanged = { hasText -> messagingViewModel.notifyComposerTyping(activeConversation.id, hasText) },
-                                onAttachUri = { uri, type, reply -> messagingViewModel.uploadAndSendAttachment(activeConversation, uri, type, "", reply) },
-                                onStartVoiceRecord = messagingViewModel::startVoiceNoteRecording,
-                                onStopAndSendVoiceRecord = { reply -> messagingViewModel.stopAndSendVoiceNote(activeConversation, reply) },
-                                onCancelVoiceRecord = messagingViewModel::cancelVoiceNoteRecording,
-                                onToggleAudioPlayback = messagingViewModel::toggleAudioPlayback,
-                                onEditMessage = { msgId, next -> messagingViewModel.editMessage(activeConversation.id, msgId, next) },
-                                onDeleteMessage = { msg, all -> messagingViewModel.deleteMessage(activeConversation.id, msg, all) },
-                                onToggleReaction = { msg, emoji -> messagingViewModel.toggleReaction(activeConversation.id, msg, emoji) },
-                                onForwardMessage = { targetConv, srcMsg -> messagingViewModel.forwardMessageToConversation(targetConv, srcMsg) },
-                                onStartCall = { type -> messagingViewModel.startCall(activeConversation, type) },
-                                onOpenGroupInfo = { showGroupInfoDialog = true },
-                                onBlockUser = messagingViewModel::blockUser,
-                                onUnblockUser = messagingViewModel::unblockUser,
-                                onReportUser = { uid -> reportTargetUid = uid }
-                            )
-                        } else {
-                            EmptyConversationPlaceholder()
-                        }
+            if (!errorBanner.isNullOrBlank() || !statusBanner.isNullOrBlank()) {
+                val isError = !errorBanner.isNullOrBlank()
+                val text = errorBanner ?: statusBanner.orEmpty()
+                val bannerColor = if (isError) palette.alertCrimson else palette.emeraldPrimary
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(bannerColor.copy(alpha = 0.14f))
+                        .border(1.dp, bannerColor.copy(alpha = 0.4f))
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(text = text, color = palette.textPrimary, fontSize = 12.sp, modifier = Modifier.weight(1f))
+                    IconButton(onClick = { messagingViewModel.clearBanners() }, modifier = Modifier.size(32.dp)) {
+                        Icon(Icons.Default.Close, contentDescription = "Dismiss banner", tint = palette.textPrimary, modifier = Modifier.size(16.dp))
                     }
                 }
-            } else {
-                // Single-pane mobile layout with BackHandler from thread -> conversation list
-                BackHandler(enabled = activeConversation != null) {
-                    messagingViewModel.selectConversation(null)
-                }
+            }
 
-                if (activeConversation == null) {
-                    ConversationListPane(
-                        conversations = conversations,
-                        activeConversationId = activeConversationId,
-                        myUid = myUid,
-                        publicProfile = publicProfile,
-                        privateConfig = privateConfig,
-                        otpStep = otpStep,
-                        otpPhoneE164 = otpPhoneE164,
-                        otpError = otpError,
-                        onBackDashboard = { jarvisViewModel.navigateBack() },
-                        onSelectConversation = { messagingViewModel.selectConversation(it) },
-                        onOpenNewChat = { messagingViewModel.openNewChatDialog() },
-                        onOpenNewGroup = { showCreateGroupDialog = true },
-                        onOpenPrivacy = { showPrivacyDialog = true },
-                        onSendOtp = messagingViewModel::sendPhoneOtp,
-                        onVerifyOtp = messagingViewModel::verifyOtpCode,
-                        onResetOtp = messagingViewModel::resetOtpFlow
-                    )
+            BoxWithConstraints(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                val isWideTablet = maxWidth >= 780.dp
+
+                if (isWideTablet) {
+                    Row(modifier = Modifier.fillMaxSize()) {
+                        Column(
+                            modifier = Modifier
+                                .width(360.dp)
+                                .fillMaxHeight()
+                                .border(1.dp, palette.dividerColor)
+                        ) {
+                            Box(modifier = Modifier.weight(1f)) {
+                                if (activeTab == MessagesTab.SETTINGS) {
+                                    MessagesSettingsPane(
+                                        publicProfile = publicProfile,
+                                        privateConfig = privateConfig,
+                                        themePreference = themePreference,
+                                        conversationCount = conversations.size,
+                                        onBackToChats = { messagingViewModel.setActiveTab(MessagesTab.CHATS) },
+                                        onUpdateBio = messagingViewModel::updateBio,
+                                        onUpdateTheme = messagingViewModel::updateThemePreference,
+                                        onOpenPrivacyDialog = { showPrivacyDialog = true }
+                                    )
+                                } else {
+                                    ConversationListPane(
+                                        activeTab = activeTab,
+                                        conversations = conversations,
+                                        activeConversationId = activeConversationId,
+                                        myUid = myUid,
+                                        directoryUsers = directoryUsers,
+                                        isSearchingUsers = isSearchingUsers,
+                                        callHistory = callHistory,
+                                        onSelectTab = messagingViewModel::setActiveTab,
+                                        onBackDashboard = { jarvisViewModel.navigateBack() },
+                                        onSelectConversation = { messagingViewModel.selectConversation(it) },
+                                        onSearchDirectory = messagingViewModel::searchDirectoryUsers,
+                                        onStartChatWithUser = messagingViewModel::startDirectChatWithUser,
+                                        onStartCallWithUser = messagingViewModel::startCallWithUser,
+                                        onCallbackFromHistory = messagingViewModel::startCallById,
+                                        onOpenNewChat = { messagingViewModel.openNewChatDialog() },
+                                        onOpenSettingsTab = { messagingViewModel.setActiveTab(MessagesTab.SETTINGS) }
+                                    )
+                                }
+                            }
+                            MessagesBottomNavBar(
+                                activeTab = activeTab,
+                                totalUnreadCount = totalUnreadCount,
+                                onSelectTab = messagingViewModel::setActiveTab
+                            )
+                        }
+
+                        Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
+                            if (activeConversation != null) {
+                                ChatThreadPane(
+                                    conversation = activeConversation,
+                                    allConversations = conversations,
+                                    messages = messages,
+                                    hasMoreMessages = hasMoreMessages,
+                                    isLoadingOlderMessages = isLoadingOlderMessages,
+                                    inChatSearchQuery = inChatSearchQuery,
+                                    stagedAttachment = stagedAttachment,
+                                    myUid = myUid,
+                                    peerProfile = activePeerProfile,
+                                    typingUsers = typingUsers,
+                                    blockedUsers = blockedUsers,
+                                    uploadProgress = uploadProgress,
+                                    isRecordingVoiceNote = isRecordingVoiceNote,
+                                    recordingDurationSec = recordingDurationSec,
+                                    playingAudioMessageId = playingAudioMessageId,
+                                    showBackButton = false,
+                                    onBack = { messagingViewModel.selectConversation(null) },
+                                    onLoadOlderMessages = messagingViewModel::loadOlderMessages,
+                                    onInChatSearchChanged = messagingViewModel::updateInChatSearchQuery,
+                                    onSendText = { txt, reply -> messagingViewModel.sendTextMessage(activeConversation, txt, reply) },
+                                    onTypingChanged = { hasText -> messagingViewModel.notifyComposerTyping(activeConversation.id, hasText) },
+                                    onStageAttachment = messagingViewModel::stageAttachment,
+                                    onClearStagedAttachment = messagingViewModel::clearStagedAttachment,
+                                    onSendStagedAttachment = { cap, reply -> messagingViewModel.sendStagedAttachment(activeConversation, cap, reply) },
+                                    onOpenVerifiedAttachment = { msg, onAuthorized ->
+                                        val url = msg.mediaUrl ?: return@ChatThreadPane
+                                        messagingViewModel.verifyAndOpenAttachment(activeConversation.id, msg.mediaStoragePath, url, onAuthorized)
+                                    },
+                                    onStartVoiceRecord = messagingViewModel::startVoiceNoteRecording,
+                                    onStopAndSendVoiceRecord = { reply -> messagingViewModel.stopAndSendVoiceNote(activeConversation, reply) },
+                                    onCancelVoiceRecord = messagingViewModel::cancelVoiceNoteRecording,
+                                    onToggleAudioPlayback = messagingViewModel::toggleAudioPlayback,
+                                    onEditMessage = { msgId, next -> messagingViewModel.editMessage(activeConversation.id, msgId, next) },
+                                    onDeleteMessage = { msg, all -> messagingViewModel.deleteMessage(activeConversation.id, msg, all) },
+                                    onToggleReaction = { msg, emoji -> messagingViewModel.toggleReaction(activeConversation.id, msg, emoji) },
+                                    onForwardMessage = { targetConv, srcMsg -> messagingViewModel.forwardMessageToConversation(targetConv, srcMsg) },
+                                    onStartCall = { type -> messagingViewModel.startCall(activeConversation, type) },
+                                    onBlockUser = messagingViewModel::blockUser,
+                                    onUnblockUser = messagingViewModel::unblockUser,
+                                    onReportUser = { uid -> reportTargetUid = uid }
+                                )
+                            } else {
+                                EmptyConversationPlaceholder()
+                            }
+                        }
+                    }
                 } else {
-                    ChatThreadPane(
-                        conversation = activeConversation,
-                        allConversations = conversations,
-                        messages = messages,
-                        myUid = myUid,
-                        peerProfile = activePeerProfile,
-                        typingUsers = typingUsers,
-                        blockedUsers = blockedUsers,
-                        uploadProgress = uploadProgress,
-                        isRecordingVoiceNote = isRecordingVoiceNote,
-                        recordingDurationSec = recordingDurationSec,
-                        playingAudioMessageId = playingAudioMessageId,
-                        showBackButton = true,
-                        onBack = { messagingViewModel.selectConversation(null) },
-                        onSendText = { txt, reply -> messagingViewModel.sendTextMessage(activeConversation, txt, reply) },
-                        onTypingChanged = { hasText -> messagingViewModel.notifyComposerTyping(activeConversation.id, hasText) },
-                        onAttachUri = { uri, type, reply -> messagingViewModel.uploadAndSendAttachment(activeConversation, uri, type, "", reply) },
-                        onStartVoiceRecord = messagingViewModel::startVoiceNoteRecording,
-                        onStopAndSendVoiceRecord = { reply -> messagingViewModel.stopAndSendVoiceNote(activeConversation, reply) },
-                        onCancelVoiceRecord = messagingViewModel::cancelVoiceNoteRecording,
-                        onToggleAudioPlayback = messagingViewModel::toggleAudioPlayback,
-                        onEditMessage = { msgId, next -> messagingViewModel.editMessage(activeConversation.id, msgId, next) },
-                        onDeleteMessage = { msg, all -> messagingViewModel.deleteMessage(activeConversation.id, msg, all) },
-                        onToggleReaction = { msg, emoji -> messagingViewModel.toggleReaction(activeConversation.id, msg, emoji) },
-                        onForwardMessage = { targetConv, srcMsg -> messagingViewModel.forwardMessageToConversation(targetConv, srcMsg) },
-                        onStartCall = { type -> messagingViewModel.startCall(activeConversation, type) },
-                        onOpenGroupInfo = { showGroupInfoDialog = true },
-                        onBlockUser = messagingViewModel::blockUser,
-                        onUnblockUser = messagingViewModel::unblockUser,
-                        onReportUser = { uid -> reportTargetUid = uid }
-                    )
+                    // Single-pane mobile layout matching Image 2 (4 screens)
+                    BackHandler(enabled = activeConversation != null) {
+                        messagingViewModel.selectConversation(null)
+                    }
+                    BackHandler(enabled = activeConversation == null && activeTab != MessagesTab.CHATS) {
+                        messagingViewModel.setActiveTab(MessagesTab.CHATS)
+                    }
+
+                    if (activeConversation == null) {
+                        Column(modifier = Modifier.fillMaxSize()) {
+                            Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                                if (activeTab == MessagesTab.SETTINGS) {
+                                    MessagesSettingsPane(
+                                        publicProfile = publicProfile,
+                                        privateConfig = privateConfig,
+                                        themePreference = themePreference,
+                                        conversationCount = conversations.size,
+                                        onBackToChats = { messagingViewModel.setActiveTab(MessagesTab.CHATS) },
+                                        onUpdateBio = messagingViewModel::updateBio,
+                                        onUpdateTheme = messagingViewModel::updateThemePreference,
+                                        onOpenPrivacyDialog = { showPrivacyDialog = true }
+                                    )
+                                } else {
+                                    ConversationListPane(
+                                        activeTab = activeTab,
+                                        conversations = conversations,
+                                        activeConversationId = activeConversationId,
+                                        myUid = myUid,
+                                        directoryUsers = directoryUsers,
+                                        isSearchingUsers = isSearchingUsers,
+                                        callHistory = callHistory,
+                                        onSelectTab = messagingViewModel::setActiveTab,
+                                        onBackDashboard = { jarvisViewModel.navigateBack() },
+                                        onSelectConversation = { messagingViewModel.selectConversation(it) },
+                                        onSearchDirectory = messagingViewModel::searchDirectoryUsers,
+                                        onStartChatWithUser = messagingViewModel::startDirectChatWithUser,
+                                        onStartCallWithUser = messagingViewModel::startCallWithUser,
+                                        onCallbackFromHistory = messagingViewModel::startCallById,
+                                        onOpenNewChat = { messagingViewModel.openNewChatDialog() },
+                                        onOpenSettingsTab = { messagingViewModel.setActiveTab(MessagesTab.SETTINGS) }
+                                    )
+                                }
+                            }
+                            MessagesBottomNavBar(
+                                activeTab = activeTab,
+                                totalUnreadCount = totalUnreadCount,
+                                onSelectTab = messagingViewModel::setActiveTab
+                            )
+                        }
+                    } else {
+                        ChatThreadPane(
+                            conversation = activeConversation,
+                            allConversations = conversations,
+                            messages = messages,
+                            hasMoreMessages = hasMoreMessages,
+                            isLoadingOlderMessages = isLoadingOlderMessages,
+                            inChatSearchQuery = inChatSearchQuery,
+                            stagedAttachment = stagedAttachment,
+                            myUid = myUid,
+                            peerProfile = activePeerProfile,
+                            typingUsers = typingUsers,
+                            blockedUsers = blockedUsers,
+                            uploadProgress = uploadProgress,
+                            isRecordingVoiceNote = isRecordingVoiceNote,
+                            recordingDurationSec = recordingDurationSec,
+                            playingAudioMessageId = playingAudioMessageId,
+                            showBackButton = true,
+                            onBack = { messagingViewModel.selectConversation(null) },
+                            onLoadOlderMessages = messagingViewModel::loadOlderMessages,
+                            onInChatSearchChanged = messagingViewModel::updateInChatSearchQuery,
+                            onSendText = { txt, reply -> messagingViewModel.sendTextMessage(activeConversation, txt, reply) },
+                            onTypingChanged = { hasText -> messagingViewModel.notifyComposerTyping(activeConversation.id, hasText) },
+                            onStageAttachment = messagingViewModel::stageAttachment,
+                            onClearStagedAttachment = messagingViewModel::clearStagedAttachment,
+                            onSendStagedAttachment = { cap, reply -> messagingViewModel.sendStagedAttachment(activeConversation, cap, reply) },
+                            onOpenVerifiedAttachment = { msg, onAuthorized ->
+                                val url = msg.mediaUrl ?: return@ChatThreadPane
+                                messagingViewModel.verifyAndOpenAttachment(activeConversation.id, msg.mediaStoragePath, url) { verifiedUrl ->
+                                    onAuthorized(verifiedUrl)
+                                }
+                            },
+                            onStartVoiceRecord = messagingViewModel::startVoiceNoteRecording,
+                            onStopAndSendVoiceRecord = { reply -> messagingViewModel.stopAndSendVoiceNote(activeConversation, reply) },
+                            onCancelVoiceRecord = messagingViewModel::cancelVoiceNoteRecording,
+                            onToggleAudioPlayback = messagingViewModel::toggleAudioPlayback,
+                            onEditMessage = { msgId, next -> messagingViewModel.editMessage(activeConversation.id, msgId, next) },
+                            onDeleteMessage = { msg, all -> messagingViewModel.deleteMessage(activeConversation.id, msg, all) },
+                            onToggleReaction = { msg, emoji -> messagingViewModel.toggleReaction(activeConversation.id, msg, emoji) },
+                            onForwardMessage = { targetConv, srcMsg -> messagingViewModel.forwardMessageToConversation(targetConv, srcMsg) },
+                            onStartCall = { type -> messagingViewModel.startCall(activeConversation, type) },
+                            onBlockUser = messagingViewModel::blockUser,
+                            onUnblockUser = messagingViewModel::unblockUser,
+                            onReportUser = { uid -> reportTargetUid = uid },
+                            modifier = Modifier.windowInsetsPadding(WindowInsets.navigationBars)
+                        )
+                    }
                 }
             }
         }
-    }
 
-    if (isNewChatOpen) {
-        NewChatLookupDialog(
-            initialPhone = newChatPrefill,
-            isLoading = isLookingUpPhone,
-            lookupResult = lookupResult,
-            lookupError = lookupError,
-            onSearchPhone = messagingViewModel::lookupPhoneNumber,
-            onStartChat = messagingViewModel::startDirectChatWithLookup,
-            onDismiss = messagingViewModel::closeNewChatDialog
-        )
-    }
+        if (isNewChatOpen) {
+            ContactSearchDialog(
+                initialQuery = newChatPrefill,
+                isLoading = isSearchingUsers,
+                results = directoryUsers,
+                errorText = directoryError,
+                onSearchQueryChanged = messagingViewModel::searchDirectoryUsers,
+                onStartChat = messagingViewModel::startDirectChatWithUser,
+                onStartCall = messagingViewModel::startCallWithUser,
+                onDismiss = messagingViewModel::closeNewChatDialog
+            )
+        }
 
-    if (showCreateGroupDialog) {
-        CreateGroupDialog(
-            onLookupPhone = { phone, dial -> messagingViewModel.repository.lookupUserByPhone(phone, dial) },
-            onCreateGroup = { title, members, photoUri ->
-                messagingViewModel.createGroup(title, members, photoUri) {
-                    showCreateGroupDialog = false
-                }
-            },
-            onDismiss = { showCreateGroupDialog = false }
-        )
-    }
+        if (showPrivacyDialog) {
+            MessagesPrivacyDialog(
+                config = privateConfig,
+                blockedUsers = blockedUsers,
+                onSavePrivacy = messagingViewModel::updatePrivacy,
+                onUnblock = messagingViewModel::unblockUser,
+                onDismiss = { showPrivacyDialog = false }
+            )
+        }
 
-    if (showGroupInfoDialog && activeConversation != null && activeConversation.type == "GROUP") {
-        GroupInfoDialog(
-            conversation = activeConversation,
-            myUid = myUid,
-            onAddMemberByPhone = { phone, dial, cb ->
-                messagingViewModel.addMemberToGroupByPhone(activeConversation, phone, dial, cb)
-            },
-            onPromoteAdmin = { uid -> messagingViewModel.promoteGroupAdmin(activeConversation, uid) },
-            onRemoveMember = { uid -> messagingViewModel.removeGroupMember(activeConversation, uid) },
-            onUpdateTitle = { next -> messagingViewModel.updateGroupTitle(activeConversation.id, next) },
-            onDismiss = { showGroupInfoDialog = false }
-        )
+        reportTargetUid?.let { uidToReport ->
+            val name = activeConversation?.participantProfiles?.get(uidToReport)?.displayName ?: "AM AI User"
+            ReportAbuseDialog(
+                targetName = name,
+                onSubmit = { reason ->
+                    messagingViewModel.reportUser(uidToReport, activeConversation?.id, reason)
+                },
+                onDismiss = { reportTargetUid = null }
+            )
+        }
     }
+}
 
-    if (showPrivacyDialog) {
-        MessagesPrivacyDialog(
-            config = privateConfig,
-            blockedUsers = blockedUsers,
-            onSavePrivacy = messagingViewModel::updatePrivacy,
-            onUnblock = messagingViewModel::unblockUser,
-            onDismiss = { showPrivacyDialog = false }
-        )
-    }
+@Composable
+private fun MessagesBottomNavBar(
+    activeTab: MessagesTab,
+    totalUnreadCount: Int,
+    onSelectTab: (MessagesTab) -> Unit
+) {
+    val palette = LocalMessagesPalette.current
+    Column {
+        HorizontalDivider(color = palette.dividerColor)
+        NavigationBar(
+            containerColor = palette.surfaceBg,
+            contentColor = palette.textPrimary,
+            modifier = Modifier.windowInsetsPadding(WindowInsets.navigationBars)
+        ) {
+            val itemColors = NavigationBarItemDefaults.colors(
+                selectedIconColor = palette.emeraldPrimary,
+                selectedTextColor = palette.emeraldPrimary,
+                indicatorColor = palette.emeraldSoftBg,
+                unselectedIconColor = palette.textMuted,
+                unselectedTextColor = palette.textMuted
+            )
 
-    reportTargetUid?.let { uidToReport ->
-        val name = activeConversation?.participantProfiles?.get(uidToReport)?.displayName ?: "AM AI User"
-        ReportAbuseDialog(
-            targetName = name,
-            onSubmit = { reason ->
-                messagingViewModel.reportUser(uidToReport, activeConversation?.id, reason)
-            },
-            onDismiss = { reportTargetUid = null }
-        )
+            NavigationBarItem(
+                selected = activeTab == MessagesTab.CHATS,
+                onClick = { onSelectTab(MessagesTab.CHATS) },
+                icon = {
+                    if (totalUnreadCount > 0) {
+                        BadgedBox(
+                            badge = {
+                                Badge(containerColor = palette.emeraldPrimary, contentColor = Color.White) {
+                                    Text(if (totalUnreadCount > 99) "99+" else totalUnreadCount.toString(), fontSize = 10.sp)
+                                }
+                            }
+                        ) {
+                            Icon(Icons.AutoMirrored.Filled.Chat, contentDescription = stringResource(R.string.messages_tab_chats))
+                        }
+                    } else {
+                        Icon(Icons.AutoMirrored.Filled.Chat, contentDescription = stringResource(R.string.messages_tab_chats))
+                    }
+                },
+                label = { Text(stringResource(R.string.messages_tab_chats), fontSize = 11.5.sp) },
+                colors = itemColors,
+                modifier = Modifier.testTag("nav_tab_chats")
+            )
+
+            NavigationBarItem(
+                selected = activeTab == MessagesTab.CONTACTS,
+                onClick = { onSelectTab(MessagesTab.CONTACTS) },
+                icon = { Icon(Icons.Default.People, contentDescription = stringResource(R.string.messages_tab_contacts)) },
+                label = { Text(stringResource(R.string.messages_tab_contacts), fontSize = 11.5.sp) },
+                colors = itemColors,
+                modifier = Modifier.testTag("nav_tab_contacts")
+            )
+
+            NavigationBarItem(
+                selected = activeTab == MessagesTab.CALLS,
+                onClick = { onSelectTab(MessagesTab.CALLS) },
+                icon = { Icon(Icons.Default.Call, contentDescription = stringResource(R.string.messages_tab_calls)) },
+                label = { Text(stringResource(R.string.messages_tab_calls), fontSize = 11.5.sp) },
+                colors = itemColors,
+                modifier = Modifier.testTag("nav_tab_calls")
+            )
+
+            NavigationBarItem(
+                selected = activeTab == MessagesTab.SETTINGS,
+                onClick = { onSelectTab(MessagesTab.SETTINGS) },
+                icon = { Icon(Icons.Default.Settings, contentDescription = stringResource(R.string.messages_settings_title)) },
+                label = { Text(stringResource(R.string.messages_settings_title), fontSize = 11.5.sp) },
+                colors = itemColors,
+                modifier = Modifier.testTag("nav_tab_settings")
+            )
+        }
     }
 }
 
 @Composable
 private fun EmptyConversationPlaceholder() {
-    val tokens = LocalJarvisTokens.current
+    val palette = LocalMessagesPalette.current
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .background(palette.chatCanvasBg)
             .padding(24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
@@ -391,21 +536,21 @@ private fun EmptyConversationPlaceholder() {
         Icon(
             imageVector = Icons.AutoMirrored.Filled.Chat,
             contentDescription = null,
-            tint = tokens.accentBright,
-            modifier = Modifier.size(48.dp)
+            tint = palette.emeraldPrimary,
+            modifier = Modifier.size(52.dp)
         )
         Spacer(Modifier.size(12.dp))
         Text(
             text = stringResource(R.string.messages_title),
-            color = tokens.textPrimary,
-            fontSize = 18.sp,
+            color = palette.textPrimary,
+            fontSize = 19.sp,
             fontWeight = FontWeight.Bold
         )
         Spacer(Modifier.size(6.dp))
         Text(
             text = stringResource(R.string.messages_subtitle),
-            color = tokens.textMuted,
-            fontSize = 12.5.sp
+            color = palette.textMuted,
+            fontSize = 13.sp
         )
     }
 }

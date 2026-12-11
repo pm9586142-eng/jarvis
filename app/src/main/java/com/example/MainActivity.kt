@@ -185,11 +185,12 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
-                LaunchedEffect(firebaseUid, authState.user?.displayName, authState.user?.avatarUrl) {
+                LaunchedEffect(firebaseUid, authState.user?.displayName, authState.user?.avatarUrl, authState.user?.email) {
                     messagingViewModel.syncSignedInUser(
                         uid = firebaseUid,
                         displayName = authState.user?.displayName,
-                        avatarUrl = authState.user?.avatarUrl
+                        avatarUrl = authState.user?.avatarUrl,
+                        email = authState.user?.email
                     )
                 }
 

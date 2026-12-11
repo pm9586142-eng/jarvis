@@ -1,6 +1,7 @@
 package com.example.ui.screens.messages
 
 import android.Manifest
+import android.content.Context
 import android.content.pm.PackageManager
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -13,15 +14,16 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
@@ -41,35 +43,42 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.Forward
 import androidx.compose.material.icons.automirrored.filled.InsertDriveFile
+import androidx.compose.material.icons.automirrored.filled.Reply
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.AttachFile
+import androidx.compose.material.icons.filled.AudioFile
 import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.Call
+import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.EmojiEmotions
-import androidx.compose.material.icons.automirrored.filled.Forward
-import androidx.compose.material.icons.automirrored.filled.Reply
-import androidx.compose.material.icons.filled.Group
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Report
-import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -82,7 +91,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
@@ -94,16 +102,19 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
 import coil.compose.AsyncImage
 import com.example.R
 import com.example.messaging.BlockedUserEntry
@@ -113,14 +124,20 @@ import com.example.messaging.MessagingConversation
 import com.example.messaging.MessagingMessageType
 import com.example.messaging.MessagingPublicProfile
 import com.example.messaging.PhoneNumberUtils
+import com.example.messaging.StagedAttachment
 import com.example.messaging.TypingState
-import com.example.ui.theme.AlertCrimson
-import com.example.ui.theme.AtmosphericVioletGlow
-import com.example.ui.theme.LocalJarvisTokens
-import com.example.ui.theme.SentinelEmerald
+import java.io.File
 
-private val QUICK_EMOJIS = listOf("👍", "❤️", "😂", "🔥", "👏", "🎉", "🙏", "😎", "🤖", "✨")
+private val QUICK_EMOJIS = listOf("👍", "❤️", "😂", "😊", "🔥", "👏", "🎉", "🙏", "😎", "✨")
 private val REACTION_EMOJIS = listOf("👍", "❤️", "😂", "🔥", "👏")
+
+private fun createTempCameraPhotoUri(context: Context): Uri? {
+    return runCatching {
+        val dir = File(context.cacheDir, "backups").apply { mkdirs() }
+        val file = File(dir, "am_cam_${System.currentTimeMillis()}.jpg")
+        FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+    }.getOrNull()
+}
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -128,6 +145,10 @@ fun ChatThreadPane(
     conversation: MessagingConversation,
     allConversations: List<MessagingConversation>,
     messages: List<MessagingChatMessage>,
+    hasMoreMessages: Boolean,
+    isLoadingOlderMessages: Boolean,
+    inChatSearchQuery: String,
+    stagedAttachment: StagedAttachment?,
     myUid: String,
     peerProfile: MessagingPublicProfile?,
     typingUsers: List<TypingState>,
@@ -138,9 +159,14 @@ fun ChatThreadPane(
     playingAudioMessageId: String?,
     showBackButton: Boolean,
     onBack: () -> Unit,
+    onLoadOlderMessages: () -> Unit,
+    onInChatSearchChanged: (String) -> Unit,
     onSendText: (String, MessagingChatMessage?) -> Unit,
     onTypingChanged: (Boolean) -> Unit,
-    onAttachUri: (Uri, MessagingMessageType?, MessagingChatMessage?) -> Unit,
+    onStageAttachment: (Uri, MessagingMessageType?) -> Unit,
+    onClearStagedAttachment: () -> Unit,
+    onSendStagedAttachment: (String, MessagingChatMessage?) -> Unit,
+    onOpenVerifiedAttachment: (MessagingChatMessage, (String) -> Unit) -> Unit,
     onStartVoiceRecord: () -> Unit,
     onStopAndSendVoiceRecord: (MessagingChatMessage?) -> Unit,
     onCancelVoiceRecord: () -> Unit,
@@ -150,44 +176,48 @@ fun ChatThreadPane(
     onToggleReaction: (MessagingChatMessage, String) -> Unit,
     onForwardMessage: (MessagingConversation, MessagingChatMessage) -> Unit,
     onStartCall: (CallType) -> Unit,
-    onOpenGroupInfo: () -> Unit,
     onBlockUser: (String, String) -> Unit,
     onUnblockUser: (String) -> Unit,
     onReportUser: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
-    val tokens = LocalJarvisTokens.current
+    val palette = LocalMessagesPalette.current
     val uriHandler = LocalUriHandler.current
     val listState = rememberLazyListState()
 
-    val isGroup = conversation.type == "GROUP"
-    val peerUid = if (!isGroup) conversation.participantUids.firstOrNull { it != myUid }.orEmpty() else ""
-    val peerName = if (isGroup) {
-        conversation.title.ifBlank { "Group Chat" }
-    } else {
-        peerProfile?.displayName?.takeIf { it.isNotBlank() }
-            ?: conversation.participantProfiles[peerUid]?.displayName
-            ?: "AM AI User"
-    }
-    val peerAvatar = if (isGroup) conversation.photoUrl else {
-        peerProfile?.avatarUrl?.takeIf { it.isNotBlank() }
-            ?: conversation.participantProfiles[peerUid]?.avatarUrl.orEmpty()
-    }
+    val peerUid = conversation.participantUids.firstOrNull { it != myUid }.orEmpty()
+    val peerName = peerProfile?.displayName?.takeIf { it.isNotBlank() }
+        ?: conversation.participantProfiles[peerUid]?.displayName
+        ?: "AM AI User"
+    val peerAvatar = peerProfile?.avatarUrl?.takeIf { it.isNotBlank() }
+        ?: conversation.participantProfiles[peerUid]?.avatarUrl.orEmpty()
+    val isPeerOnline = PhoneNumberUtils.isProfileEffectivelyOnline(peerProfile)
     val isPeerBlocked = peerUid.isNotBlank() && blockedUsers.any { it.blockedUid == peerUid }
 
     var inputText by remember(conversation.id) { mutableStateOf("") }
     var replyTarget by remember(conversation.id) { mutableStateOf<MessagingChatMessage?>(null) }
     var editingTarget by remember(conversation.id) { mutableStateOf<MessagingChatMessage?>(null) }
     var forwardingTarget by remember(conversation.id) { mutableStateOf<MessagingChatMessage?>(null) }
+    var lightboxImageUrl by remember { mutableStateOf<String?>(null) }
+    var pendingCameraUri by remember { mutableStateOf<Uri?>(null) }
     var showEmojiBar by remember { mutableStateOf(false) }
     var showAttachMenu by remember { mutableStateOf(false) }
     var showOverflowMenu by remember { mutableStateOf(false) }
+    var showInChatSearch by remember(conversation.id) { mutableStateOf(false) }
     val animatedMessageIds = remember(conversation.id) { HashSet<String>() }
 
-    LaunchedEffect(messages.size) {
-        if (messages.isNotEmpty()) {
-            listState.animateScrollToItem(messages.size - 1)
+    val displayedMessages = remember(messages, inChatSearchQuery) {
+        val q = inChatSearchQuery.trim().lowercase()
+        if (q.isBlank()) messages
+        else messages.filter {
+            it.text.lowercase().contains(q) || (it.mediaFileName?.lowercase()?.contains(q) == true)
+        }
+    }
+
+    LaunchedEffect(displayedMessages.size) {
+        if (displayedMessages.isNotEmpty() && inChatSearchQuery.isBlank()) {
+            listState.animateScrollToItem(displayedMessages.size - 1)
         }
     }
 
@@ -195,8 +225,7 @@ fun ChatThreadPane(
         contract = ActivityResultContracts.PickVisualMedia()
     ) { uri ->
         if (uri != null) {
-            onAttachUri(uri, null, replyTarget)
-            replyTarget = null
+            onStageAttachment(uri, null)
         }
     }
 
@@ -204,8 +233,37 @@ fun ChatThreadPane(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri ->
         if (uri != null) {
-            onAttachUri(uri, MessagingMessageType.DOCUMENT, replyTarget)
-            replyTarget = null
+            onStageAttachment(uri, MessagingMessageType.DOCUMENT)
+        }
+    }
+
+    val audioPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            onStageAttachment(uri, MessagingMessageType.AUDIO)
+        }
+    }
+
+    val cameraLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.TakePicture()
+    ) { success ->
+        val uri = pendingCameraUri
+        pendingCameraUri = null
+        if (success && uri != null) {
+            onStageAttachment(uri, MessagingMessageType.IMAGE)
+        }
+    }
+
+    val cameraPermLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            val uri = createTempCameraPhotoUri(context)
+            if (uri != null) {
+                pendingCameraUri = uri
+                cameraLauncher.launch(uri)
+            }
         }
     }
 
@@ -224,19 +282,31 @@ fun ChatThreadPane(
         else if (mic) onStartCall(CallType.AUDIO)
     }
 
+    fun launchCameraCapture() {
+        val hasCam = ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+        if (hasCam) {
+            val uri = createTempCameraPhotoUri(context)
+            if (uri != null) {
+                pendingCameraUri = uri
+                cameraLauncher.launch(uri)
+            }
+        } else {
+            cameraPermLauncher.launch(Manifest.permission.CAMERA)
+        }
+    }
+
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(tokens.screenBg)
+            .background(palette.chatCanvasBg)
             .imePadding()
     ) {
-        // Chat Header
+        // Peer Header matching Image 2 Screen 2
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(tokens.surfaceBg.copy(alpha = 0.94f))
-                .border(1.dp, tokens.glassBorder)
-                .padding(horizontal = 8.dp, vertical = 8.dp),
+                .background(palette.surfaceBg)
+                .padding(horizontal = 6.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
@@ -250,68 +320,44 @@ fun ChatThreadPane(
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                         contentDescription = stringResource(R.string.messages_back_desc),
-                        tint = tokens.textPrimary
+                        tint = palette.textPrimary
                     )
                 }
             }
 
-            // Avatar
-            Box(
-                modifier = Modifier
-                    .size(40.dp)
-                    .clip(CircleShape)
-                    .background(tokens.accent.copy(alpha = 0.25f))
-                    .border(1.dp, tokens.accentBright.copy(alpha = 0.65f), CircleShape),
-                contentAlignment = Alignment.Center
-            ) {
-                if (peerAvatar.isNotBlank()) {
-                    AsyncImage(
-                        model = peerAvatar,
-                        contentDescription = peerName,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize().clip(CircleShape)
-                    )
-                } else if (isGroup) {
-                    Icon(Icons.Default.Group, contentDescription = peerName, tint = tokens.accentBright)
-                } else {
-                    Text(peerName.take(2).uppercase(), color = tokens.textPrimary, fontWeight = FontWeight.Bold)
-                }
-            }
+            AvatarWithOnlineDot(
+                name = peerName,
+                avatarUrl = peerAvatar,
+                isOnline = isPeerOnline,
+                sizeDp = 42
+            )
 
-            // Title & Live Presence / Typing Status
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .clickable(enabled = isGroup) { onOpenGroupInfo() }
-            ) {
+            Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = peerName,
-                    color = tokens.textPrimary,
+                    color = palette.textPrimary,
                     fontWeight = FontWeight.Bold,
-                    fontSize = 15.sp,
+                    fontSize = 15.5.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
                 val statusText = when {
-                    typingUsers.isNotEmpty() -> "${typingUsers.joinToString(", ") { it.displayName }} typing..."
-                    isGroup -> "${conversation.participantUids.size} members"
+                    typingUsers.isNotEmpty() -> "typing..."
                     else -> PhoneNumberUtils.formatLastSeenLabel(peerProfile)
                 }
-                val isOnlineNow = !isGroup && PhoneNumberUtils.isProfileEffectivelyOnline(peerProfile)
                 Text(
                     text = statusText,
                     color = when {
-                        typingUsers.isNotEmpty() -> tokens.accentBright
-                        isOnlineNow -> SentinelEmerald
-                        else -> tokens.textMuted
+                        typingUsers.isNotEmpty() || isPeerOnline -> palette.emeraldPrimary
+                        else -> palette.textMuted
                     },
-                    fontSize = 11.5.sp,
+                    fontSize = 12.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
             }
 
-            if (!isGroup && !isPeerBlocked) {
+            if (!isPeerBlocked) {
                 IconButton(
                     onClick = {
                         val hasMic = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
@@ -322,7 +368,7 @@ fun ChatThreadPane(
                         .size(48.dp)
                         .testTag("thread_voice_call_btn")
                 ) {
-                    Icon(Icons.Default.Call, contentDescription = stringResource(R.string.messages_voice_call_desc), tint = tokens.accentBright)
+                    Icon(Icons.Default.Call, contentDescription = stringResource(R.string.messages_voice_call_desc), tint = palette.textPrimary)
                 }
                 IconButton(
                     onClick = {
@@ -335,7 +381,7 @@ fun ChatThreadPane(
                         .size(48.dp)
                         .testTag("thread_video_call_btn")
                 ) {
-                    Icon(Icons.Default.Videocam, contentDescription = stringResource(R.string.messages_video_call_desc), tint = tokens.accentBright)
+                    Icon(Icons.Default.Videocam, contentDescription = stringResource(R.string.messages_video_call_desc), tint = palette.textPrimary)
                 }
             }
 
@@ -346,22 +392,22 @@ fun ChatThreadPane(
                         .size(48.dp)
                         .testTag("thread_overflow_btn")
                 ) {
-                    Icon(Icons.Default.MoreVert, contentDescription = "More chat options", tint = tokens.textPrimary)
+                    Icon(Icons.Default.MoreVert, contentDescription = "More chat options", tint = palette.textPrimary)
                 }
                 DropdownMenu(expanded = showOverflowMenu, onDismissRequest = { showOverflowMenu = false }) {
-                    if (isGroup) {
-                        DropdownMenuItem(
-                            text = { Text("Group Members & Settings") },
-                            leadingIcon = { Icon(Icons.Default.Group, contentDescription = null) },
-                            onClick = {
-                                showOverflowMenu = false
-                                onOpenGroupInfo()
-                            }
-                        )
-                    } else if (peerUid.isNotBlank()) {
+                    DropdownMenuItem(
+                        text = { Text(if (showInChatSearch) "Hide Search" else "Search in chat") },
+                        leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                        onClick = {
+                            showOverflowMenu = false
+                            showInChatSearch = !showInChatSearch
+                            if (!showInChatSearch) onInChatSearchChanged("")
+                        }
+                    )
+                    if (peerUid.isNotBlank()) {
                         DropdownMenuItem(
                             text = { Text(if (isPeerBlocked) "Unblock $peerName" else "Block $peerName") },
-                            leadingIcon = { Icon(Icons.Default.Block, contentDescription = null, tint = AlertCrimson) },
+                            leadingIcon = { Icon(Icons.Default.Block, contentDescription = null, tint = palette.alertCrimson) },
                             onClick = {
                                 showOverflowMenu = false
                                 if (isPeerBlocked) onUnblockUser(peerUid) else onBlockUser(peerUid, peerName)
@@ -369,7 +415,7 @@ fun ChatThreadPane(
                         )
                         DropdownMenuItem(
                             text = { Text("Report Spam / Abuse") },
-                            leadingIcon = { Icon(Icons.Default.Report, contentDescription = null, tint = AlertCrimson) },
+                            leadingIcon = { Icon(Icons.Default.Report, contentDescription = null, tint = palette.alertCrimson) },
                             onClick = {
                                 showOverflowMenu = false
                                 onReportUser(peerUid)
@@ -380,363 +426,611 @@ fun ChatThreadPane(
             }
         }
 
-        // Messages List
-        LazyColumn(
-            state = listState,
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            itemsIndexed(messages, key = { _, item -> item.id }) { index, msg ->
-                val staggerDelayMs = remember(msg.id) {
-                    val tailDistance = (messages.lastIndex - index).coerceIn(0, 6)
-                    if (animatedMessageIds.isEmpty()) tailDistance * 16L else 0L
-                }
-                if (msg.type == MessagingMessageType.SYSTEM || msg.type == MessagingMessageType.CALL_LOG) {
-                    AnimatedChatBubbleEntry(
-                        messageId = msg.id,
-                        isMine = false,
-                        seenIds = animatedMessageIds,
-                        isSystemPill = true,
-                        staggerDelayMs = staggerDelayMs
+        // Collapsible In-Chat Search Strip
+        if (showInChatSearch) {
+            OutlinedTextField(
+                value = inChatSearchQuery,
+                onValueChange = onInChatSearchChanged,
+                leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = palette.textMuted) },
+                trailingIcon = {
+                    IconButton(onClick = {
+                        onInChatSearchChanged("")
+                        showInChatSearch = false
+                    }) {
+                        Icon(Icons.Default.Close, contentDescription = "Close chat search", tint = palette.textMuted)
+                    }
+                },
+                placeholder = { Text("Search messages in this chat...", fontSize = 13.sp) },
+                singleLine = true,
+                shape = RoundedCornerShape(16.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedContainerColor = palette.surfaceBg,
+                    unfocusedContainerColor = palette.surfaceBg
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(palette.surfaceBg)
+                    .padding(horizontal = 12.dp, vertical = 6.dp)
+                    .testTag("in_chat_search_input")
+            )
+        }
+
+        // Chat Wallpaper Canvas + Messages Stream
+        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+            ChatWallpaperPattern(
+                dotColor = palette.chatPatternDot,
+                modifier = Modifier.fillMaxSize()
+            )
+
+            LazyColumn(
+                state = listState,
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                // Green Privacy Notice matching Image 2 Screen 2
+                item(key = "privacy_notice_banner") {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 4.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(palette.privacyBannerBg)
+                            .border(1.dp, palette.emeraldPrimary.copy(alpha = 0.25f), RoundedCornerShape(12.dp))
+                            .padding(horizontal = 12.dp, vertical = 9.dp)
+                            .testTag("thread_privacy_banner"),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
+                        Icon(
+                            imageVector = Icons.Default.Lock,
+                            contentDescription = null,
+                            tint = palette.privacyBannerText,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Text(
+                            text = stringResource(R.string.messages_thread_privacy_banner),
+                            color = palette.privacyBannerText,
+                            fontSize = 11.5.sp,
+                            lineHeight = 15.sp
+                        )
+                    }
+                }
+
+                // Older messages pagination trigger
+                if (hasMoreMessages) {
+                    item(key = "load_older_messages") {
+                        Box(
+                            modifier = Modifier.fillMaxWidth(),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            OutlinedButton(
+                                onClick = onLoadOlderMessages,
+                                enabled = !isLoadingOlderMessages,
+                                shape = RoundedCornerShape(18.dp),
+                                modifier = Modifier.testTag("load_older_messages_btn")
+                            ) {
+                                if (isLoadingOlderMessages) {
+                                    CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
+                                    Spacer(Modifier.width(6.dp))
+                                }
+                                Text("Load older messages", fontSize = 12.sp, color = palette.emeraldPrimary)
+                            }
+                        }
+                    }
+                }
+
+                itemsIndexed(displayedMessages, key = { _, item -> item.id }) { index, msg ->
+                    val prevDateLabel = if (index > 0) {
+                        PhoneNumberUtils.formatDateDividerLabel(displayedMessages[index - 1].clientCreatedAtMillis)
+                    } else null
+                    val currentDateLabel = PhoneNumberUtils.formatDateDividerLabel(msg.clientCreatedAtMillis)
+                    if (prevDateLabel != currentDateLabel) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 4.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = currentDateLabel,
+                                color = palette.textMuted,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(palette.surfaceBg.copy(alpha = 0.88f))
+                                    .padding(horizontal = 12.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
+
+                    val staggerDelayMs = remember(msg.id) {
+                        val tailDistance = (displayedMessages.lastIndex - index).coerceIn(0, 6)
+                        if (animatedMessageIds.isEmpty()) tailDistance * 14L else 0L
+                    }
+
+                    if (msg.type == MessagingMessageType.SYSTEM) {
                         Box(
                             modifier = Modifier.fillMaxWidth(),
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
                                 text = msg.text,
-                                color = tokens.textMuted,
+                                color = palette.textMuted,
                                 fontSize = 11.sp,
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(10.dp))
-                                    .background(tokens.glassBg)
+                                    .background(palette.surfaceBg.copy(alpha = 0.9f))
                                     .padding(horizontal = 10.dp, vertical = 4.dp)
                             )
                         }
-                    }
-                } else {
-                    val isMine = msg.senderUid == myUid
-                    var showMsgMenu by remember { mutableStateOf(false) }
-
-                    AnimatedChatBubbleEntry(
-                        messageId = msg.id,
-                        isMine = isMine,
-                        seenIds = animatedMessageIds,
-                        isSystemPill = false,
-                        staggerDelayMs = staggerDelayMs
-                    ) {
+                    } else if (msg.type == MessagingMessageType.CALL_LOG) {
+                        // Rich Call Event Card matching Image 1
+                        val isVideoCall = msg.callType == CallType.VIDEO || msg.text.contains("video", ignoreCase = true)
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = if (isMine) Arrangement.End else Arrangement.Start
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 2.dp),
+                            horizontalArrangement = Arrangement.Center
                         ) {
-                            Box {
-                            Column(
+                            Row(
                                 modifier = Modifier
-                                    .widthIn(max = 290.dp)
-                                    .clip(
-                                        RoundedCornerShape(
-                                            topStart = 16.dp,
-                                            topEnd = 16.dp,
-                                            bottomStart = if (isMine) 16.dp else 4.dp,
-                                            bottomEnd = if (isMine) 4.dp else 16.dp
-                                        )
-                                    )
-                                    .background(
-                                        if (isMine) {
-                                            Brush.linearGradient(
-                                                listOf(
-                                                    tokens.accent.copy(alpha = 0.85f),
-                                                    AtmosphericVioletGlow.copy(alpha = 0.82f)
-                                                )
-                                            )
-                                        } else {
-                                            Brush.linearGradient(
-                                                listOf(tokens.surfaceBg, tokens.glassBg)
-                                            )
-                                        }
-                                    )
-                                    .border(
-                                        1.dp,
-                                        if (isMine) tokens.accentBright.copy(alpha = 0.5f) else tokens.glassBorder,
-                                        RoundedCornerShape(
-                                            topStart = 16.dp,
-                                            topEnd = 16.dp,
-                                            bottomStart = if (isMine) 16.dp else 4.dp,
-                                            bottomEnd = if (isMine) 4.dp else 16.dp
-                                        )
-                                    )
-                                    .combinedClickable(
-                                        onClick = { showMsgMenu = true },
-                                        onLongClick = { showMsgMenu = true }
-                                    )
-                                    .padding(horizontal = 12.dp, vertical = 8.dp)
-                                    .testTag("message_bubble_${msg.id}"),
-                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                                    .widthIn(max = 310.dp)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(palette.surfaceBg)
+                                    .border(1.dp, palette.dividerColor, RoundedCornerShape(14.dp))
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
-                                val textPrimaryColor = if (isMine) Color.White else tokens.textPrimary
-                                val textMutedColor = if (isMine) Color.White.copy(alpha = 0.78f) else tokens.textMuted
-
-                                if (isGroup && !isMine) {
-                                    Text(
-                                        text = msg.senderName,
-                                        color = tokens.accentBright,
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                }
-                                if (!msg.forwardedFromUid.isNullOrBlank()) {
-                                    Text(
-                                        text = "Forwarded",
-                                        color = textMutedColor,
-                                        fontSize = 10.sp,
-                                        fontStyle = FontStyle.Italic
-                                    )
-                                }
-                                if (!msg.replyToMessageId.isNullOrBlank()) {
-                                    Column(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .clip(RoundedCornerShape(8.dp))
-                                            .background(Color.Black.copy(alpha = 0.22f))
-                                            .padding(6.dp)
-                                    ) {
-                                        Text(
-                                            text = msg.replyToSenderName ?: "Reply",
-                                            color = tokens.accentBright,
-                                            fontSize = 10.5.sp,
-                                            fontWeight = FontWeight.Bold
-                                        )
-                                        Text(
-                                            text = msg.replyToPreview.orEmpty(),
-                                            color = textMutedColor,
-                                            fontSize = 11.sp,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
-                                }
-
-                                if (msg.deletedForEveryone) {
-                                    Text(
-                                        text = "This message was deleted",
-                                        color = textMutedColor,
-                                        fontSize = 12.5.sp,
-                                        fontStyle = FontStyle.Italic
-                                    )
-                                } else {
-                                    when (msg.type) {
-                                        MessagingMessageType.IMAGE -> {
-                                            if (!msg.mediaUrl.isNullOrBlank()) {
-                                                AsyncImage(
-                                                    model = msg.mediaUrl,
-                                                    contentDescription = msg.mediaFileName ?: "Photo attachment",
-                                                    contentScale = ContentScale.Crop,
-                                                    modifier = Modifier
-                                                        .fillMaxWidth()
-                                                        .height(176.dp)
-                                                        .clip(RoundedCornerShape(10.dp))
-                                                        .clickable { runCatching { uriHandler.openUri(msg.mediaUrl) } }
-                                                )
-                                            }
-                                        }
-                                        MessagingMessageType.VIDEO -> {
-                                            OutlinedButton(
-                                                onClick = { msg.mediaUrl?.let { runCatching { uriHandler.openUri(it) } } },
-                                                shape = RoundedCornerShape(10.dp)
-                                            ) {
-                                                Icon(Icons.Default.PlayArrow, contentDescription = "Open Video", tint = textPrimaryColor)
-                                                Spacer(Modifier.width(6.dp))
-                                                Text(msg.mediaFileName ?: "Open Video", color = textPrimaryColor, fontSize = 12.sp)
-                                            }
-                                        }
-                                        MessagingMessageType.DOCUMENT -> {
-                                            Row(
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .clip(RoundedCornerShape(10.dp))
-                                                    .background(Color.Black.copy(alpha = 0.22f))
-                                                    .clickable { msg.mediaUrl?.let { runCatching { uriHandler.openUri(it) } } }
-                                                    .padding(8.dp),
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                            ) {
-                                                Icon(Icons.AutoMirrored.Filled.InsertDriveFile, contentDescription = "Open Document", tint = textPrimaryColor)
-                                                Text(
-                                                    text = msg.mediaFileName ?: "Document",
-                                                    color = textPrimaryColor,
-                                                    fontSize = 12.sp,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis,
-                                                    modifier = Modifier.weight(1f)
-                                                )
-                                            }
-                                        }
-                                        MessagingMessageType.VOICE, MessagingMessageType.AUDIO -> {
-                                            val isPlaying = playingAudioMessageId == msg.id
-                                            val durSec = ((msg.mediaDurationMs ?: 0L) / 1000L).toInt()
-                                            Row(
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .clip(RoundedCornerShape(12.dp))
-                                                    .background(Color.Black.copy(alpha = 0.22f))
-                                                    .padding(horizontal = 8.dp, vertical = 6.dp),
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                            ) {
-                                                IconButton(
-                                                    onClick = { msg.mediaUrl?.let { onToggleAudioPlayback(msg.id, it) } },
-                                                    modifier = Modifier
-                                                        .size(40.dp)
-                                                        .clip(CircleShape)
-                                                        .background(tokens.accentBright.copy(alpha = 0.25f))
-                                                ) {
-                                                    Icon(
-                                                        imageVector = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                                                        contentDescription = if (isPlaying) "Pause voice message" else "Play voice message",
-                                                        tint = textPrimaryColor
-                                                    )
-                                                }
-                                                Text(
-                                                    text = if (isPlaying) "Playing voice note..." else "Voice message (${durSec}s)",
-                                                    color = textPrimaryColor,
-                                                    fontSize = 12.sp,
-                                                    fontFamily = FontFamily.Monospace
-                                                )
-                                            }
-                                        }
-                                        else -> {}
-                                    }
-
-                                    if (msg.text.isNotBlank()) {
-                                        Text(
-                                            text = msg.text,
-                                            color = textPrimaryColor,
-                                            fontSize = 14.sp
-                                        )
-                                    }
-                                }
-
-                                // Reactions Strip
-                                if (msg.reactions.isNotEmpty()) {
-                                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                        msg.reactions.forEach { (emoji, users) ->
-                                            Row(
-                                                modifier = Modifier
-                                                    .clip(RoundedCornerShape(10.dp))
-                                                    .background(Color.Black.copy(alpha = 0.3f))
-                                                    .clickable { onToggleReaction(msg, emoji) }
-                                                    .padding(horizontal = 6.dp, vertical = 2.dp),
-                                                horizontalArrangement = Arrangement.spacedBy(3.dp),
-                                                verticalAlignment = Alignment.CenterVertically
-                                            ) {
-                                                Text(emoji, fontSize = 11.sp)
-                                                Text(users.size.toString(), color = Color.White, fontSize = 10.sp)
-                                            }
-                                        }
-                                    }
-                                }
-
-                                // Footer Time + Receipt Status
-                                Row(
-                                    modifier = Modifier.align(Alignment.End),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                Box(
+                                    modifier = Modifier
+                                        .size(38.dp)
+                                        .clip(CircleShape)
+                                        .background(palette.emeraldSoftBg),
+                                    contentAlignment = Alignment.Center
                                 ) {
-                                    if (msg.editedAtMillis != null) {
-                                        Text("edited", color = textMutedColor, fontSize = 9.5.sp)
-                                    }
+                                    Icon(
+                                        imageVector = if (isVideoCall) Icons.Default.Videocam else Icons.Default.Call,
+                                        contentDescription = null,
+                                        tint = palette.emeraldPrimary,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = msg.text,
+                                        color = palette.textPrimary,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 13.sp
+                                    )
                                     Text(
                                         text = PhoneNumberUtils.formatCompactTime(msg.clientCreatedAtMillis),
-                                        color = textMutedColor,
-                                        fontSize = 10.sp
-                                    )
-                                    if (isMine && !msg.deletedForEveryone) {
-                                        val isRead = msg.readByUids.any { it != myUid }
-                                        val isDelivered = msg.deliveredToUids.any { it != myUid }
-                                        val stage = when {
-                                            isRead -> MessageDeliveryStage.READ
-                                            isDelivered -> MessageDeliveryStage.DELIVERED
-                                            else -> MessageDeliveryStage.SENT
-                                        }
-                                        MorphingReceiptCheckmark(
-                                            stage = stage,
-                                            mutedColor = textMutedColor
-                                        )
-                                    }
-                                }
-                            }
-
-                            DropdownMenu(expanded = showMsgMenu, onDismissRequest = { showMsgMenu = false }) {
-                                DropdownMenuItem(
-                                    text = {
-                                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                            REACTION_EMOJIS.forEach { emoji ->
-                                                Text(
-                                                    text = emoji,
-                                                    fontSize = 18.sp,
-                                                    modifier = Modifier.clickable {
-                                                        showMsgMenu = false
-                                                        onToggleReaction(msg, emoji)
-                                                    }
-                                                )
-                                            }
-                                        }
-                                    },
-                                    onClick = {}
-                                )
-                                DropdownMenuItem(
-                                    text = { Text("Reply") },
-                                    leadingIcon = { Icon(Icons.AutoMirrored.Filled.Reply, contentDescription = null) },
-                                    onClick = {
-                                        showMsgMenu = false
-                                        editingTarget = null
-                                        replyTarget = msg
-                                    }
-                                )
-                                DropdownMenuItem(
-                                    text = { Text("Forward") },
-                                    leadingIcon = { Icon(Icons.AutoMirrored.Filled.Forward, contentDescription = null) },
-                                    onClick = {
-                                        showMsgMenu = false
-                                        forwardingTarget = msg
-                                    }
-                                )
-                                if (isMine && msg.type == MessagingMessageType.TEXT && !msg.deletedForEveryone) {
-                                    DropdownMenuItem(
-                                        text = { Text("Edit") },
-                                        leadingIcon = { Icon(Icons.Default.Edit, contentDescription = null) },
-                                        onClick = {
-                                            showMsgMenu = false
-                                            replyTarget = null
-                                            editingTarget = msg
-                                            inputText = msg.text
-                                        }
+                                        color = palette.textMuted,
+                                        fontSize = 11.sp
                                     )
                                 }
-                                DropdownMenuItem(
-                                    text = { Text("Delete for me") },
-                                    leadingIcon = { Icon(Icons.Default.Delete, contentDescription = null) },
-                                    onClick = {
-                                        showMsgMenu = false
-                                        onDeleteMessage(msg, false)
+                                if (!isPeerBlocked) {
+                                    Button(
+                                        onClick = { onStartCall(if (isVideoCall) CallType.VIDEO else CallType.AUDIO) },
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = palette.emeraldPrimary,
+                                            contentColor = Color.White
+                                        ),
+                                        shape = RoundedCornerShape(18.dp),
+                                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                                        modifier = Modifier.defaultMinSize(minHeight = 36.dp)
+                                    ) {
+                                        Text("Call Back", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
                                     }
-                                )
-                                if (isMine && !msg.deletedForEveryone) {
-                                    DropdownMenuItem(
-                                        text = { Text("Delete for everyone", color = AlertCrimson) },
-                                        leadingIcon = { Icon(Icons.Default.Delete, contentDescription = null, tint = AlertCrimson) },
-                                        onClick = {
-                                            showMsgMenu = false
-                                            onDeleteMessage(msg, true)
-                                        }
-                                    )
                                 }
                             }
                         }
-                    }
+                    } else {
+                        val isMine = msg.senderUid == myUid
+                        var showMsgMenu by remember { mutableStateOf(false) }
+
+                        AnimatedChatBubbleEntry(
+                            messageId = msg.id,
+                            isMine = isMine,
+                            seenIds = animatedMessageIds,
+                            isSystemPill = false,
+                            staggerDelayMs = staggerDelayMs
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = if (isMine) Arrangement.End else Arrangement.Start
+                            ) {
+                                Box {
+                                    Column(
+                                        modifier = Modifier
+                                            .widthIn(max = 296.dp)
+                                            .clip(
+                                                RoundedCornerShape(
+                                                    topStart = 16.dp,
+                                                    topEnd = 16.dp,
+                                                    bottomStart = if (isMine) 16.dp else 4.dp,
+                                                    bottomEnd = if (isMine) 4.dp else 16.dp
+                                                )
+                                            )
+                                            .background(if (isMine) palette.outgoingBubbleBg else palette.incomingBubbleBg)
+                                            .border(
+                                                1.dp,
+                                                palette.bubbleBorder,
+                                                RoundedCornerShape(
+                                                    topStart = 16.dp,
+                                                    topEnd = 16.dp,
+                                                    bottomStart = if (isMine) 16.dp else 4.dp,
+                                                    bottomEnd = if (isMine) 4.dp else 16.dp
+                                                )
+                                            )
+                                            .combinedClickable(
+                                                onClick = { showMsgMenu = true },
+                                                onLongClick = { showMsgMenu = true }
+                                            )
+                                            .padding(horizontal = 12.dp, vertical = 8.dp)
+                                            .testTag("message_bubble_${msg.id}"),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        val textPrimaryColor = if (isMine) palette.outgoingBubbleText else palette.incomingBubbleText
+                                        val textMutedColor = if (isMine) palette.outgoingBubbleMuted else palette.incomingBubbleMuted
+
+                                        if (!msg.forwardedFromUid.isNullOrBlank()) {
+                                            Text(
+                                                text = "Forwarded",
+                                                color = textMutedColor,
+                                                fontSize = 10.sp,
+                                                fontStyle = FontStyle.Italic
+                                            )
+                                        }
+                                        if (!msg.replyToMessageId.isNullOrBlank()) {
+                                            Column(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .clip(RoundedCornerShape(8.dp))
+                                                    .background(Color.Black.copy(alpha = if (palette.isDark) 0.25f else 0.06f))
+                                                    .padding(7.dp)
+                                            ) {
+                                                Text(
+                                                    text = msg.replyToSenderName ?: "Reply",
+                                                    color = palette.emeraldPrimary,
+                                                    fontSize = 11.sp,
+                                                    fontWeight = FontWeight.Bold
+                                                )
+                                                Text(
+                                                    text = msg.replyToPreview.orEmpty(),
+                                                    color = textMutedColor,
+                                                    fontSize = 11.5.sp,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
+                                        }
+
+                                        if (msg.deletedForEveryone) {
+                                            Text(
+                                                text = "This message was deleted",
+                                                color = textMutedColor,
+                                                fontSize = 13.sp,
+                                                fontStyle = FontStyle.Italic
+                                            )
+                                        } else {
+                                            when (msg.type) {
+                                                MessagingMessageType.IMAGE -> {
+                                                    if (!msg.mediaUrl.isNullOrBlank()) {
+                                                        Box(modifier = Modifier.fillMaxWidth()) {
+                                                            AsyncImage(
+                                                                model = msg.mediaUrl,
+                                                                contentDescription = msg.mediaFileName ?: "Photo attachment",
+                                                                contentScale = ContentScale.Crop,
+                                                                modifier = Modifier
+                                                                    .fillMaxWidth()
+                                                                    .height(185.dp)
+                                                                    .clip(RoundedCornerShape(10.dp))
+                                                                    .clickable {
+                                                                        onOpenVerifiedAttachment(msg) { authorizedUrl ->
+                                                                            lightboxImageUrl = authorizedUrl
+                                                                        }
+                                                                    }
+                                                            )
+                                                            IconButton(
+                                                                onClick = {
+                                                                    onOpenVerifiedAttachment(msg) { authorizedUrl ->
+                                                                        runCatching { uriHandler.openUri(authorizedUrl) }
+                                                                    }
+                                                                },
+                                                                modifier = Modifier
+                                                                    .align(Alignment.BottomEnd)
+                                                                    .padding(6.dp)
+                                                                    .size(34.dp)
+                                                                    .clip(CircleShape)
+                                                                    .background(Color.Black.copy(alpha = 0.55f))
+                                                            ) {
+                                                                Icon(
+                                                                    imageVector = Icons.Default.Download,
+                                                                    contentDescription = "Download photo",
+                                                                    tint = Color.White,
+                                                                    modifier = Modifier.size(18.dp)
+                                                                )
+                                                            }
+                                                        }
+                                                    }
+                                                }
+
+                                                MessagingMessageType.VIDEO -> {
+                                                    Row(
+                                                        modifier = Modifier
+                                                            .fillMaxWidth()
+                                                            .clip(RoundedCornerShape(10.dp))
+                                                            .background(Color.Black.copy(alpha = if (palette.isDark) 0.25f else 0.06f))
+                                                            .clickable {
+                                                                onOpenVerifiedAttachment(msg) { authorizedUrl ->
+                                                                    runCatching { uriHandler.openUri(authorizedUrl) }
+                                                                }
+                                                            }
+                                                            .padding(10.dp),
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                                    ) {
+                                                        Icon(Icons.Default.PlayArrow, contentDescription = "Open Video", tint = palette.emeraldPrimary)
+                                                        Column(modifier = Modifier.weight(1f)) {
+                                                            Text(
+                                                                text = msg.mediaFileName ?: "Video attachment",
+                                                                color = textPrimaryColor,
+                                                                fontSize = 13.sp,
+                                                                fontWeight = FontWeight.SemiBold,
+                                                                maxLines = 1,
+                                                                overflow = TextOverflow.Ellipsis
+                                                            )
+                                                            val sizeStr = PhoneNumberUtils.formatFileSize(msg.mediaSizeBytes)
+                                                            if (sizeStr.isNotBlank()) {
+                                                                Text(sizeStr, color = textMutedColor, fontSize = 11.sp)
+                                                            }
+                                                        }
+                                                        Icon(Icons.Default.Download, contentDescription = "Download video", tint = palette.emeraldPrimary)
+                                                    }
+                                                }
+
+                                                MessagingMessageType.DOCUMENT -> {
+                                                    val isPdf = (msg.mediaMimeType?.contains("pdf", ignoreCase = true) == true) ||
+                                                        (msg.mediaFileName?.endsWith(".pdf", ignoreCase = true) == true)
+                                                    Row(
+                                                        modifier = Modifier
+                                                            .fillMaxWidth()
+                                                            .clip(RoundedCornerShape(10.dp))
+                                                            .background(Color.Black.copy(alpha = if (palette.isDark) 0.22f else 0.05f))
+                                                            .clickable {
+                                                                onOpenVerifiedAttachment(msg) { authorizedUrl ->
+                                                                    runCatching { uriHandler.openUri(authorizedUrl) }
+                                                                }
+                                                            }
+                                                            .padding(9.dp),
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                                    ) {
+                                                        Box(
+                                                            modifier = Modifier
+                                                                .size(38.dp)
+                                                                .clip(RoundedCornerShape(8.dp))
+                                                                .background(if (isPdf) Color(0xFFDC2626) else palette.emeraldPrimary),
+                                                            contentAlignment = Alignment.Center
+                                                        ) {
+                                                            if (isPdf) {
+                                                                Text("PDF", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.ExtraBold)
+                                                            } else {
+                                                                Icon(Icons.AutoMirrored.Filled.InsertDriveFile, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
+                                                            }
+                                                        }
+                                                        Column(modifier = Modifier.weight(1f)) {
+                                                            Text(
+                                                                text = msg.mediaFileName ?: "Document",
+                                                                color = textPrimaryColor,
+                                                                fontSize = 13.sp,
+                                                                fontWeight = FontWeight.SemiBold,
+                                                                maxLines = 1,
+                                                                overflow = TextOverflow.Ellipsis
+                                                            )
+                                                            val sizeStr = PhoneNumberUtils.formatFileSize(msg.mediaSizeBytes)
+                                                            Text(
+                                                                text = sizeStr.ifBlank { msg.mediaMimeType ?: "Document" },
+                                                                color = textMutedColor,
+                                                                fontSize = 11.sp
+                                                            )
+                                                        }
+                                                        Box(
+                                                            modifier = Modifier
+                                                                .size(32.dp)
+                                                                .clip(CircleShape)
+                                                                .background(palette.emeraldPrimary.copy(alpha = 0.14f)),
+                                                            contentAlignment = Alignment.Center
+                                                        ) {
+                                                            Icon(
+                                                                imageVector = Icons.Default.Download,
+                                                                contentDescription = "Download Document",
+                                                                tint = palette.emeraldPrimary,
+                                                                modifier = Modifier.size(18.dp)
+                                                            )
+                                                        }
+                                                    }
+                                                }
+
+                                                MessagingMessageType.VOICE, MessagingMessageType.AUDIO -> {
+                                                    val isPlaying = playingAudioMessageId == msg.id
+                                                    val durSec = ((msg.mediaDurationMs ?: 0L) / 1000L).toInt()
+                                                    Row(
+                                                        modifier = Modifier
+                                                            .fillMaxWidth()
+                                                            .clip(RoundedCornerShape(12.dp))
+                                                            .background(Color.Black.copy(alpha = if (palette.isDark) 0.22f else 0.05f))
+                                                            .padding(horizontal = 8.dp, vertical = 6.dp),
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                                    ) {
+                                                        IconButton(
+                                                            onClick = { msg.mediaUrl?.let { onToggleAudioPlayback(msg.id, it) } },
+                                                            modifier = Modifier
+                                                                .size(40.dp)
+                                                                .clip(CircleShape)
+                                                                .background(palette.emeraldPrimary)
+                                                        ) {
+                                                            Icon(
+                                                                imageVector = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                                                                contentDescription = if (isPlaying) "Pause voice message" else "Play voice message",
+                                                                tint = Color.White
+                                                            )
+                                                        }
+                                                        Column(modifier = Modifier.weight(1f)) {
+                                                            Text(
+                                                                text = msg.mediaFileName?.takeIf { msg.type == MessagingMessageType.AUDIO } ?: "Voice message",
+                                                                color = textPrimaryColor,
+                                                                fontSize = 12.5.sp,
+                                                                fontWeight = FontWeight.Medium,
+                                                                maxLines = 1,
+                                                                overflow = TextOverflow.Ellipsis
+                                                            )
+                                                            Text(
+                                                                text = if (isPlaying) "Playing..." else "${durSec}s",
+                                                                color = textMutedColor,
+                                                                fontSize = 11.sp,
+                                                                fontFamily = FontFamily.Monospace
+                                                            )
+                                                        }
+                                                    }
+                                                }
+
+                                                else -> {}
+                                            }
+
+                                            if (msg.text.isNotBlank()) {
+                                                Text(
+                                                    text = msg.text,
+                                                    color = textPrimaryColor,
+                                                    fontSize = 14.5.sp,
+                                                    lineHeight = 20.sp
+                                                )
+                                            }
+                                        }
+
+                                        if (msg.reactions.isNotEmpty()) {
+                                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                                msg.reactions.forEach { (emoji, users) ->
+                                                    Row(
+                                                        modifier = Modifier
+                                                            .clip(RoundedCornerShape(10.dp))
+                                                            .background(palette.surfaceBg.copy(alpha = 0.85f))
+                                                            .clickable { onToggleReaction(msg, emoji) }
+                                                            .padding(horizontal = 6.dp, vertical = 2.dp),
+                                                        horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                                        verticalAlignment = Alignment.CenterVertically
+                                                    ) {
+                                                        Text(emoji, fontSize = 11.sp)
+                                                        Text(users.size.toString(), color = palette.textPrimary, fontSize = 10.sp)
+                                                    }
+                                                }
+                                            }
+                                        }
+
+                                        Row(
+                                            modifier = Modifier.align(Alignment.End),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                        ) {
+                                            if (msg.editedAtMillis != null) {
+                                                Text("edited", color = textMutedColor, fontSize = 10.sp)
+                                            }
+                                            Text(
+                                                text = PhoneNumberUtils.formatCompactTime(msg.clientCreatedAtMillis),
+                                                color = textMutedColor,
+                                                fontSize = 10.5.sp
+                                            )
+                                            if (isMine && !msg.deletedForEveryone) {
+                                                val isRead = msg.readByUids.any { it != myUid }
+                                                val isDelivered = msg.deliveredToUids.any { it != myUid }
+                                                val stage = when {
+                                                    isRead -> MessageDeliveryStage.READ
+                                                    isDelivered -> MessageDeliveryStage.DELIVERED
+                                                    else -> MessageDeliveryStage.SENT
+                                                }
+                                                MorphingReceiptCheckmark(
+                                                    stage = stage,
+                                                    mutedColor = textMutedColor,
+                                                    readColor = palette.readTickColor,
+                                                    deliveredColor = palette.outgoingBubbleMuted
+                                                )
+                                            }
+                                        }
+                                    }
+
+                                    DropdownMenu(expanded = showMsgMenu, onDismissRequest = { showMsgMenu = false }) {
+                                        DropdownMenuItem(
+                                            text = {
+                                                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                                    REACTION_EMOJIS.forEach { emoji ->
+                                                        Text(
+                                                            text = emoji,
+                                                            fontSize = 18.sp,
+                                                            modifier = Modifier.clickable {
+                                                                showMsgMenu = false
+                                                                onToggleReaction(msg, emoji)
+                                                            }
+                                                        )
+                                                    }
+                                                }
+                                            },
+                                            onClick = {}
+                                        )
+                                        DropdownMenuItem(
+                                            text = { Text("Reply") },
+                                            leadingIcon = { Icon(Icons.AutoMirrored.Filled.Reply, contentDescription = null) },
+                                            onClick = {
+                                                showMsgMenu = false
+                                                editingTarget = null
+                                                replyTarget = msg
+                                            }
+                                        )
+                                        DropdownMenuItem(
+                                            text = { Text("Forward") },
+                                            leadingIcon = { Icon(Icons.AutoMirrored.Filled.Forward, contentDescription = null) },
+                                            onClick = {
+                                                showMsgMenu = false
+                                                forwardingTarget = msg
+                                            }
+                                        )
+                                        if (isMine && msg.type == MessagingMessageType.TEXT && !msg.deletedForEveryone) {
+                                            DropdownMenuItem(
+                                                text = { Text("Edit") },
+                                                leadingIcon = { Icon(Icons.Default.Edit, contentDescription = null) },
+                                                onClick = {
+                                                    showMsgMenu = false
+                                                    replyTarget = null
+                                                    editingTarget = msg
+                                                    inputText = msg.text
+                                                }
+                                            )
+                                        }
+                                        DropdownMenuItem(
+                                            text = { Text("Delete for me") },
+                                            leadingIcon = { Icon(Icons.Default.Delete, contentDescription = null) },
+                                            onClick = {
+                                                showMsgMenu = false
+                                                onDeleteMessage(msg, false)
+                                            }
+                                        )
+                                        if (isMine && !msg.deletedForEveryone) {
+                                            DropdownMenuItem(
+                                                text = { Text("Delete for everyone", color = palette.alertCrimson) },
+                                                leadingIcon = { Icon(Icons.Default.Delete, contentDescription = null, tint = palette.alertCrimson) },
+                                                onClick = {
+                                                    showMsgMenu = false
+                                                    onDeleteMessage(msg, true)
+                                                }
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -747,8 +1041,58 @@ fun ChatThreadPane(
             LinearProgressIndicator(
                 progress = { (uploadProgress / 100f).coerceIn(0f, 1f) },
                 modifier = Modifier.fillMaxWidth().height(3.dp),
-                color = tokens.accentBright
+                color = palette.emeraldPrimary
             )
+        }
+
+        // Staged Attachment Preview Strip before sending
+        if (stagedAttachment != null) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(palette.surfaceBg)
+                    .border(1.dp, palette.dividerColor)
+                    .padding(horizontal = 12.dp, vertical = 8.dp)
+                    .testTag("staged_attachment_preview"),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(palette.emeraldSoftBg),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = when (stagedAttachment.messageType) {
+                            MessagingMessageType.IMAGE -> Icons.Default.PhotoLibrary
+                            MessagingMessageType.AUDIO -> Icons.Default.AudioFile
+                            else -> Icons.AutoMirrored.Filled.InsertDriveFile
+                        },
+                        contentDescription = null,
+                        tint = palette.emeraldPrimary
+                    )
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = stagedAttachment.fileName,
+                        color = palette.textPrimary,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = "Ready to send • ${PhoneNumberUtils.formatFileSize(stagedAttachment.sizeBytes)}",
+                        color = palette.emeraldPrimary,
+                        fontSize = 11.sp
+                    )
+                }
+                IconButton(onClick = onClearStagedAttachment, modifier = Modifier.size(36.dp)) {
+                    Icon(Icons.Default.Close, contentDescription = "Remove attachment", tint = palette.textMuted)
+                }
+            }
         }
 
         // Reply / Edit Banner
@@ -761,16 +1105,16 @@ fun ChatThreadPane(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(tokens.surfaceBg)
+                    .background(palette.surfaceBg)
                     .padding(horizontal = 12.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text(activeBannerTitle, color = tokens.accentBright, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    Text(activeBannerTitle, color = palette.emeraldPrimary, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
                     Text(
                         text = editingTarget?.text ?: replyTarget?.text.orEmpty(),
-                        color = tokens.textMuted,
-                        fontSize = 11.5.sp,
+                        color = palette.textMuted,
+                        fontSize = 12.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -783,7 +1127,7 @@ fun ChatThreadPane(
                     },
                     modifier = Modifier.size(36.dp)
                 ) {
-                    Icon(Icons.Default.Close, contentDescription = "Cancel reply or edit", tint = tokens.textMuted)
+                    Icon(Icons.Default.Close, contentDescription = "Cancel reply or edit", tint = palette.textMuted)
                 }
             }
         }
@@ -793,15 +1137,15 @@ fun ChatThreadPane(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(tokens.surfaceBg)
+                    .background(palette.surfaceBg)
                     .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 10.dp, vertical = 6.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 QUICK_EMOJIS.forEach { emoji ->
                     Text(
                         text = emoji,
-                        fontSize = 22.sp,
+                        fontSize = 23.sp,
                         modifier = Modifier
                             .clickable { inputText += emoji }
                             .padding(4.dp)
@@ -814,36 +1158,35 @@ fun ChatThreadPane(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(AlertCrimson.copy(alpha = 0.14f))
+                    .background(palette.alertCrimson.copy(alpha = 0.14f))
                     .padding(12.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("You blocked $peerName. Unblock to message.", color = tokens.textPrimary, fontSize = 12.5.sp)
+                Text("You blocked $peerName. Unblock to message.", color = palette.textPrimary, fontSize = 12.5.sp)
                 TextButton(onClick = { onUnblockUser(peerUid) }) {
-                    Text("Unblock", color = tokens.accentBright)
+                    Text("Unblock", color = palette.emeraldPrimary)
                 }
             }
         } else if (isRecordingVoiceNote) {
-            // Active Voice Note Recording Bar
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(tokens.surfaceBg)
-                    .padding(horizontal = 12.dp, vertical = 10.dp)
+                    .background(palette.surfaceBg)
+                    .padding(horizontal = 14.dp, vertical = 10.dp)
                     .testTag("voice_recording_bar"),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Text(
                     text = "REC ${recordingDurationSec}s",
-                    color = AlertCrimson,
+                    color = palette.alertCrimson,
                     fontWeight = FontWeight.Bold,
                     fontFamily = FontFamily.Monospace,
                     modifier = Modifier.weight(1f)
                 )
                 TextButton(onClick = onCancelVoiceRecord) {
-                    Text("Cancel", color = tokens.textMuted)
+                    Text("Cancel", color = palette.textMuted)
                 }
                 IconButton(
                     onClick = {
@@ -854,78 +1197,134 @@ fun ChatThreadPane(
                     modifier = Modifier
                         .size(48.dp)
                         .clip(CircleShape)
-                        .background(SentinelEmerald)
+                        .background(palette.emeraldPrimary)
                         .testTag("send_voice_note_btn")
                 ) {
                     Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Send voice message", tint = Color.White)
                 }
             }
         } else {
-            // Message Composer
+            // WhatsApp-style Bottom Composer Pill + Emerald Send/Mic Circle matching Image 2 Screen 2
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(tokens.surfaceBg.copy(alpha = 0.96f))
-                    .border(1.dp, tokens.glassBorder)
-                    .padding(horizontal = 6.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    .padding(horizontal = 8.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.Bottom,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                IconButton(
-                    onClick = { showEmojiBar = !showEmojiBar },
-                    modifier = Modifier
-                        .size(48.dp)
-                        .testTag("composer_emoji_btn")
-                ) {
-                    Icon(Icons.Default.EmojiEmotions, contentDescription = "Toggle emoji picker", tint = tokens.accentBright)
-                }
-
-                Box {
-                    IconButton(
-                        onClick = { showAttachMenu = true },
-                        modifier = Modifier
-                            .size(48.dp)
-                            .testTag("composer_attach_btn")
-                    ) {
-                        Icon(Icons.Default.AttachFile, contentDescription = stringResource(R.string.messages_attach_desc), tint = tokens.textPrimary)
-                    }
-                    DropdownMenu(expanded = showAttachMenu, onDismissRequest = { showAttachMenu = false }) {
-                        DropdownMenuItem(
-                            text = { Text("Photo or Video (Gallery)") },
-                            leadingIcon = { Icon(Icons.Default.PhotoLibrary, contentDescription = null) },
-                            onClick = {
-                                showAttachMenu = false
-                                visualMediaPicker.launch(
-                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)
-                                )
-                            }
-                        )
-                        DropdownMenuItem(
-                            text = { Text("Document or Audio File") },
-                            leadingIcon = { Icon(Icons.AutoMirrored.Filled.InsertDriveFile, contentDescription = null) },
-                            onClick = {
-                                showAttachMenu = false
-                                documentPicker.launch(arrayOf("*/*"))
-                            }
-                        )
-                    }
-                }
-
-                OutlinedTextField(
-                    value = inputText,
-                    onValueChange = { next ->
-                        inputText = next
-                        onTypingChanged(next.isNotBlank())
-                    },
-                    placeholder = { Text(stringResource(R.string.messages_composer_placeholder), fontSize = 13.sp) },
-                    maxLines = 4,
-                    shape = RoundedCornerShape(22.dp),
+                Row(
                     modifier = Modifier
                         .weight(1f)
-                        .testTag("composer_text_input")
-                )
+                        .clip(RoundedCornerShape(26.dp))
+                        .background(palette.inputBg)
+                        .border(1.dp, palette.dividerColor, RoundedCornerShape(26.dp))
+                        .padding(horizontal = 4.dp, vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    IconButton(
+                        onClick = { showEmojiBar = !showEmojiBar },
+                        modifier = Modifier
+                            .size(44.dp)
+                            .testTag("composer_emoji_btn")
+                    ) {
+                        Icon(Icons.Default.EmojiEmotions, contentDescription = "Toggle emoji picker", tint = palette.textMuted)
+                    }
 
-                if (inputText.isBlank() && editingTarget == null) {
+                    OutlinedTextField(
+                        value = inputText,
+                        onValueChange = { next ->
+                            inputText = next
+                            onTypingChanged(next.isNotBlank())
+                        },
+                        placeholder = {
+                            Text(
+                                text = stringResource(R.string.messages_composer_placeholder),
+                                fontSize = 14.sp,
+                                color = palette.textMuted
+                            )
+                        },
+                        maxLines = 4,
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = Color.Transparent,
+                            unfocusedBorderColor = Color.Transparent,
+                            focusedContainerColor = Color.Transparent,
+                            unfocusedContainerColor = Color.Transparent,
+                            focusedTextColor = palette.textPrimary,
+                            unfocusedTextColor = palette.textPrimary
+                        ),
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("composer_text_input")
+                    )
+
+                    Box {
+                        IconButton(
+                            onClick = { showAttachMenu = true },
+                            modifier = Modifier
+                                .size(42.dp)
+                                .testTag("composer_attach_btn")
+                        ) {
+                            Icon(Icons.Default.AttachFile, contentDescription = stringResource(R.string.messages_attach_desc), tint = palette.textMuted)
+                        }
+                        DropdownMenu(expanded = showAttachMenu, onDismissRequest = { showAttachMenu = false }) {
+                            DropdownMenuItem(
+                                text = { Text("Photo or Video (Gallery)") },
+                                leadingIcon = { Icon(Icons.Default.PhotoLibrary, contentDescription = null, tint = palette.emeraldPrimary) },
+                                onClick = {
+                                    showAttachMenu = false
+                                    visualMediaPicker.launch(
+                                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)
+                                    )
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Take Photo (Camera)") },
+                                leadingIcon = { Icon(Icons.Default.CameraAlt, contentDescription = null, tint = palette.emeraldPrimary) },
+                                onClick = {
+                                    showAttachMenu = false
+                                    launchCameraCapture()
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Document or PDF") },
+                                leadingIcon = { Icon(Icons.AutoMirrored.Filled.InsertDriveFile, contentDescription = null, tint = palette.emeraldPrimary) },
+                                onClick = {
+                                    showAttachMenu = false
+                                    documentPicker.launch(
+                                        arrayOf(
+                                            "application/pdf",
+                                            "text/plain",
+                                            "application/msword",
+                                            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                                            "application/vnd.ms-excel",
+                                            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                                            "application/zip"
+                                        )
+                                    )
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Audio File") },
+                                leadingIcon = { Icon(Icons.Default.AudioFile, contentDescription = null, tint = palette.emeraldPrimary) },
+                                onClick = {
+                                    showAttachMenu = false
+                                    audioPicker.launch(arrayOf("audio/*"))
+                                }
+                            )
+                        }
+                    }
+
+                    IconButton(
+                        onClick = { launchCameraCapture() },
+                        modifier = Modifier
+                            .size(42.dp)
+                            .testTag("composer_camera_btn")
+                    ) {
+                        Icon(Icons.Default.CameraAlt, contentDescription = "Take photo", tint = palette.textMuted)
+                    }
+                }
+
+                if (inputText.isBlank() && editingTarget == null && stagedAttachment == null) {
                     IconButton(
                         onClick = {
                             val hasMic = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
@@ -934,7 +1333,7 @@ fun ChatThreadPane(
                         modifier = Modifier
                             .size(48.dp)
                             .clip(CircleShape)
-                            .background(AtmosphericVioletGlow)
+                            .background(palette.emeraldPrimary)
                             .testTag("composer_voice_record_btn")
                     ) {
                         Icon(Icons.Default.Mic, contentDescription = stringResource(R.string.messages_voice_record_desc), tint = Color.White)
@@ -944,7 +1343,13 @@ fun ChatThreadPane(
                         onClick = {
                             val currentEdit = editingTarget
                             val textToSend = inputText.trim()
-                            if (currentEdit != null) {
+                            if (stagedAttachment != null) {
+                                val r = replyTarget
+                                replyTarget = null
+                                inputText = ""
+                                onTypingChanged(false)
+                                onSendStagedAttachment(textToSend, r)
+                            } else if (currentEdit != null) {
                                 editingTarget = null
                                 inputText = ""
                                 if (textToSend.isNotBlank()) onEditMessage(currentEdit.id, textToSend)
@@ -959,10 +1364,57 @@ fun ChatThreadPane(
                         modifier = Modifier
                             .size(48.dp)
                             .clip(CircleShape)
-                            .background(tokens.accentBright)
+                            .background(palette.emeraldPrimary)
                             .testTag("composer_send_btn")
                     ) {
-                        Icon(Icons.AutoMirrored.Filled.Send, contentDescription = stringResource(R.string.messages_send_desc), tint = tokens.screenBg)
+                        Icon(Icons.AutoMirrored.Filled.Send, contentDescription = stringResource(R.string.messages_send_desc), tint = Color.White)
+                    }
+                }
+            }
+        }
+    }
+
+    // Lightbox Dialog for Images
+    lightboxImageUrl?.let { imgUrl ->
+        Dialog(
+            onDismissRequest = { lightboxImageUrl = null },
+            properties = DialogProperties(usePlatformDefaultWidth = false)
+        ) {
+            Surface(
+                modifier = Modifier.fillMaxSize(),
+                color = Color.Black
+            ) {
+                Box(modifier = Modifier.fillMaxSize()) {
+                    AsyncImage(
+                        model = imgUrl,
+                        contentDescription = "Full size image",
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                    Row(
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        IconButton(
+                            onClick = { runCatching { uriHandler.openUri(imgUrl) } },
+                            modifier = Modifier
+                                .size(44.dp)
+                                .clip(CircleShape)
+                                .background(Color.Black.copy(alpha = 0.6f))
+                        ) {
+                            Icon(Icons.Default.Download, contentDescription = "Open or save image", tint = Color.White)
+                        }
+                        IconButton(
+                            onClick = { lightboxImageUrl = null },
+                            modifier = Modifier
+                                .size(44.dp)
+                                .clip(CircleShape)
+                                .background(Color.Black.copy(alpha = 0.6f))
+                        ) {
+                            Icon(Icons.Default.Close, contentDescription = "Close preview", tint = Color.White)
+                        }
                     }
                 }
             }
@@ -972,35 +1424,64 @@ fun ChatThreadPane(
     forwardingTarget?.let { srcMsg ->
         AlertDialog(
             onDismissRequest = { forwardingTarget = null },
-            containerColor = tokens.surfaceBg,
-            title = { Text("Forward Message To", color = tokens.accentBright, fontWeight = FontWeight.Bold) },
+            containerColor = palette.surfaceBg,
+            title = { Text("Forward Message To", color = palette.emeraldPrimary, fontWeight = FontWeight.Bold) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     allConversations.filter { it.id != conversation.id }.forEach { targetConv ->
-                        val title = if (targetConv.type == "GROUP") targetConv.title else {
-                            val pUid = targetConv.participantUids.firstOrNull { it != myUid }
-                            targetConv.participantProfiles[pUid]?.displayName ?: "AM AI User"
-                        }
+                        val pUid = targetConv.participantUids.firstOrNull { it != myUid }
+                        val title = targetConv.participantProfiles[pUid]?.displayName ?: "AM AI User"
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(10.dp))
-                                .background(tokens.glassBg)
+                                .background(palette.surfaceAltBg)
                                 .clickable {
                                     onForwardMessage(targetConv, srcMsg)
                                     forwardingTarget = null
                                 }
                                 .padding(12.dp)
                         ) {
-                            Text(title, color = tokens.textPrimary, fontSize = 13.5.sp)
+                            Text(title, color = palette.textPrimary, fontSize = 13.5.sp)
                         }
                     }
                 }
             },
             confirmButton = {
-                TextButton(onClick = { forwardingTarget = null }) { Text("Cancel", color = tokens.textMuted) }
+                TextButton(onClick = { forwardingTarget = null }) { Text("Cancel", color = palette.textMuted) }
             }
         )
+    }
+}
+
+@Composable
+private fun ChatWallpaperPattern(
+    dotColor: Color,
+    modifier: Modifier = Modifier
+) {
+    Canvas(modifier = modifier) {
+        val step = 36.dp.toPx()
+        var y = step / 2f
+        var row = 0
+        while (y < size.height) {
+            var x = if (row % 2 == 0) step / 2f else step
+            while (x < size.width) {
+                drawCircle(
+                    color = dotColor,
+                    radius = 1.6.dp.toPx(),
+                    center = Offset(x, y)
+                )
+                drawCircle(
+                    color = dotColor.copy(alpha = dotColor.alpha * 0.6f),
+                    radius = 4.dp.toPx(),
+                    center = Offset(x + step * 0.45f, y + step * 0.25f),
+                    style = Stroke(width = 0.8.dp.toPx())
+                )
+                x += step * 1.8f
+            }
+            y += step * 1.4f
+            row++
+        }
     }
 }
 
@@ -1041,18 +1522,11 @@ private fun AnimatedChatBubbleEntry(
             if (staggerDelayMs > 0L) {
                 kotlinx.coroutines.delay(staggerDelayMs)
             }
-            // Outgoing bubbles launch briskly from bottom-right; incoming glide in with buoyant settle
             springProgress.animateTo(
                 targetValue = 1f,
                 animationSpec = spring(
                     dampingRatio = if (isSystemPill) 0.80f else if (isMine) 0.68f else 0.74f,
-                    stiffness = if (isSystemPill) {
-                        Spring.StiffnessMedium
-                    } else if (isMine) {
-                        480f
-                    } else {
-                        360f
-                    }
+                    stiffness = if (isSystemPill) Spring.StiffnessMedium else if (isMine) 480f else 360f
                 )
             )
         }
@@ -1096,6 +1570,8 @@ private fun AnimatedChatBubbleEntry(
 private fun MorphingReceiptCheckmark(
     stage: MessageDeliveryStage,
     mutedColor: Color,
+    readColor: Color,
+    deliveredColor: Color,
     modifier: Modifier = Modifier
 ) {
     val description = when (stage) {
@@ -1105,8 +1581,8 @@ private fun MorphingReceiptCheckmark(
     }
 
     val targetColor = when (stage) {
-        MessageDeliveryStage.READ -> Color(0xFF67E8F9)
-        MessageDeliveryStage.DELIVERED -> Color.White.copy(alpha = 0.92f)
+        MessageDeliveryStage.READ -> readColor
+        MessageDeliveryStage.DELIVERED -> deliveredColor
         MessageDeliveryStage.SENT -> mutedColor
     }
     val strokeColor by animateColorAsState(
@@ -1138,17 +1614,11 @@ private fun MorphingReceiptCheckmark(
             stagePopScale.snapTo(1f)
             stagePopScale.animateTo(
                 targetValue = 1.18f,
-                animationSpec = spring(
-                    dampingRatio = 0.55f,
-                    stiffness = Spring.StiffnessHigh
-                )
+                animationSpec = spring(dampingRatio = 0.55f, stiffness = Spring.StiffnessHigh)
             )
             stagePopScale.animateTo(
                 targetValue = 1f,
-                animationSpec = spring(
-                    dampingRatio = 0.72f,
-                    stiffness = Spring.StiffnessMedium
-                )
+                animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMedium)
             )
         }
     }
@@ -1168,13 +1638,12 @@ private fun MorphingReceiptCheckmark(
 
         if (readGlowProgress > 0.02f) {
             drawCircle(
-                color = Color(0xFF67E8F9).copy(alpha = 0.20f * readGlowProgress),
+                color = readColor.copy(alpha = 0.18f * readGlowProgress),
                 radius = w * 0.52f,
                 center = Offset(w * 0.54f, h * 0.52f)
             )
         }
 
-        // First checkmark shifts slightly left as the second tick morphs in
         val shiftLeft = -w * 0.12f * secondTickProgress
         val firstPath = Path().apply {
             moveTo(w * 0.18f + shiftLeft, h * 0.56f)
@@ -1184,14 +1653,9 @@ private fun MorphingReceiptCheckmark(
         drawPath(
             path = firstPath,
             color = strokeColor,
-            style = Stroke(
-                width = strokeWidth,
-                cap = StrokeCap.Round,
-                join = StrokeJoin.Round
-            )
+            style = Stroke(width = strokeWidth, cap = StrokeCap.Round, join = StrokeJoin.Round)
         )
 
-        // Second checkmark morphs progressively from elbow to full stroke
         if (secondTickProgress > 0.02f) {
             val t = secondTickProgress.coerceIn(0f, 1f)
             val startX = w * 0.42f
@@ -1205,27 +1669,17 @@ private fun MorphingReceiptCheckmark(
                 moveTo(startX, startY)
                 if (t <= 0.38f) {
                     val segT = t / 0.38f
-                    lineTo(
-                        startX + (midX - startX) * segT,
-                        startY + (midY - startY) * segT
-                    )
+                    lineTo(startX + (midX - startX) * segT, startY + (midY - startY) * segT)
                 } else {
                     lineTo(midX, midY)
                     val segT = (t - 0.38f) / 0.62f
-                    lineTo(
-                        midX + (endX - midX) * segT,
-                        midY + (endY - midY) * segT
-                    )
+                    lineTo(midX + (endX - midX) * segT, midY + (endY - midY) * segT)
                 }
             }
             drawPath(
                 path = secondPath,
                 color = strokeColor.copy(alpha = t),
-                style = Stroke(
-                    width = strokeWidth,
-                    cap = StrokeCap.Round,
-                    join = StrokeJoin.Round
-                )
+                style = Stroke(width = strokeWidth, cap = StrokeCap.Round, join = StrokeJoin.Round)
             )
         }
     }

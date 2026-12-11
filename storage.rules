@@ -6,23 +6,55 @@ service firebase.storage {
       allow read, write: if false;
     }
 
-    // Authenticated participant media & voice note storage for AM AI Messages.
-    // Max size: 25 MB per file.
+    function isAllowedMessagingMime(contentType) {
+      return contentType.matches('image/(jpeg|jpg|png|webp|gif)') ||
+             contentType.matches('video/(mp4|webm|quicktime|3gpp)') ||
+             contentType.matches('audio/(mp4|mpeg|ogg|webm|aac|wav|x-m4a)') ||
+             contentType == 'application/pdf' ||
+             contentType == 'application/zip' ||
+             contentType == 'application/msword' ||
+             contentType == 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' ||
+             contentType == 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' ||
+             contentType == 'application/vnd.openxmlformats-officedocument.presentationml.presentation' ||
+             contentType == 'text/plain' ||
+             contentType == 'text/csv';
+    }
+
+    // Authenticated 1:1 participant media & voice note storage for AM AI Messages.
+    // Max size: 25 MB per file. Access restricted strictly to sender & peer metadata participants.
     match /messaging_media/{conversationId}/{senderUid}/{fileName} {
-      allow read: if request.auth != null;
+      allow read: if request.auth != null &&
+                     resource.metadata != null &&
+                     (
+                       request.auth.uid == senderUid ||
+                       request.auth.uid == resource.metadata['participantA'] ||
+                       request.auth.uid == resource.metadata['participantB']
+                     );
+
       allow write: if request.auth != null &&
                       request.auth.uid == senderUid &&
-                      conversationId.size() >= 1 &&
+                      conversationId.matches('^dm_[a-zA-Z0-9_\\-]+$') &&
                       conversationId.size() <= 128 &&
                       fileName.size() >= 1 &&
                       fileName.size() <= 200 &&
                       request.resource != null &&
                       request.resource.size > 0 &&
-                      request.resource.size <= 25 * 1024 * 1024;
+                      request.resource.size <= 25 * 1024 * 1024 &&
+                      isAllowedMessagingMime(request.resource.contentType) &&
+                      request.resource.metadata != null &&
+                      request.resource.metadata['conversationId'] == conversationId &&
+                      request.resource.metadata['senderUid'] == senderUid &&
+                      request.resource.metadata['participantA'] is string &&
+                      request.resource.metadata['participantB'] is string &&
+                      (
+                        request.auth.uid == request.resource.metadata['participantA'] ||
+                        request.auth.uid == request.resource.metadata['participantB']
+                      );
+
       allow delete: if request.auth != null && request.auth.uid == senderUid;
     }
 
-    // Group avatar photos uploaded by authenticated group admins.
+    // User profile avatar photos (max 5 MB, image only).
     match /messaging_avatars/{userId}/{fileName} {
       allow read: if request.auth != null;
       allow write: if request.auth != null &&
@@ -30,7 +62,7 @@ service firebase.storage {
                       request.resource != null &&
                       request.resource.size > 0 &&
                       request.resource.size <= 5 * 1024 * 1024 &&
-                      request.resource.contentType.matches('image/.*');
+                      request.resource.contentType.matches('image/(jpeg|jpg|png|webp)');
       allow delete: if request.auth != null && request.auth.uid == userId;
     }
   }

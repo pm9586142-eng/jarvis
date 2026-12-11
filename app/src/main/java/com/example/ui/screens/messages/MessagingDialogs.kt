@@ -1,22 +1,20 @@
 package com.example.ui.screens.messages
 
-import android.app.Activity
-import android.content.Context
-import android.content.ContextWrapper
 import android.content.Intent
 import android.net.Uri
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.PickVisualMediaRequest
-import androidx.activity.result.contract.ActivityResultContracts
+import android.os.Build
+import android.provider.Settings
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -28,37 +26,39 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AddPhotoAlternate
-import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.Chat
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.AccountCircle
+import androidx.compose.material.icons.filled.AdminPanelSettings
+import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.DeleteOutline
-import androidx.compose.material.icons.filled.GroupAdd
+import androidx.compose.material.icons.filled.DataUsage
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.PersonAdd
-import androidx.compose.material.icons.filled.PhoneAndroid
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Security
-import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Shield
+import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -66,728 +66,580 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.messaging.BlockedUserEntry
-import com.example.messaging.MessagingConversation
-import com.example.messaging.ParticipantSummary
-import com.example.messaging.PhoneLookupResult
+import com.example.messaging.CallType
+import com.example.messaging.MessagingPublicProfile
+import com.example.messaging.MessagingThemePreference
 import com.example.messaging.PhoneNumberUtils
-import com.example.messaging.PhoneVerificationStep
 import com.example.messaging.PrivateMessagingConfig
-import com.example.ui.theme.AlertCrimson
-import com.example.ui.theme.AtmosphericVioletGlow
-import com.example.ui.theme.LocalJarvisTokens
-import com.example.ui.theme.SentinelEmerald
-
-internal tailrec fun Context.findHostActivity(): Activity? = when (this) {
-    is Activity -> this
-    is ContextWrapper -> baseContext.findHostActivity()
-    else -> null
-}
+import com.example.messaging.UserDirectoryResult
 
 @Composable
-fun CountryDialSelector(
-    selectedDial: String,
-    onSelectDial: (String) -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val tokens = LocalJarvisTokens.current
-    var expanded by remember { mutableStateOf(false) }
-    val selectedItem = remember(selectedDial) {
-        PhoneNumberUtils.COUNTRY_DIAL_CODES.firstOrNull { it.dial == selectedDial }
-            ?: PhoneNumberUtils.COUNTRY_DIAL_CODES.first()
-    }
-    Box(modifier = modifier) {
-        OutlinedButton(
-            onClick = { expanded = true },
-            modifier = Modifier
-                .defaultMinSize(minHeight = 52.dp)
-                .testTag("country_dial_selector"),
-            shape = RoundedCornerShape(10.dp)
-        ) {
-            Text(
-                text = "${selectedItem.badge} ${selectedItem.dial}",
-                color = tokens.textPrimary,
-                fontSize = 12.sp,
-                fontFamily = FontFamily.Monospace
-            )
-        }
-        DropdownMenu(
-            expanded = expanded,
-            onDismissRequest = { expanded = false }
-        ) {
-            PhoneNumberUtils.COUNTRY_DIAL_CODES.forEach { country ->
-                DropdownMenuItem(
-                    text = {
-                        Text(
-                            text = "${country.badge}  ${country.name} (${country.dial})",
-                            fontSize = 13.sp
-                        )
-                    },
-                    onClick = {
-                        expanded = false
-                        onSelectDial(country.dial)
-                    }
-                )
-            }
-        }
-    }
-}
-
-@Composable
-fun PhoneVerificationCard(
-    phoneVerified: Boolean,
-    verifiedPhoneE164: String,
-    otpStep: PhoneVerificationStep,
-    otpPhoneE164: String,
-    otpError: String?,
-    onSendOtp: (Activity, String, String) -> Unit,
-    onVerifyCode: (String, String) -> Unit,
-    onResetOtp: () -> Unit
-) {
-    val context = LocalContext.current
-    val tokens = LocalJarvisTokens.current
-    var dialCode by remember { mutableStateOf("+91") }
-    var phoneInput by remember { mutableStateOf("") }
-    var otpCode by remember { mutableStateOf("") }
-
-    if (phoneVerified && verifiedPhoneE164.isNotBlank()) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(12.dp))
-                .background(SentinelEmerald.copy(alpha = 0.12f))
-                .border(1.dp, SentinelEmerald.copy(alpha = 0.45f), RoundedCornerShape(12.dp))
-                .padding(horizontal = 12.dp, vertical = 8.dp)
-                .testTag("phone_verified_badge"),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Icon(
-                imageVector = Icons.Default.CheckCircle,
-                contentDescription = "Verified mobile number",
-                tint = SentinelEmerald,
-                modifier = Modifier.size(18.dp)
-            )
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = "VERIFIED MOBILE LINKED",
-                    color = SentinelEmerald,
-                    fontSize = 10.sp,
-                    fontFamily = FontFamily.Monospace,
-                    fontWeight = FontWeight.Bold
-                )
-                Text(
-                    text = verifiedPhoneE164,
-                    color = tokens.textPrimary,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.SemiBold
-                )
-            }
-        }
-        return
-    }
-
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            .background(tokens.surfaceBg.copy(alpha = 0.92f))
-            .border(1.dp, AtmosphericVioletGlow.copy(alpha = 0.55f), RoundedCornerShape(14.dp))
-            .padding(12.dp)
-            .testTag("phone_verification_card"),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Icon(
-                imageVector = Icons.Default.PhoneAndroid,
-                contentDescription = null,
-                tint = tokens.accentBright,
-                modifier = Modifier.size(18.dp)
-            )
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = stringResource(R.string.messages_phone_verify_title),
-                    color = tokens.accentBright,
-                    fontSize = 12.5.sp,
-                    fontWeight = FontWeight.Bold
-                )
-                Text(
-                    text = stringResource(R.string.messages_phone_verify_subtitle),
-                    color = tokens.textMuted,
-                    fontSize = 11.sp
-                )
-            }
-        }
-
-        if (otpStep == PhoneVerificationStep.IDLE || otpStep == PhoneVerificationStep.SENDING_CODE) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                CountryDialSelector(
-                    selectedDial = dialCode,
-                    onSelectDial = { dialCode = it }
-                )
-                OutlinedTextField(
-                    value = phoneInput,
-                    onValueChange = { phoneInput = it },
-                    label = { Text("Mobile number") },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
-                    modifier = Modifier
-                        .weight(1f)
-                        .testTag("otp_phone_input")
-                )
-            }
-            Button(
-                onClick = {
-                    val act = context.findHostActivity() ?: return@Button
-                    onSendOtp(act, dialCode, phoneInput)
-                },
-                enabled = otpStep != PhoneVerificationStep.SENDING_CODE && phoneInput.isNotBlank(),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .defaultMinSize(minHeight = 48.dp)
-                    .testTag("send_otp_btn"),
-                shape = RoundedCornerShape(10.dp)
-            ) {
-                if (otpStep == PhoneVerificationStep.SENDING_CODE) {
-                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
-                    Spacer(Modifier.width(8.dp))
-                }
-                Text("Send OTP Verification Code", fontWeight = FontWeight.SemiBold)
-            }
-        } else {
-            Text(
-                text = "Enter 6-digit OTP sent to $otpPhoneE164",
-                color = tokens.textPrimary,
-                fontSize = 11.5.sp
-            )
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                OutlinedTextField(
-                    value = otpCode,
-                    onValueChange = { if (it.length <= 6) otpCode = it.filter(Char::isDigit) },
-                    label = { Text("6-digit OTP") },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    modifier = Modifier
-                        .weight(1f)
-                        .testTag("otp_code_input")
-                )
-                Button(
-                    onClick = { onVerifyCode(otpCode, dialCode) },
-                    enabled = otpStep != PhoneVerificationStep.VERIFYING && otpCode.length == 6,
-                    modifier = Modifier
-                        .defaultMinSize(minHeight = 48.dp)
-                        .testTag("verify_otp_btn"),
-                    shape = RoundedCornerShape(10.dp)
-                ) {
-                    Text(if (otpStep == PhoneVerificationStep.VERIFYING) "..." else "Verify")
-                }
-            }
-            TextButton(onClick = onResetOtp) {
-                Text("Change Number", color = tokens.textMuted, fontSize = 11.sp)
-            }
-        }
-
-        if (!otpError.isNullOrBlank()) {
-            Text(
-                text = otpError,
-                color = AlertCrimson,
-                fontSize = 11.sp
-            )
-        }
-    }
-}
-
-@Composable
-fun NewChatLookupDialog(
-    initialPhone: String,
+fun ContactSearchDialog(
+    initialQuery: String,
     isLoading: Boolean,
-    lookupResult: PhoneLookupResult?,
-    lookupError: String?,
-    onSearchPhone: (String, String) -> Unit,
-    onStartChat: (PhoneLookupResult) -> Unit,
+    results: List<UserDirectoryResult>,
+    errorText: String?,
+    onSearchQueryChanged: (String) -> Unit,
+    onStartChat: (UserDirectoryResult) -> Unit,
+    onStartCall: (UserDirectoryResult, CallType) -> Unit,
     onDismiss: () -> Unit
 ) {
-    val context = LocalContext.current
-    val tokens = LocalJarvisTokens.current
-    var dialCode by remember { mutableStateOf("+91") }
-    var phoneInput by remember(initialPhone) { mutableStateOf(initialPhone) }
+    val palette = LocalMessagesPalette.current
+    var query by remember(initialQuery) { mutableStateOf(initialQuery) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = tokens.surfaceBg,
+        containerColor = palette.surfaceBg,
         title = {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Icon(Icons.Default.PersonAdd, contentDescription = null, tint = tokens.accentBright)
-                Text("Start Chat by Mobile Number", color = tokens.textPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(Icons.Default.PersonAdd, contentDescription = null, tint = palette.emeraldPrimary)
+                Text(
+                    text = "New AM AI Chat",
+                    color = palette.textPrimary,
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.Bold
+                )
             }
         },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
-                    text = "Search any verified mobile number to start an internet conversation inside AM AI Messages.",
-                    color = tokens.textMuted,
-                    fontSize = 12.sp
+                    text = "Find any signed-in AM AI user by name or email to start a private 1-to-1 chat or call.",
+                    color = palette.textMuted,
+                    fontSize = 12.5.sp
                 )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    CountryDialSelector(selectedDial = dialCode, onSelectDial = { dialCode = it })
-                    OutlinedTextField(
-                        value = phoneInput,
-                        onValueChange = { phoneInput = it },
-                        label = { Text("Mobile number") },
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("new_chat_phone_input")
-                    )
-                }
-                Button(
-                    onClick = { onSearchPhone(phoneInput, dialCode) },
-                    enabled = !isLoading && phoneInput.isNotBlank(),
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = {
+                        query = it
+                        onSearchQueryChanged(it)
+                    },
+                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = palette.textMuted) },
+                    trailingIcon = {
+                        if (query.isNotBlank()) {
+                            IconButton(onClick = {
+                                query = ""
+                                onSearchQueryChanged("")
+                            }) {
+                                Icon(Icons.Default.Close, contentDescription = "Clear", tint = palette.textMuted)
+                            }
+                        }
+                    },
+                    placeholder = { Text("Name or email address...", fontSize = 13.sp) },
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .defaultMinSize(minHeight = 48.dp)
-                        .testTag("new_chat_search_btn"),
-                    shape = RoundedCornerShape(10.dp)
+                        .testTag("new_chat_directory_input")
+                )
+
+                if (isLoading) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.Center
+                    ) {
+                        CircularProgressIndicator(modifier = Modifier.size(22.dp), color = palette.emeraldPrimary)
+                    }
+                }
+
+                if (!errorText.isNullOrBlank()) {
+                    Text(text = errorText, color = palette.alertCrimson, fontSize = 12.sp)
+                }
+
+                if (results.isEmpty() && !isLoading) {
+                    Text(
+                        text = "No matching AM AI users found.",
+                        color = palette.textMuted,
+                        fontSize = 12.5.sp
+                    )
+                } else {
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 280.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        items(results, key = { it.uid }) { user ->
+                            val online = PhoneNumberUtils.isProfileEffectivelyOnline(
+                                MessagingPublicProfile(
+                                    uid = user.uid,
+                                    online = user.online,
+                                    lastHeartbeatAtMillis = user.lastHeartbeatAtMillis,
+                                    showOnlineStatus = user.showOnlineStatus
+                                )
+                            )
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(palette.surfaceAltBg)
+                                    .clickable { onStartChat(user) }
+                                    .padding(10.dp)
+                                    .testTag("directory_user_${user.uid}"),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                AvatarWithOnlineDot(
+                                    name = user.displayName,
+                                    avatarUrl = user.avatarUrl,
+                                    isOnline = online,
+                                    sizeDp = 40
+                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = user.displayName,
+                                        color = palette.textPrimary,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 13.5.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = user.emailMasked.ifBlank { "AM AI User" },
+                                        color = palette.textMuted,
+                                        fontSize = 11.5.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                IconButton(
+                                    onClick = { onStartCall(user, CallType.AUDIO) },
+                                    modifier = Modifier.size(36.dp)
+                                ) {
+                                    Icon(Icons.Default.Call, contentDescription = "Audio call", tint = palette.emeraldPrimary, modifier = Modifier.size(18.dp))
+                                }
+                                IconButton(
+                                    onClick = { onStartCall(user, CallType.VIDEO) },
+                                    modifier = Modifier.size(36.dp)
+                                ) {
+                                    Icon(Icons.Default.Videocam, contentDescription = "Video call", tint = palette.emeraldPrimary, modifier = Modifier.size(18.dp))
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Close", color = palette.emeraldPrimary, fontWeight = FontWeight.SemiBold)
+            }
+        }
+    )
+}
+
+@Composable
+fun MessagesSettingsPane(
+    publicProfile: MessagingPublicProfile?,
+    privateConfig: PrivateMessagingConfig?,
+    themePreference: MessagingThemePreference,
+    conversationCount: Int,
+    onBackToChats: () -> Unit,
+    onUpdateBio: (String) -> Unit,
+    onUpdateTheme: (MessagingThemePreference) -> Unit,
+    onOpenPrivacyDialog: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    val palette = LocalMessagesPalette.current
+
+    var showEditBioDialog by remember { mutableStateOf(false) }
+    var showAccountDialog by remember { mutableStateOf(false) }
+    var showThemeDialog by remember { mutableStateOf(false) }
+    var showStorageDialog by remember { mutableStateOf(false) }
+    var showAboutDialog by remember { mutableStateOf(false) }
+
+    val displayName = publicProfile?.displayName?.takeIf { it.isNotBlank() } ?: "AM AI User"
+    val bio = publicProfile?.bio?.takeIf { it.isNotBlank() } ?: "Hey there! I am using AM AI"
+    val email = privateConfig?.email?.takeIf { it.isNotBlank() } ?: publicProfile?.emailMasked.orEmpty()
+
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .background(palette.screenBg)
+            .testTag("messages_settings_pane")
+    ) {
+        // Header matching Image 2 Screen 4
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(palette.surfaceBg)
+                .padding(horizontal = 8.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            IconButton(
+                onClick = onBackToChats,
+                modifier = Modifier
+                    .size(48.dp)
+                    .testTag("settings_back_btn")
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                    contentDescription = "Back to Chats",
+                    tint = palette.textPrimary
+                )
+            }
+            Text(
+                text = stringResource(R.string.messages_settings_title),
+                color = palette.textPrimary,
+                fontSize = 20.sp,
+                fontWeight = FontWeight.Bold
+            )
+        }
+
+        HorizontalDivider(color = palette.dividerColor)
+
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+        ) {
+            // User Profile Header Card matching Image 2 Screen 4
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(palette.surfaceBg)
+                    .clickable { showEditBioDialog = true }
+                    .padding(horizontal = 18.dp, vertical = 16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                AvatarWithOnlineDot(
+                    name = displayName,
+                    avatarUrl = publicProfile?.avatarUrl.orEmpty(),
+                    isOnline = true,
+                    sizeDp = 58
+                )
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = displayName,
+                        color = palette.textPrimary,
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = bio,
+                        color = palette.textMuted,
+                        fontSize = 13.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    if (email.isNotBlank()) {
+                        Text(
+                            text = email,
+                            color = palette.emeraldPrimary,
+                            fontSize = 11.5.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+                IconButton(
+                    onClick = { showEditBioDialog = true },
+                    modifier = Modifier.size(44.dp)
                 ) {
-                    Icon(Icons.Default.Search, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text(if (isLoading) "Searching..." else "Find AM AI User")
+                    Icon(Icons.Default.Edit, contentDescription = "Edit bio", tint = palette.emeraldPrimary)
                 }
+            }
 
-                if (!lookupError.isNullOrBlank()) {
-                    Text(text = lookupError, color = AlertCrimson, fontSize = 12.sp)
+            HorizontalDivider(color = palette.dividerColor)
+
+            SettingsMenuRow(
+                icon = Icons.Default.AccountCircle,
+                title = "Account",
+                subtitle = email.ifBlank { "Google Sign-In identity & security" },
+                onClick = { showAccountDialog = true },
+                testTag = "settings_row_account"
+            )
+            SettingsMenuRow(
+                icon = Icons.Default.Lock,
+                title = "Privacy",
+                subtitle = "Block contacts, online status, read receipts",
+                onClick = onOpenPrivacyDialog,
+                testTag = "settings_row_privacy"
+            )
+            SettingsMenuRow(
+                icon = Icons.AutoMirrored.Filled.Chat,
+                title = "Chats",
+                subtitle = "Theme (${themePreference.name.lowercase().replaceFirstChar { it.uppercase() }}), chat history",
+                onClick = { showThemeDialog = true },
+                testTag = "settings_row_chats"
+            )
+            SettingsMenuRow(
+                icon = Icons.Default.Notifications,
+                title = "Notifications",
+                subtitle = "Message & call alerts, previews",
+                onClick = {
+                    val intent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                        Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+                            putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                        }
+                    } else {
+                        Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                            data = Uri.fromParts("package", context.packageName, null)
+                        }
+                    }
+                    runCatching { context.startActivity(intent) }
+                },
+                testTag = "settings_row_notifications"
+            )
+            SettingsMenuRow(
+                icon = Icons.Default.DataUsage,
+                title = "Storage & Data",
+                subtitle = "25 MB max upload • $conversationCount active chats",
+                onClick = { showStorageDialog = true },
+                testTag = "settings_row_storage"
+            )
+            SettingsMenuRow(
+                icon = Icons.Default.AdminPanelSettings,
+                title = "App Permissions",
+                subtitle = "Manage Camera, Microphone & Notifications",
+                onClick = {
+                    val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                        data = Uri.fromParts("package", context.packageName, null)
+                    }
+                    runCatching { context.startActivity(intent) }
+                },
+                testTag = "settings_row_permissions"
+            )
+            SettingsMenuRow(
+                icon = Icons.Default.Info,
+                title = "About AM AI",
+                subtitle = "Version 1.0.0 • Private 1-to-1 Messaging",
+                onClick = { showAboutDialog = true },
+                testTag = "settings_row_about"
+            )
+        }
+    }
+
+    if (showEditBioDialog) {
+        var nextBio by remember(bio) { mutableStateOf(bio) }
+        AlertDialog(
+            onDismissRequest = { showEditBioDialog = false },
+            containerColor = palette.surfaceBg,
+            title = { Text("Update About Status", color = palette.textPrimary, fontWeight = FontWeight.Bold) },
+            text = {
+                OutlinedTextField(
+                    value = nextBio,
+                    onValueChange = { if (it.length <= 160) nextBio = it },
+                    label = { Text("About status") },
+                    maxLines = 2,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onUpdateBio(nextBio)
+                        showEditBioDialog = false
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = palette.emeraldPrimary)
+                ) { Text("Save", color = Color.White) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showEditBioDialog = false }) { Text("Cancel", color = palette.textMuted) }
+            }
+        )
+    }
+
+    if (showAccountDialog) {
+        AlertDialog(
+            onDismissRequest = { showAccountDialog = false },
+            containerColor = palette.surfaceBg,
+            title = { Text("AM AI Account", color = palette.textPrimary, fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Display Name: $displayName", color = palette.textPrimary, fontSize = 13.5.sp)
+                    Text("Email: ${email.ifBlank { "Google Account" }}", color = palette.textPrimary, fontSize = 13.5.sp)
+                    Text(
+                        text = "UID: ${publicProfile?.uid.orEmpty()}",
+                        color = palette.textMuted,
+                        fontSize = 11.5.sp,
+                        fontFamily = FontFamily.Monospace
+                    )
+                    Text(
+                        text = "Signed in with Google. All 1-to-1 chats, files, and calls sync securely across your Android & Web sessions.",
+                        color = palette.textMuted,
+                        fontSize = 12.sp
+                    )
                 }
+            },
+            confirmButton = {
+                TextButton(onClick = { showAccountDialog = false }) {
+                    Text("OK", color = palette.emeraldPrimary)
+                }
+            }
+        )
+    }
 
-                lookupResult?.let { res ->
-                    if (res.registered) {
+    if (showThemeDialog) {
+        AlertDialog(
+            onDismissRequest = { showThemeDialog = false },
+            containerColor = palette.surfaceBg,
+            title = { Text("Choose Messaging Theme", color = palette.textPrimary, fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf(
+                        MessagingThemePreference.SYSTEM to "System Default (Matches Android)",
+                        MessagingThemePreference.LIGHT to "Light Emerald",
+                        MessagingThemePreference.DARK to "Dark Emerald"
+                    ).forEach { (pref, label) ->
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(SentinelEmerald.copy(alpha = 0.14f))
-                                .border(1.dp, SentinelEmerald.copy(alpha = 0.5f), RoundedCornerShape(12.dp))
-                                .padding(10.dp)
-                                .testTag("lookup_registered_card"),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable {
+                                    onUpdateTheme(pref)
+                                    showThemeDialog = false
+                                }
+                                .padding(horizontal = 6.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(38.dp)
-                                    .clip(CircleShape)
-                                    .background(tokens.accent.copy(alpha = 0.25f)),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = res.displayName.take(2).uppercase(),
-                                    color = tokens.accentBright,
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 13.sp
-                                )
-                            }
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(res.displayName, color = tokens.textPrimary, fontWeight = FontWeight.Bold, fontSize = 13.5.sp)
-                                Text(
-                                    "Registered AM AI user ••••${res.phoneLast4}",
-                                    color = SentinelEmerald,
-                                    fontSize = 11.sp
-                                )
-                            }
-                            Button(
-                                onClick = { onStartChat(res) },
-                                modifier = Modifier
-                                    .defaultMinSize(minHeight = 44.dp)
-                                    .testTag("lookup_open_chat_btn"),
-                                shape = RoundedCornerShape(10.dp)
-                            ) {
-                                Text("Chat")
-                            }
-                        }
-                    } else {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(tokens.glassBg)
-                                .border(1.dp, AlertCrimson.copy(alpha = 0.45f), RoundedCornerShape(12.dp))
-                                .padding(10.dp)
-                                .testTag("lookup_unregistered_card"),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Text(
-                                text = stringResource(R.string.messages_unregistered_notice),
-                                color = tokens.textPrimary,
-                                fontWeight = FontWeight.SemiBold,
-                                fontSize = 12.5.sp
-                            )
-                            Text(
-                                text = "AM AI never sends automatic SMS messages. You can share an invitation manually if you'd like.",
-                                color = tokens.textMuted,
-                                fontSize = 11.sp
-                            )
-                            OutlinedButton(
+                            RadioButton(
+                                selected = themePreference == pref,
                                 onClick = {
-                                    val shareText = "Join me on AM AI Messages so we can chat & call securely inside the AM AI app! (${res.phoneE164})"
-                                    val sendIntent = Intent(Intent.ACTION_SEND).apply {
-                                        type = "text/plain"
-                                        putExtra(Intent.EXTRA_TEXT, shareText)
-                                    }
-                                    context.startActivity(Intent.createChooser(sendIntent, "Invite to AM AI Messages"))
-                                },
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .defaultMinSize(minHeight = 44.dp)
-                                    .testTag("lookup_share_invite_btn")
-                            ) {
-                                Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text(stringResource(R.string.messages_invite_action))
-                            }
+                                    onUpdateTheme(pref)
+                                    showThemeDialog = false
+                                }
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text(label, color = palette.textPrimary, fontSize = 14.sp)
                         }
                     }
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Close", color = tokens.accentBright)
-            }
-        }
-    )
-}
-
-@Composable
-fun CreateGroupDialog(
-    onLookupPhone: suspend (String, String) -> Result<PhoneLookupResult>,
-    onCreateGroup: (String, List<Pair<String, ParticipantSummary>>, Uri?) -> Unit,
-    onDismiss: () -> Unit
-) {
-    val tokens = LocalJarvisTokens.current
-    var groupTitle by remember { mutableStateOf("") }
-    var groupPhotoUri by remember { mutableStateOf<Uri?>(null) }
-    var dialCode by remember { mutableStateOf("+91") }
-    var phoneInput by remember { mutableStateOf("") }
-    var searchFeedback by remember { mutableStateOf<String?>(null) }
-    var pendingMembers = remember { mutableStateListOf<Pair<String, ParticipantSummary>>() }
-    var isSearching by remember { mutableStateOf(false) }
-
-    val photoPicker = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.PickVisualMedia()
-    ) { uri ->
-        if (uri != null) groupPhotoUri = uri
-    }
-
-    // Launched search trigger
-    var triggerSearchNonce by remember { mutableStateOf(0) }
-    androidx.compose.runtime.LaunchedEffect(triggerSearchNonce) {
-        if (triggerSearchNonce <= 0) return@LaunchedEffect
-        isSearching = true
-        searchFeedback = null
-        onLookupPhone(phoneInput, dialCode).fold(
-            onSuccess = { res ->
-                if (!res.registered || res.uid.isBlank()) {
-                    searchFeedback = "This number is not registered with AM AI."
-                } else if (pendingMembers.any { it.first == res.uid }) {
-                    searchFeedback = "${res.displayName} is already added."
-                } else {
-                    pendingMembers.add(
-                        res.uid to ParticipantSummary(res.displayName, res.avatarUrl, res.phoneLast4)
-                    )
-                    phoneInput = ""
-                    searchFeedback = "Added ${res.displayName}"
                 }
             },
-            onFailure = { err ->
-                searchFeedback = err.message ?: "Lookup failed."
+            confirmButton = {
+                TextButton(onClick = { showThemeDialog = false }) {
+                    Text("Close", color = palette.emeraldPrimary)
+                }
             }
         )
-        isSearching = false
     }
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = tokens.surfaceBg,
-        title = {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Icon(Icons.Default.GroupAdd, contentDescription = null, tint = AtmosphericVioletGlow)
-                Text("Create AM AI Group", color = tokens.textPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+    if (showStorageDialog) {
+        AlertDialog(
+            onDismissRequest = { showStorageDialog = false },
+            containerColor = palette.surfaceBg,
+            title = { Text("Storage & Media Limits", color = palette.textPrimary, fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("• Active 1-to-1 chats: $conversationCount", color = palette.textPrimary, fontSize = 13.sp)
+                    Text("• Maximum attachment size: 25 MB per file", color = palette.textPrimary, fontSize = 13.sp)
+                    Text("• Supported formats: Images, Videos, PDFs, Office Documents, ZIP, and Voice/Audio notes.", color = palette.textMuted, fontSize = 12.sp)
+                    Text("• Media files are restricted strictly to the two conversation participants via Firebase Storage rules.", color = palette.textMuted, fontSize = 12.sp)
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showStorageDialog = false }) { Text("OK", color = palette.emeraldPrimary) }
             }
-        },
-        text = {
-            Column(
-                modifier = Modifier.verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                OutlinedTextField(
-                    value = groupTitle,
-                    onValueChange = { groupTitle = it },
-                    label = { Text("Group name") },
-                    singleLine = true,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("create_group_name_input")
+        )
+    }
+
+    if (showAboutDialog) {
+        AlertDialog(
+            onDismissRequest = { showAboutDialog = false },
+            containerColor = palette.surfaceBg,
+            title = { Text("About AM AI Messages", color = palette.textPrimary, fontWeight = FontWeight.Bold) },
+            text = {
+                Text(
+                    text = "AM AI Messages v1.0.0 provides private 1-to-1 messaging, media sharing, and WebRTC HD audio/video calling exclusively between authenticated AM AI users.",
+                    color = palette.textMuted,
+                    fontSize = 13.sp
                 )
-                OutlinedButton(
-                    onClick = {
-                        photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                    },
-                    modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 44.dp)
-                ) {
-                    Icon(Icons.Default.AddPhotoAlternate, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text(if (groupPhotoUri != null) "Group photo selected ✓" else "Choose group photo (optional)")
-                }
-
-                HorizontalDivider(color = tokens.glassBorder)
-                Text("Add Members by Verified Mobile Number", color = tokens.accentBright, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
-
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    CountryDialSelector(selectedDial = dialCode, onSelectDial = { dialCode = it })
-                    OutlinedTextField(
-                        value = phoneInput,
-                        onValueChange = { phoneInput = it },
-                        label = { Text("Phone") },
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-                OutlinedButton(
-                    onClick = { triggerSearchNonce++ },
-                    enabled = !isSearching && phoneInput.isNotBlank(),
-                    modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 44.dp)
-                ) {
-                    Text(if (isSearching) "Looking up..." else "+ Add Member")
-                }
-
-                if (!searchFeedback.isNullOrBlank()) {
-                    Text(
-                        text = searchFeedback!!,
-                        color = if (searchFeedback!!.startsWith("Added")) SentinelEmerald else AlertCrimson,
-                        fontSize = 11.sp
-                    )
-                }
-
-                pendingMembers.forEach { (uid, summary) ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(tokens.glassBg)
-                            .padding(horizontal = 10.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(summary.displayName, color = tokens.textPrimary, fontSize = 12.5.sp, modifier = Modifier.weight(1f))
-                        IconButton(
-                            onClick = { pendingMembers.removeAll { it.first == uid } },
-                            modifier = Modifier.size(32.dp)
-                        ) {
-                            Icon(Icons.Default.Close, contentDescription = "Remove member", tint = AlertCrimson, modifier = Modifier.size(16.dp))
-                        }
-                    }
-                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showAboutDialog = false }) { Text("Close", color = palette.emeraldPrimary) }
             }
-        },
-        confirmButton = {
-            Button(
-                onClick = { onCreateGroup(groupTitle, pendingMembers.toList(), groupPhotoUri) },
-                enabled = groupTitle.trim().length >= 2 && pendingMembers.isNotEmpty(),
-                modifier = Modifier.testTag("confirm_create_group_btn")
-            ) {
-                Text("Create Group")
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Cancel", color = tokens.textMuted)
-            }
-        }
-    )
+        )
+    }
 }
 
 @Composable
-fun GroupInfoDialog(
-    conversation: MessagingConversation,
-    myUid: String,
-    onAddMemberByPhone: (String, String, (String?) -> Unit) -> Unit,
-    onPromoteAdmin: (String) -> Unit,
-    onRemoveMember: (String) -> Unit,
-    onUpdateTitle: (String) -> Unit,
-    onDismiss: () -> Unit
+private fun SettingsMenuRow(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    onClick: () -> Unit,
+    testTag: String
 ) {
-    val tokens = LocalJarvisTokens.current
-    val isAdmin = myUid in conversation.adminUids
-    var editableTitle by remember(conversation.id) { mutableStateOf(conversation.title) }
-    var dialCode by remember { mutableStateOf("+91") }
-    var addPhone by remember { mutableStateOf("") }
-    var feedback by remember { mutableStateOf<String?>(null) }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = tokens.surfaceBg,
-        title = {
-            Text(conversation.title.ifBlank { "Group Info" }, color = tokens.accentBright, fontWeight = FontWeight.Bold)
-        },
-        text = {
-            Column(
-                modifier = Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                if (isAdmin) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        OutlinedTextField(
-                            value = editableTitle,
-                            onValueChange = { editableTitle = it },
-                            label = { Text("Group Name") },
-                            singleLine = true,
-                            modifier = Modifier.weight(1f)
-                        )
-                        Button(
-                            onClick = { onUpdateTitle(editableTitle) },
-                            enabled = editableTitle.trim().length >= 2
-                        ) {
-                            Text("Save")
-                        }
-                    }
-                    HorizontalDivider(color = tokens.glassBorder)
-                    Text("Add Member", color = tokens.accentBright, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                        CountryDialSelector(selectedDial = dialCode, onSelectDial = { dialCode = it })
-                        OutlinedTextField(
-                            value = addPhone,
-                            onValueChange = { addPhone = it },
-                            label = { Text("Phone number") },
-                            singleLine = true,
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-                    OutlinedButton(
-                        onClick = {
-                            onAddMemberByPhone(addPhone, dialCode) { err ->
-                                feedback = err ?: "Member added."
-                                if (err == null) addPhone = ""
-                            }
-                        },
-                        enabled = addPhone.isNotBlank(),
-                        modifier = Modifier.fillMaxWidth()
-                    ) { Text("Add to Group") }
-
-                    feedback?.let {
-                        Text(it, color = if (it == "Member added.") SentinelEmerald else AlertCrimson, fontSize = 11.sp)
-                    }
-                }
-
-                HorizontalDivider(color = tokens.glassBorder)
-                Text(
-                    text = "Members (${conversation.participantUids.size})",
-                    color = tokens.textMuted,
-                    fontSize = 11.5.sp,
-                    fontWeight = FontWeight.Bold
-                )
-
-                conversation.participantUids.forEach { uid ->
-                    val name = conversation.participantProfiles[uid]?.displayName ?: "AM AI User"
-                    val memberIsAdmin = uid in conversation.adminUids
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(tokens.glassBg)
-                            .padding(horizontal = 10.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = if (uid == myUid) "$name (You)" else name,
-                                color = tokens.textPrimary,
-                                fontSize = 12.5.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            if (memberIsAdmin) {
-                                Text("ADMIN", color = SentinelEmerald, fontSize = 9.5.sp, fontFamily = FontFamily.Monospace)
-                            }
-                        }
-                        if (isAdmin && uid != myUid) {
-                            if (!memberIsAdmin) {
-                                TextButton(onClick = { onPromoteAdmin(uid) }) {
-                                    Text("Make Admin", fontSize = 11.sp, color = tokens.accentBright)
-                                }
-                            }
-                            TextButton(onClick = { onRemoveMember(uid) }) {
-                                Text("Remove", fontSize = 11.sp, color = AlertCrimson)
-                            }
-                        }
-                    }
-                }
-
-                if (conversation.participantUids.size > 1) {
-                    OutlinedButton(
-                        onClick = {
-                            onRemoveMember(myUid)
-                            onDismiss()
-                        },
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text("Leave Group", color = AlertCrimson)
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) { Text("Done", color = tokens.accentBright) }
+    val palette = LocalMessagesPalette.current
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .defaultMinSize(minHeight = 64.dp)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 18.dp, vertical = 12.dp)
+            .testTag(testTag),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = palette.emeraldPrimary,
+            modifier = Modifier.size(24.dp)
+        )
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                color = palette.textPrimary,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+            Text(
+                text = subtitle,
+                color = palette.textMuted,
+                fontSize = 12.5.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
-    )
+        Icon(
+            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+            contentDescription = null,
+            tint = palette.textMuted
+        )
+    }
 }
 
 @Composable
 fun MessagesPrivacyDialog(
     config: PrivateMessagingConfig?,
     blockedUsers: List<BlockedUserEntry>,
-    onSavePrivacy: (Boolean, Boolean, Boolean, Boolean) -> Unit,
+    onSavePrivacy: (Boolean, Boolean, Boolean) -> Unit,
     onUnblock: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
-    val tokens = LocalJarvisTokens.current
+    val palette = LocalMessagesPalette.current
     var showPreviews by remember(config) { mutableStateOf(config?.showPreviews ?: true) }
     var showOnline by remember(config) { mutableStateOf(config?.showOnlineStatus ?: true) }
     var readReceipts by remember(config) { mutableStateOf(config?.sendReadReceipts ?: true) }
-    var groupInvites by remember(config) { mutableStateOf(config?.allowGroupInvites ?: true) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = tokens.surfaceBg,
+        containerColor = palette.surfaceBg,
         title = {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Icon(Icons.Default.Shield, contentDescription = null, tint = tokens.accentBright)
-                Text(stringResource(R.string.messages_privacy_settings), color = tokens.textPrimary, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                Icon(Icons.Default.Shield, contentDescription = null, tint = palette.emeraldPrimary)
+                Text(stringResource(R.string.messages_privacy_settings), color = palette.textPrimary, fontWeight = FontWeight.Bold, fontSize = 16.sp)
             }
         },
         text = {
@@ -813,35 +665,29 @@ fun MessagesPrivacyDialog(
                     checked = readReceipts,
                     onCheckedChange = { readReceipts = it }
                 )
-                PrivacyToggleRow(
-                    title = "Allow Group Invites",
-                    subtitle = "Let AM AI contacts add you to groups",
-                    checked = groupInvites,
-                    onCheckedChange = { groupInvites = it }
-                )
 
-                HorizontalDivider(color = tokens.glassBorder)
+                HorizontalDivider(color = palette.dividerColor)
                 Text(
                     text = "Blocked Users (${blockedUsers.size})",
-                    color = tokens.textMuted,
-                    fontSize = 11.5.sp,
+                    color = palette.textMuted,
+                    fontSize = 12.sp,
                     fontWeight = FontWeight.Bold
                 )
                 if (blockedUsers.isEmpty()) {
-                    Text("No blocked contacts.", color = tokens.textMuted, fontSize = 11.5.sp)
+                    Text("No blocked contacts.", color = palette.textMuted, fontSize = 12.sp)
                 } else {
                     blockedUsers.forEach { entry ->
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(8.dp))
-                                .background(tokens.glassBg)
+                                .background(palette.surfaceAltBg)
                                 .padding(horizontal = 10.dp, vertical = 6.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text(entry.blockedDisplayName, color = tokens.textPrimary, fontSize = 12.sp, modifier = Modifier.weight(1f))
+                            Text(entry.blockedDisplayName, color = palette.textPrimary, fontSize = 12.5.sp, modifier = Modifier.weight(1f))
                             TextButton(onClick = { onUnblock(entry.blockedUid) }) {
-                                Text("Unblock", color = tokens.accentBright, fontSize = 11.sp)
+                                Text("Unblock", color = palette.emeraldPrimary, fontSize = 12.sp)
                             }
                         }
                     }
@@ -851,14 +697,15 @@ fun MessagesPrivacyDialog(
         confirmButton = {
             Button(
                 onClick = {
-                    onSavePrivacy(showPreviews, showOnline, readReceipts, groupInvites)
+                    onSavePrivacy(showPreviews, showOnline, readReceipts)
                     onDismiss()
                 },
+                colors = ButtonDefaults.buttonColors(containerColor = palette.emeraldPrimary),
                 modifier = Modifier.testTag("save_privacy_settings_btn")
-            ) { Text("Save") }
+            ) { Text("Save", color = Color.White) }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel", color = tokens.textMuted) }
+            TextButton(onClick = onDismiss) { Text("Cancel", color = palette.textMuted) }
         }
     )
 }
@@ -870,15 +717,15 @@ private fun PrivacyToggleRow(
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit
 ) {
-    val tokens = LocalJarvisTokens.current
+    val palette = LocalMessagesPalette.current
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Column(modifier = Modifier.weight(1f)) {
-            Text(title, color = tokens.textPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-            Text(subtitle, color = tokens.textMuted, fontSize = 11.sp)
+            Text(title, color = palette.textPrimary, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
+            Text(subtitle, color = palette.textMuted, fontSize = 11.5.sp)
         }
         Switch(checked = checked, onCheckedChange = onCheckedChange)
     }
@@ -890,18 +737,18 @@ fun ReportAbuseDialog(
     onSubmit: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
-    val tokens = LocalJarvisTokens.current
+    val palette = LocalMessagesPalette.current
     val reasons = remember { listOf("Spam or unsolicited messages", "Harassment or abuse", "Impersonation", "Scam / phishing") }
     var selectedReason by remember { mutableStateOf(reasons.first()) }
     var notes by remember { mutableStateOf("") }
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = tokens.surfaceBg,
+        containerColor = palette.surfaceBg,
         title = {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Icon(Icons.Default.Security, contentDescription = null, tint = AlertCrimson)
-                Text("Report $targetName", color = tokens.textPrimary, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                Icon(Icons.Default.Security, contentDescription = null, tint = palette.alertCrimson)
+                Text("Report $targetName", color = palette.textPrimary, fontWeight = FontWeight.Bold, fontSize = 16.sp)
             }
         },
         text = {
@@ -912,16 +759,16 @@ fun ReportAbuseDialog(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(8.dp))
-                            .background(if (active) AlertCrimson.copy(alpha = 0.18f) else tokens.glassBg)
+                            .background(if (active) palette.alertCrimson.copy(alpha = 0.14f) else palette.surfaceAltBg)
                             .border(
                                 1.dp,
-                                if (active) AlertCrimson.copy(alpha = 0.65f) else tokens.glassBorder,
+                                if (active) palette.alertCrimson.copy(alpha = 0.55f) else palette.dividerColor,
                                 RoundedCornerShape(8.dp)
                             )
                             .clickable { selectedReason = reason }
                             .padding(horizontal = 10.dp, vertical = 8.dp)
                     ) {
-                        Text(reason, color = tokens.textPrimary, fontSize = 12.sp)
+                        Text(reason, color = palette.textPrimary, fontSize = 12.5.sp)
                     }
                 }
                 OutlinedTextField(
@@ -940,11 +787,11 @@ fun ReportAbuseDialog(
                     onSubmit(fullReason)
                     onDismiss()
                 },
-                colors = ButtonDefaults.buttonColors(containerColor = AlertCrimson)
-            ) { Text("Submit Report") }
+                colors = ButtonDefaults.buttonColors(containerColor = palette.alertCrimson)
+            ) { Text("Submit Report", color = Color.White) }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel", color = tokens.textMuted) }
+            TextButton(onClick = onDismiss) { Text("Cancel", color = palette.textMuted) }
         }
     )
 }

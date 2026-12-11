@@ -1,53 +1,77 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
+  Mail,
   MessageSquarePlus,
   Search,
   Share2,
   UserPlus,
   X,
 } from 'lucide-react';
-import {
-  COUNTRY_DIAL_CODES,
-  maskPhoneNumber,
-} from '../../services/phoneUtils.js';
-import { lookupUserByPhone } from '../../services/messagingService';
-import { PhoneLookupResult } from '../../types/messages';
+import { searchRegisteredAmAiUsers } from '../../services/messagingService';
+import { isProfileEffectivelyOnline } from '../../services/phoneUtils.js';
+import { UserDirectoryEntry } from '../../types/messages';
 
 interface NewChatLookupModalProps {
   isOpen: boolean;
+  themeMode?: 'dark' | 'light';
   onClose: () => void;
-  onStartChat: (result: PhoneLookupResult) => Promise<void>;
+  onStartChat: (user: UserDirectoryEntry) => Promise<void>;
 }
 
 export const NewChatLookupModal: React.FC<NewChatLookupModalProps> = ({
   isOpen,
+  themeMode = 'dark',
   onClose,
   onStartChat,
 }) => {
-  const [dialCode, setDialCode] = useState('+91');
-  const [phoneInput, setPhoneInput] = useState('');
+  const [queryText, setQueryText] = useState('');
   const [searching, setSearching] = useState(false);
-  const [openingChat, setOpeningChat] = useState(false);
+  const [openingUid, setOpeningUid] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const [lookupResult, setLookupResult] = useState<PhoneLookupResult | null>(null);
+  const [results, setResults] = useState<UserDirectoryEntry[]>([]);
+  const [hasSearched, setHasSearched] = useState(false);
   const [inviteStatus, setInviteStatus] = useState<string | null>(null);
 
-  if (!isOpen) return null;
+  const isDark = themeMode === 'dark';
 
-  const handleLookup = async (e: React.FormEvent) => {
-    e.preventDefault();
+  useEffect(() => {
+    if (!isOpen) return;
+    const clean = queryText.trim();
+    if (clean.length < 2) {
+      setResults([]);
+      setHasSearched(false);
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      void runSearch(clean);
+    }, 280);
+    return () => window.clearTimeout(timer);
+  }, [isOpen, queryText]);
+
+  const runSearch = async (term: string) => {
     setErrorMsg(null);
     setInviteStatus(null);
-    setLookupResult(null);
     setSearching(true);
     try {
-      const res = await lookupUserByPhone(phoneInput, dialCode);
-      setLookupResult(res);
+      const users = await searchRegisteredAmAiUsers(term);
+      setResults(users);
+      setHasSearched(true);
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Unable to search number right now.');
+      setErrorMsg(
+        err instanceof Error ? err.message : 'Unable to search AM AI directory right now.'
+      );
     } finally {
       setSearching(false);
     }
+  };
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (queryText.trim().length < 2) {
+      setErrorMsg('Enter at least 2 characters of a name or email address.');
+      return;
+    }
+    void runSearch(queryText.trim());
   };
 
   const handleManualInvite = async () => {
@@ -56,182 +80,207 @@ export const NewChatLookupModal: React.FC<NewChatLookupModalProps> = ({
       const res = await fetch('/api/messages/invite-info', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          phoneNumber: lookupResult?.phoneE164 || phoneInput,
-        }),
+        body: JSON.stringify({ origin: window.location.origin }),
       });
       const data = (await res.json().catch(() => ({}))) as {
         inviteText?: string;
-        appUrl?: string;
+        inviteUrl?: string;
       };
       const shareText =
         data.inviteText ||
-        `Join me on AM AI Messages! Download or open AM AI and verify your mobile number to chat securely: ${window.location.origin}/messages`;
-
+        `Join me on AM AI Messages! Open ${window.location.origin} and sign in with your AM AI account.`;
       if (navigator.share) {
         await navigator.share({
           title: 'Join AM AI Messages',
           text: shareText,
-          url: data.appUrl || `${window.location.origin}/messages`,
+          url: data.inviteUrl || window.location.origin,
         });
         setInviteStatus('Invitation share sheet opened.');
       } else if (navigator.clipboard) {
         await navigator.clipboard.writeText(shareText);
-        setInviteStatus('Invitation link copied to clipboard. Share it manually anytime.');
+        setInviteStatus('Invitation link copied to clipboard.');
       } else {
         setInviteStatus(shareText);
       }
     } catch {
-      setInviteStatus('Copy or share your AM AI link manually when ready.');
+      setInviteStatus('Share your AM AI link manually whenever ready.');
     }
   };
+
+  if (!isOpen) return null;
 
   return (
     <div
       data-testid="new-chat-lookup-modal"
-      className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4"
+      className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4"
     >
-      <div className="w-full max-w-md rounded-2xl bg-[#071022] border border-cyan-400/45 shadow-[0_0_40px_rgba(0,229,255,0.18)] p-5 space-y-4">
+      <div
+        className={`w-full max-w-md rounded-2xl border p-5 space-y-4 shadow-2xl ${
+          isDark
+            ? 'bg-[#08171A] border-emerald-500/35 text-white'
+            : 'bg-white border-emerald-200 text-slate-900'
+        }`}
+      >
         <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <UserPlus className="w-5 h-5 text-[#00E5FF]" />
-            <h2 className="font-display text-base font-bold tracking-wider text-white">
-              NEW CHAT BY NUMBER
-            </h2>
+          <div className="flex items-center gap-2.5">
+            <div className="w-9 h-9 rounded-xl bg-[#00A884]/20 border border-[#00A884]/40 flex items-center justify-center">
+              <UserPlus className="w-4 h-4 text-[#00A884]" />
+            </div>
+            <div>
+              <h2 className="text-base font-bold">New AM AI Chat</h2>
+              <p className={`text-[11px] ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
+                Search registered AM AI users by name or email
+              </p>
+            </div>
           </div>
           <button
             type="button"
             onClick={onClose}
             aria-label="Close new chat dialog"
-            className="p-2 rounded-lg text-slate-400 hover:text-white cursor-pointer"
+            className={`p-2 rounded-lg cursor-pointer ${
+              isDark ? 'text-slate-400 hover:text-white' : 'text-slate-500 hover:text-slate-900'
+            }`}
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        <p className="text-xs text-slate-300 leading-relaxed">
-          Enter a verified mobile number to start an internet-based AM AI conversation.
-        </p>
-
-        <form onSubmit={handleLookup} className="space-y-2.5">
-          <div className="flex gap-2">
-            <select
-              aria-label="Country code"
-              value={dialCode}
-              onChange={(e) => setDialCode(e.target.value)}
-              className="w-28 rounded-xl bg-[#040B17] border border-cyan-500/35 px-2.5 py-2.5 text-xs text-cyan-100 focus:border-[#00E5FF] focus:outline-none"
-            >
-              {COUNTRY_DIAL_CODES.map((c) => (
-                <option key={`${c.iso}-${c.dial}`} value={c.dial} className="bg-[#040B17]">
-                  {c.iso} {c.dial}
-                </option>
-              ))}
-            </select>
+        <form onSubmit={handleSubmit} className="space-y-2.5">
+          <div
+            className={`flex items-center gap-2 rounded-xl border px-3 py-2.5 ${
+              isDark
+                ? 'bg-[#041013] border-emerald-500/30 focus-within:border-[#00A884]'
+                : 'bg-slate-50 border-slate-200 focus-within:border-[#00896B]'
+            }`}
+          >
+            <Search className="w-4 h-4 text-[#00A884] shrink-0" />
             <input
-              type="tel"
-              required
-              data-testid="lookup-phone-input"
-              value={phoneInput}
-              onChange={(e) => setPhoneInput(e.target.value)}
-              placeholder="e.g. 9876543210"
-              className="flex-1 rounded-xl bg-[#040B17] border border-cyan-500/35 px-3 py-2.5 text-sm text-white placeholder:text-slate-500 focus:border-[#00E5FF] focus:outline-none"
+              type="text"
+              data-testid="lookup-user-input"
+              value={queryText}
+              onChange={(e) => setQueryText(e.target.value)}
+              placeholder="Search name or email (e.g. Priya or priya@...)"
+              className="flex-1 bg-transparent text-sm focus:outline-none placeholder:text-slate-500"
             />
           </div>
 
           <button
             type="submit"
-            data-testid="lookup-phone-submit"
+            data-testid="lookup-user-submit"
             disabled={searching}
-            className="w-full min-h-[44px] rounded-xl bg-gradient-to-r from-[#00E5FF] to-[#2F8BFF] text-[#02050B] font-mono-hud text-xs font-bold flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
+            className="w-full min-h-[42px] rounded-xl bg-[#00A884] hover:bg-[#029877] text-white text-xs font-bold flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
           >
             <Search className="w-4 h-4" />
-            <span>{searching ? 'Searching AM AI Directory...' : 'Find AM AI User'}</span>
+            <span>{searching ? 'Searching AM AI Directory...' : 'Search AM AI Users'}</span>
           </button>
         </form>
 
         {errorMsg && (
-          <div className="rounded-xl bg-rose-500/12 border border-rose-400/40 p-3 text-xs text-rose-200">
+          <div className="rounded-xl bg-rose-500/12 border border-rose-400/40 p-3 text-xs text-rose-300">
             {errorMsg}
           </div>
         )}
 
-        {lookupResult && lookupResult.registered && (
-          <div
-            data-testid="lookup-result-registered"
-            className="rounded-xl bg-[#040B17] border border-emerald-400/45 p-3.5 space-y-3"
-          >
-            <div className="flex items-center gap-3">
-              {lookupResult.avatarUrl ? (
-                <img
-                  src={lookupResult.avatarUrl}
-                  alt={lookupResult.displayName}
-                  className="w-11 h-11 rounded-full object-cover border border-cyan-400/50"
-                />
-              ) : (
-                <div className="w-11 h-11 rounded-full bg-gradient-to-br from-[#00E5FF]/30 to-[#7C3AED]/40 border border-cyan-400/50 flex items-center justify-center font-display text-sm font-bold text-white">
-                  {(lookupResult.displayName || 'AM').slice(0, 2).toUpperCase()}
+        <div className="space-y-2 max-h-64 overflow-y-auto">
+          {results.map((user) => {
+            const isOnline = isProfileEffectivelyOnline(user);
+            return (
+              <div
+                key={user.uid}
+                data-testid={`directory-user-item-${user.uid}`}
+                className={`rounded-xl border p-3 flex items-center justify-between gap-3 ${
+                  isDark
+                    ? 'bg-[#0D2126] border-emerald-500/20'
+                    : 'bg-slate-50 border-slate-200'
+                }`}
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="relative shrink-0">
+                    {user.avatarUrl ? (
+                      <img
+                        src={user.avatarUrl}
+                        alt={user.displayName}
+                        className="w-10 h-10 rounded-full object-cover border border-[#00A884]/40"
+                      />
+                    ) : (
+                      <div className="w-10 h-10 rounded-full bg-[#00A884]/25 border border-[#00A884]/45 flex items-center justify-center text-xs font-bold text-[#00A884]">
+                        {user.displayName.slice(0, 2).toUpperCase()}
+                      </div>
+                    )}
+                    {isOnline && (
+                      <span className="absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full bg-[#00E676] border-2 border-[#08171A]" />
+                    )}
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-sm font-semibold truncate">{user.displayName}</p>
+                    <p
+                      className={`text-[11px] truncate flex items-center gap-1 ${
+                        isDark ? 'text-slate-400' : 'text-slate-500'
+                      }`}
+                    >
+                      {user.emailMasked ? (
+                        <>
+                          <Mail className="w-3 h-3 shrink-0" />
+                          <span>{user.emailMasked}</span>
+                        </>
+                      ) : (
+                        <span>{user.bio || 'AM AI User'}</span>
+                      )}
+                    </p>
+                  </div>
                 </div>
-              )}
-              <div className="min-w-0 flex-1">
-                <p className="text-sm font-semibold text-white truncate">
-                  {lookupResult.displayName}
-                </p>
-                <p className="font-mono-hud text-[11px] text-emerald-300">
-                  Registered on AM AI • {maskPhoneNumber(lookupResult.phoneE164)}
-                </p>
+
+                <button
+                  type="button"
+                  data-testid={`start-chat-user-${user.uid}`}
+                  disabled={openingUid === user.uid}
+                  onClick={async () => {
+                    setOpeningUid(user.uid);
+                    try {
+                      await onStartChat(user);
+                      onClose();
+                    } finally {
+                      setOpeningUid(null);
+                    }
+                  }}
+                  className="px-3 py-2 rounded-xl bg-[#00A884] hover:bg-[#029877] text-white text-xs font-semibold flex items-center gap-1.5 shrink-0 cursor-pointer disabled:opacity-50"
+                >
+                  <MessageSquarePlus className="w-3.5 h-3.5" />
+                  <span>{openingUid === user.uid ? 'Opening...' : 'Chat'}</span>
+                </button>
               </div>
-            </div>
+            );
+          })}
 
-            <button
-              type="button"
-              data-testid="lookup-open-chat-btn"
-              disabled={openingChat}
-              onClick={async () => {
-                setOpeningChat(true);
-                try {
-                  await onStartChat(lookupResult);
-                  onClose();
-                } finally {
-                  setOpeningChat(false);
-                }
-              }}
-              className="w-full min-h-[42px] rounded-xl bg-gradient-to-r from-[#2F8BFF] to-[#7C3AED] text-white font-semibold text-xs flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
+          {hasSearched && !searching && results.length === 0 && !errorMsg && (
+            <div
+              className={`rounded-xl border p-4 text-center space-y-2.5 ${
+                isDark
+                  ? 'bg-[#041013] border-emerald-500/25'
+                  : 'bg-slate-50 border-slate-200'
+              }`}
             >
-              <MessageSquarePlus className="w-4 h-4" />
-              <span>{openingChat ? 'Opening Conversation...' : 'Open Private Chat'}</span>
-            </button>
-          </div>
-        )}
-
-        {lookupResult && !lookupResult.registered && (
-          <div
-            data-testid="lookup-result-unregistered"
-            className="rounded-xl bg-[#040B17] border border-purple-400/40 p-3.5 space-y-3"
-          >
-            <div>
-              <p className="text-sm font-semibold text-amber-200">
-                This number is not registered with AM AI.
+              <p className="text-xs font-semibold">
+                No registered AM AI users matched "{queryText.trim()}".
               </p>
-              <p className="text-xs text-slate-400 mt-1">
-                Checked {maskPhoneNumber(lookupResult.phoneE164)}. You can manually share an invitation link — AM AI never sends automatic SMS messages.
+              <p className={`text-[11px] ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
+                Ask them to sign in to AM AI Messages, or share an invitation link manually.
               </p>
+              <button
+                type="button"
+                data-testid="manual-invite-btn"
+                onClick={() => void handleManualInvite()}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-[#00A884]/45 text-[#00A884] text-xs font-semibold cursor-pointer"
+              >
+                <Share2 className="w-3.5 h-3.5" />
+                <span>Share Invite Link</span>
+              </button>
+              {inviteStatus && (
+                <p className="text-[11px] text-[#00A884]">{inviteStatus}</p>
+              )}
             </div>
-
-            <button
-              type="button"
-              data-testid="manual-invite-btn"
-              onClick={() => void handleManualInvite()}
-              className="w-full min-h-[40px] rounded-xl border border-purple-400/50 bg-purple-500/15 hover:bg-purple-500/25 text-purple-100 font-mono-hud text-xs font-bold flex items-center justify-center gap-2 cursor-pointer"
-            >
-              <Share2 className="w-4 h-4" />
-              <span>Share Manual Invite Link</span>
-            </button>
-
-            {inviteStatus && (
-              <p className="text-[11px] text-cyan-200 leading-relaxed">{inviteStatus}</p>
-            )}
-          </div>
-        )}
+          )}
+        </div>
       </div>
     </div>
   );

@@ -13,6 +13,12 @@ export declare function isValidE164PhoneNumber(e164: string): boolean;
 
 export declare function maskPhoneNumber(e164: string): string;
 
+export declare function maskEmailAddress(email: string): string;
+
+export declare function formatFileSize(bytes: number | undefined): string;
+
+export declare function formatCallDuration(seconds: number | undefined): string;
+
 export declare function buildDirectConversationId(uidA: string, uidB: string): string;
 
 export declare function isProfileEffectivelyOnline(

@@ -11,14 +11,46 @@ import { CallSignalingSession, CallType, MessagingConversation } from '../types/
 import { getWebFirebaseServices } from './firebaseClient';
 import { sendChatMessage } from './messagingService';
 
-const ICE_SERVERS: RTCIceServer[] = [
+const DEFAULT_ICE_SERVERS: RTCIceServer[] = [
   { urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] },
 ];
+
+const RING_TIMEOUT_MS = 45_000;
+
+function resolveApiUrl(path: string): string {
+  const base =
+    typeof import.meta !== 'undefined' && import.meta.env?.VITE_API_BASE_URL
+      ? String(import.meta.env.VITE_API_BASE_URL).trim().replace(/\/+$/, '')
+      : '';
+  return `${base}${path}`;
+}
+
+async function fetchIceServers(idToken?: string): Promise<RTCIceServer[]> {
+  if (!idToken) return DEFAULT_ICE_SERVERS;
+  try {
+    const res = await fetch(resolveApiUrl('/api/messages/ice-servers'), {
+      headers: {
+        Authorization: `Bearer ${idToken}`,
+        'X-Firebase-Id-Token': idToken,
+      },
+    });
+    if (!res.ok) return DEFAULT_ICE_SERVERS;
+    const data = (await res.json()) as { ok?: boolean; iceServers?: RTCIceServer[] };
+    if (data.ok && Array.isArray(data.iceServers) && data.iceServers.length > 0) {
+      return data.iceServers;
+    }
+  } catch {
+    // fallback safely to Google STUN
+  }
+  return DEFAULT_ICE_SERVERS;
+}
 
 export interface ActiveCallMediaStreams {
   localStream: MediaStream | null;
   remoteStream: MediaStream | null;
 }
+
+export type WebRtcConnectionHealth = 'connecting' | 'connected' | 'reconnecting' | 'failed';
 
 export class WebRtcCallController {
   private pc: RTCPeerConnection | null = null;
@@ -26,6 +58,7 @@ export class WebRtcCallController {
   private remoteStream: MediaStream | null = null;
   private unsubCall: (() => void) | null = null;
   private unsubCandidates: (() => void) | null = null;
+  private ringTimeoutId: number | null = null;
 
   async startOutgoingCall(params: {
     conversation: MessagingConversation;
@@ -35,6 +68,7 @@ export class WebRtcCallController {
     callType: CallType;
     onSessionChange: (session: CallSignalingSession | null) => void;
     onStreamsChange: (streams: ActiveCallMediaStreams) => void;
+    onConnectionHealth?: (health: WebRtcConnectionHealth) => void;
     onError: (msg: string) => void;
   }): Promise<CallSignalingSession | null> {
     const svc = getWebFirebaseServices();
@@ -50,6 +84,9 @@ export class WebRtcCallController {
     const callRef = doc(svc.db, 'conversations', params.conversation.id, 'calls', callId);
 
     try {
+      const idToken = await me.getIdToken().catch(() => '');
+      const iceServers = await fetchIceServers(idToken);
+
       this.localStream = await navigator.mediaDevices.getUserMedia({
         audio: true,
         video: params.callType === 'VIDEO',
@@ -59,8 +96,9 @@ export class WebRtcCallController {
         localStream: this.localStream,
         remoteStream: this.remoteStream,
       });
+      params.onConnectionHealth?.('connecting');
 
-      const pc = new RTCPeerConnection({ iceServers: ICE_SERVERS });
+      const pc = new RTCPeerConnection({ iceServers });
       this.pc = pc;
 
       this.localStream.getTracks().forEach((track) => {
@@ -75,6 +113,13 @@ export class WebRtcCallController {
           localStream: this.localStream,
           remoteStream: this.remoteStream,
         });
+      };
+
+      pc.oniceconnectionstatechange = () => {
+        const s = pc.iceConnectionState;
+        if (s === 'connected' || s === 'completed') params.onConnectionHealth?.('connected');
+        else if (s === 'disconnected') params.onConnectionHealth?.('reconnecting');
+        else if (s === 'failed') params.onConnectionHealth?.('failed');
       };
 
       const offerCandidatesCol = collection(callRef, 'offerCandidates');
@@ -114,6 +159,34 @@ export class WebRtcCallController {
       });
       params.onSessionChange(session);
 
+      // Dispatch incoming call push notification
+      if (idToken) {
+        void fetch(resolveApiUrl('/api/messages/notify'), {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${idToken}`,
+            'X-Firebase-Id-Token': idToken,
+          },
+          body: JSON.stringify({
+            conversationId: params.conversation.id,
+            recipientUids: [params.calleeUid],
+            senderName: params.callerName,
+            messageType: 'CALL_LOG',
+            callType: params.callType,
+            callId,
+          }),
+        }).catch(() => {});
+      }
+
+      // 45-second no-answer -> MISSED call auto-timeout
+      this.ringTimeoutId = window.setTimeout(() => {
+        void this.endCall(params.conversation, session, 'MISSED', params.callerName).then(() => {
+          params.onStreamsChange({ localStream: null, remoteStream: null });
+          params.onSessionChange(null);
+        });
+      }, RING_TIMEOUT_MS);
+
       this.unsubCall = onSnapshot(callRef, async (snap) => {
         const data = snap.data();
         if (!data) return;
@@ -131,6 +204,10 @@ export class WebRtcCallController {
           startedAtMillis: Number(data.startedAtMillis || startedAtMillis),
           endedAtMillis: data.endedAtMillis ? Number(data.endedAtMillis) : undefined,
         };
+        if (updated.status !== 'RINGING' && this.ringTimeoutId !== null) {
+          window.clearTimeout(this.ringTimeoutId);
+          this.ringTimeoutId = null;
+        }
         params.onSessionChange(updated);
 
         if (data.answerSdp && pc.currentRemoteDescription == null) {
@@ -177,6 +254,7 @@ export class WebRtcCallController {
     call: CallSignalingSession;
     onSessionChange: (session: CallSignalingSession | null) => void;
     onStreamsChange: (streams: ActiveCallMediaStreams) => void;
+    onConnectionHealth?: (health: WebRtcConnectionHealth) => void;
     onError: (msg: string) => void;
   }): Promise<void> {
     const svc = getWebFirebaseServices();
@@ -187,6 +265,9 @@ export class WebRtcCallController {
     const callRef = doc(svc.db, 'conversations', params.call.conversationId, 'calls', params.call.id);
 
     try {
+      const idToken = await me.getIdToken().catch(() => '');
+      const iceServers = await fetchIceServers(idToken);
+
       this.localStream = await navigator.mediaDevices.getUserMedia({
         audio: true,
         video: params.call.callType === 'VIDEO',
@@ -196,8 +277,9 @@ export class WebRtcCallController {
         localStream: this.localStream,
         remoteStream: this.remoteStream,
       });
+      params.onConnectionHealth?.('connecting');
 
-      const pc = new RTCPeerConnection({ iceServers: ICE_SERVERS });
+      const pc = new RTCPeerConnection({ iceServers });
       this.pc = pc;
 
       this.localStream.getTracks().forEach((track) => {
@@ -212,6 +294,13 @@ export class WebRtcCallController {
           localStream: this.localStream,
           remoteStream: this.remoteStream,
         });
+      };
+
+      pc.oniceconnectionstatechange = () => {
+        const s = pc.iceConnectionState;
+        if (s === 'connected' || s === 'completed') params.onConnectionHealth?.('connected');
+        else if (s === 'disconnected') params.onConnectionHealth?.('reconnecting');
+        else if (s === 'failed') params.onConnectionHealth?.('failed');
       };
 
       const answerCandidatesCol = collection(callRef, 'answerCandidates');
@@ -297,19 +386,28 @@ export class WebRtcCallController {
       updatedAt: serverTimestamp(),
     }).catch(() => {});
 
-    const durationSec = Math.max(0, Math.round((Date.now() - call.startedAtMillis) / 1000));
+    const durationSec =
+      status === 'ENDED'
+        ? Math.max(0, Math.round((Date.now() - call.startedAtMillis) / 1000))
+        : 0;
     const label =
       status === 'DECLINED'
         ? `${call.callType === 'VIDEO' ? 'Video' : 'Voice'} call declined`
         : status === 'MISSED'
           ? `Missed ${call.callType === 'VIDEO' ? 'video' : 'voice'} call`
-          : `${call.callType === 'VIDEO' ? 'Video' : 'Voice'} call (${durationSec}s)`;
+          : `${call.callType === 'VIDEO' ? 'Video' : 'Voice'} call`;
 
     await sendChatMessage({
       conversation,
       senderName: actorName,
       type: 'CALL_LOG',
       text: label,
+      callMeta: {
+        callId: call.id,
+        callType: call.callType,
+        callStatus: status,
+        callDurationSec: durationSec,
+      },
     }).catch(() => {});
   }
 
@@ -326,6 +424,10 @@ export class WebRtcCallController {
   }
 
   cleanupMediaAndWatchers(): void {
+    if (this.ringTimeoutId !== null) {
+      window.clearTimeout(this.ringTimeoutId);
+      this.ringTimeoutId = null;
+    }
     this.unsubCall?.();
     this.unsubCall = null;
     this.unsubCandidates?.();

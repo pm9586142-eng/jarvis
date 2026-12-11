@@ -14,22 +14,22 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.CallEnd
+import androidx.compose.material.icons.filled.Cameraswitch
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MicOff
 import androidx.compose.material.icons.filled.RecordVoiceOver
 import androidx.compose.material.icons.filled.Videocam
-import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.VideocamOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -41,6 +41,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -49,7 +50,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -64,13 +64,14 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.ContextCompat
 import com.example.R
+import com.example.messaging.CallConnectionHealth
 import com.example.messaging.CallSignalingSession
 import com.example.messaging.CallStatus
 import com.example.messaging.CallType
 import com.example.messaging.MessagingWebRtcManager
 import com.example.messaging.PendingVoiceMessageDraft
+import com.example.messaging.PhoneNumberUtils
 import com.example.ui.theme.AlertCrimson
-import com.example.ui.theme.AtmosphericVioletGlow
 import com.example.ui.theme.LocalJarvisTokens
 import com.example.ui.theme.SentinelEmerald
 import kotlinx.coroutines.delay
@@ -94,9 +95,10 @@ fun CallOverlayDialog(
     val session = activeCall ?: incomingCall ?: return
     val isIncomingRinging = activeCall == null && incomingCall != null
     val context = LocalContext.current
-    val tokens = LocalJarvisTokens.current
+    val connectionHealth by webRtcManager.connectionHealth.collectAsState()
 
     var elapsedSeconds by remember(session.id) { mutableLongStateOf(0L) }
+    var permissionDeniedNote by remember(session.id) { mutableStateOf<String?>(null) }
     LaunchedEffect(session.id, session.status) {
         if (session.status == CallStatus.ACCEPTED) {
             val start = System.currentTimeMillis()
@@ -113,17 +115,25 @@ fun CallOverlayDialog(
         val micOk = grants[Manifest.permission.RECORD_AUDIO] == true
         val camOk = session.callType != CallType.VIDEO || grants[Manifest.permission.CAMERA] == true
         if (micOk && camOk && isIncomingRinging) {
+            permissionDeniedNote = null
             onAcceptIncoming()
+        } else if (!micOk || !camOk) {
+            permissionDeniedNote = "Microphone / Camera permission is required to answer this call."
         }
     }
 
     val peerName = if (session.callerUid == myUid) session.calleeName else session.callerName
     val statusLabel = when {
-        isIncomingRinging -> if (session.callType == CallType.VIDEO) "Incoming AM AI Video Call..." else "Incoming AM AI Voice Call..."
+        isIncomingRinging -> if (session.callType == CallType.VIDEO) "Incoming AM AI Video Call" else "Incoming AM AI Voice Call"
         session.status == CallStatus.RINGING -> "Ringing..."
-        session.status == CallStatus.ACCEPTED -> String.format("%02d:%02d", elapsedSeconds / 60, elapsedSeconds % 60)
+        session.status == CallStatus.ACCEPTED && connectionHealth == CallConnectionHealth.RECONNECTING ->
+            "Reconnecting... • ${PhoneNumberUtils.formatCallDuration(elapsedSeconds)}"
+        session.status == CallStatus.ACCEPTED -> PhoneNumberUtils.formatCallDuration(elapsedSeconds)
         else -> session.status.name
     }
+
+    val emeraldPrimary = Color(0xFF00A884)
+    val darkCallBg = Color(0xFF061317)
 
     Dialog(
         onDismissRequest = {},
@@ -132,9 +142,9 @@ fun CallOverlayDialog(
         Surface(
             modifier = Modifier
                 .fillMaxSize()
-                .background(tokens.screenBg)
+                .background(darkCallBg)
                 .testTag("call_overlay_dialog"),
-            color = tokens.screenBg
+            color = darkCallBg
         ) {
             Box(modifier = Modifier.fillMaxSize()) {
                 if (!isIncomingRinging && session.callType == CallType.VIDEO) {
@@ -167,9 +177,9 @@ fun CallOverlayDialog(
                         modifier = Modifier
                             .align(Alignment.TopEnd)
                             .padding(16.dp)
-                            .size(width = 110.dp, height = 154.dp)
+                            .size(width = 112.dp, height = 158.dp)
                             .clip(RoundedCornerShape(14.dp))
-                            .border(1.dp, tokens.accentBright.copy(alpha = 0.65f), RoundedCornerShape(14.dp))
+                            .border(1.5.dp, emeraldPrimary.copy(alpha = 0.8f), RoundedCornerShape(14.dp))
                     )
 
                     LaunchedEffect(localView, remoteView) {
@@ -199,38 +209,60 @@ fun CallOverlayDialog(
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                         modifier = Modifier.padding(top = 36.dp)
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(82.dp)
-                                .clip(CircleShape)
-                                .background(
-                                    Brush.linearGradient(
-                                        listOf(tokens.accent, AtmosphericVioletGlow)
-                                    )
-                                ),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = peerName.take(2).uppercase().ifBlank { "AM" },
-                                color = Color.White,
-                                fontSize = 26.sp,
-                                fontWeight = FontWeight.ExtraBold
-                            )
+                        if (isIncomingRinging || session.callType != CallType.VIDEO || !isVideoEnabled) {
+                            Box(
+                                modifier = Modifier
+                                    .size(88.dp)
+                                    .clip(CircleShape)
+                                    .background(emeraldPrimary.copy(alpha = 0.24f))
+                                    .border(2.dp, emeraldPrimary, CircleShape),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = peerName.take(2).uppercase().ifBlank { "AM" },
+                                    color = Color.White,
+                                    fontSize = 26.sp,
+                                    fontWeight = FontWeight.ExtraBold
+                                )
+                            }
                         }
                         Text(
                             text = peerName.ifBlank { "AM AI User" },
-                            color = tokens.textPrimary,
+                            color = Color.White,
                             fontSize = 22.sp,
                             fontWeight = FontWeight.Bold
                         )
-                        Text(
-                            text = statusLabel,
-                            color = tokens.accentBright,
-                            fontSize = 13.sp,
-                            fontFamily = FontFamily.Monospace
-                        )
-                        if (!callError.isNullOrBlank()) {
-                            Text(text = callError, color = AlertCrimson, fontSize = 12.sp)
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(Color.Black.copy(alpha = 0.45f))
+                                .padding(horizontal = 12.dp, vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(8.dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        when (connectionHealth) {
+                                            CallConnectionHealth.CONNECTED -> Color(0xFF22C55E)
+                                            CallConnectionHealth.RECONNECTING -> Color(0xFFF59E0B)
+                                            CallConnectionHealth.FAILED -> AlertCrimson
+                                            else -> emeraldPrimary
+                                        }
+                                    )
+                            )
+                            Text(
+                                text = statusLabel,
+                                color = Color.White,
+                                fontSize = 13.sp,
+                                fontFamily = FontFamily.Monospace
+                            )
+                        }
+                        val displayedErr = permissionDeniedNote ?: callError
+                        if (!displayedErr.isNullOrBlank()) {
+                            Text(text = displayedErr, color = Color(0xFFFCA5A5), fontSize = 12.sp)
                         }
                     }
 
@@ -265,7 +297,7 @@ fun CallOverlayDialog(
                                         onAcceptIncoming()
                                     }
                                 },
-                                colors = ButtonDefaults.buttonColors(containerColor = SentinelEmerald),
+                                colors = ButtonDefaults.buttonColors(containerColor = emeraldPrimary),
                                 shape = CircleShape,
                                 modifier = Modifier
                                     .size(72.dp)
@@ -278,35 +310,38 @@ fun CallOverlayDialog(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(bottom = 32.dp),
+                                .padding(bottom = 28.dp)
+                                .clip(RoundedCornerShape(32.dp))
+                                .background(Color.Black.copy(alpha = 0.55f))
+                                .padding(horizontal = 12.dp, vertical = 12.dp),
                             horizontalArrangement = Arrangement.SpaceEvenly,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             IconButton(
                                 onClick = { webRtcManager.toggleMute() },
                                 modifier = Modifier
-                                    .size(56.dp)
+                                    .size(52.dp)
                                     .clip(CircleShape)
-                                    .background(if (isMuted) AlertCrimson.copy(alpha = 0.25f) else tokens.glassBg)
+                                    .background(if (isMuted) AlertCrimson.copy(alpha = 0.35f) else Color.White.copy(alpha = 0.14f))
                             ) {
                                 Icon(
                                     imageVector = if (isMuted) Icons.Default.MicOff else Icons.Default.Mic,
                                     contentDescription = "Toggle Microphone",
-                                    tint = if (isMuted) AlertCrimson else tokens.textPrimary
+                                    tint = Color.White
                                 )
                             }
 
                             IconButton(
                                 onClick = { webRtcManager.toggleSpeakerphone() },
                                 modifier = Modifier
-                                    .size(56.dp)
+                                    .size(52.dp)
                                     .clip(CircleShape)
-                                    .background(if (isSpeakerOn) tokens.accent.copy(alpha = 0.28f) else tokens.glassBg)
+                                    .background(if (isSpeakerOn) emeraldPrimary.copy(alpha = 0.4f) else Color.White.copy(alpha = 0.14f))
                             ) {
                                 Icon(
                                     imageVector = Icons.AutoMirrored.Filled.VolumeUp,
                                     contentDescription = "Toggle Speakerphone",
-                                    tint = if (isSpeakerOn) tokens.accentBright else tokens.textPrimary
+                                    tint = Color.White
                                 )
                             }
 
@@ -314,14 +349,29 @@ fun CallOverlayDialog(
                                 IconButton(
                                     onClick = { webRtcManager.toggleVideoEnabled() },
                                     modifier = Modifier
-                                        .size(56.dp)
+                                        .size(52.dp)
                                         .clip(CircleShape)
-                                        .background(if (!isVideoEnabled) AlertCrimson.copy(alpha = 0.25f) else tokens.glassBg)
+                                        .background(if (!isVideoEnabled) AlertCrimson.copy(alpha = 0.35f) else Color.White.copy(alpha = 0.14f))
                                 ) {
                                     Icon(
                                         imageVector = if (isVideoEnabled) Icons.Default.Videocam else Icons.Default.VideocamOff,
                                         contentDescription = "Toggle Camera",
-                                        tint = if (!isVideoEnabled) AlertCrimson else tokens.textPrimary
+                                        tint = Color.White
+                                    )
+                                }
+
+                                IconButton(
+                                    onClick = { webRtcManager.switchCamera() },
+                                    modifier = Modifier
+                                        .size(52.dp)
+                                        .clip(CircleShape)
+                                        .background(Color.White.copy(alpha = 0.14f))
+                                        .testTag("switch_camera_btn")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Cameraswitch,
+                                        contentDescription = "Switch Camera",
+                                        tint = Color.White
                                     )
                                 }
                             }
@@ -331,7 +381,7 @@ fun CallOverlayDialog(
                                 colors = ButtonDefaults.buttonColors(containerColor = AlertCrimson),
                                 shape = CircleShape,
                                 modifier = Modifier
-                                    .size(64.dp)
+                                    .size(60.dp)
                                     .testTag("end_call_btn")
                             ) {
                                 Icon(Icons.Default.CallEnd, contentDescription = "End Call", tint = Color.White, modifier = Modifier.size(26.dp))
