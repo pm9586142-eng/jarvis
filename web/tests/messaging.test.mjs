@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import test from 'node:test';
+import { fileURLToPath } from 'node:url';
 import {
   buildDirectConversationId,
   formatCallDuration,
@@ -117,4 +120,16 @@ test('phoneUtils: parseMessagingVoiceIntent recognizes all messaging commands sa
       messageText: 'I am running 5 minutes late',
     }
   );
+});
+
+test('Web ChatThreadPane configures subtle directional Framer Motion spring entry animations for sent and received bubbles', () => {
+  const webRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+  const src = fs.readFileSync(path.resolve(webRoot, 'src/components/messages/ChatThreadPane.tsx'), 'utf8');
+
+  assert.match(src, /import\s+\{\s*motion\s*\}\s+from\s+'framer-motion'/);
+  assert.match(src, /seenMessageIdsRef/);
+  assert.match(src, /<motion\.div/);
+  assert.match(src, /type:\s*'spring'/);
+  assert.match(src, /transformOrigin:\s*isMine\s*\?\s*'bottom right'\s*:\s*'bottom left'/);
+  assert.match(src, /x:\s*isMine\s*\?\s*12\s*:\s*-12/);
 });

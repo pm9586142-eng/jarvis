@@ -223,6 +223,104 @@ class MessagesUiRobolectricTest {
     }
 
     @Test
+    fun `ChatThreadPane animates newly appended sent and received bubbles without breaking visibility`() {
+        val conv = MessagingConversation(
+            id = "dm_me_peer1",
+            type = "DIRECT",
+            participantUids = listOf("me", "peer1"),
+            participantProfiles = mapOf(
+                "me" to ParticipantSummary("Rahul Sharma"),
+                "peer1" to ParticipantSummary("Priya Verma")
+            )
+        )
+        val initialSent = MessagingChatMessage(
+            id = "m_init",
+            conversationId = conv.id,
+            senderUid = "me",
+            senderName = "Rahul Sharma",
+            recipientUid = "peer1",
+            type = MessagingMessageType.TEXT,
+            text = "Initial sent bubble",
+            clientCreatedAtMillis = 1_700_000_000_000L
+        )
+        val messagesState = androidx.compose.runtime.mutableStateOf(listOf(initialSent))
+
+        composeTestRule.setContent {
+            MessagesThemeProvider(preference = MessagingThemePreference.DARK) {
+                ChatThreadPane(
+                    conversation = conv,
+                    allConversations = listOf(conv),
+                    messages = messagesState.value,
+                    hasMoreMessages = false,
+                    isLoadingOlderMessages = false,
+                    inChatSearchQuery = "",
+                    stagedAttachment = null,
+                    myUid = "me",
+                    peerProfile = MessagingPublicProfile(uid = "peer1", displayName = "Priya Verma", online = true, lastHeartbeatAtMillis = System.currentTimeMillis()),
+                    typingUsers = emptyList(),
+                    blockedUsers = emptyList(),
+                    uploadProgress = null,
+                    isRecordingVoiceNote = false,
+                    recordingDurationSec = 0,
+                    playingAudioMessageId = null,
+                    showBackButton = true,
+                    onBack = {},
+                    onLoadOlderMessages = {},
+                    onInChatSearchChanged = {},
+                    onSendText = { _, _ -> },
+                    onTypingChanged = {},
+                    onStageAttachment = { _, _ -> },
+                    onClearStagedAttachment = {},
+                    onSendStagedAttachment = { _, _ -> },
+                    onOpenVerifiedAttachment = { _, _ -> },
+                    onStartVoiceRecord = {},
+                    onStopAndSendVoiceRecord = {},
+                    onCancelVoiceRecord = {},
+                    onToggleAudioPlayback = { _, _ -> },
+                    onEditMessage = { _, _ -> },
+                    onDeleteMessage = { _, _ -> },
+                    onToggleReaction = { _, _ -> },
+                    onForwardMessage = { _, _ -> },
+                    onStartCall = {},
+                    onBlockUser = { _, _ -> },
+                    onUnblockUser = {},
+                    onReportUser = {}
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        val incomingReply = MessagingChatMessage(
+            id = "m_rx_new",
+            conversationId = conv.id,
+            senderUid = "peer1",
+            senderName = "Priya Verma",
+            recipientUid = "me",
+            type = MessagingMessageType.TEXT,
+            text = "Received reply bubble",
+            clientCreatedAtMillis = 1_700_000_005_000L
+        )
+        val outgoingFollowup = MessagingChatMessage(
+            id = "m_tx_new",
+            conversationId = conv.id,
+            senderUid = "me",
+            senderName = "Rahul Sharma",
+            recipientUid = "peer1",
+            type = MessagingMessageType.TEXT,
+            text = "Sent follow-up bubble",
+            clientCreatedAtMillis = 1_700_000_010_000L
+        )
+        composeTestRule.runOnIdle {
+            messagesState.value = listOf(initialSent, incomingReply, outgoingFollowup)
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("message_bubble_m_init").assertExists()
+        composeTestRule.onNodeWithTag("message_bubble_m_rx_new").assertExists()
+        composeTestRule.onNodeWithTag("message_bubble_m_tx_new").assertExists()
+    }
+
+    @Test
     fun `MessagesSettingsPane displays profile header and all 7 setting sections`() {
         composeTestRule.setContent {
             MessagesThemeProvider(preference = MessagingThemePreference.DARK) {

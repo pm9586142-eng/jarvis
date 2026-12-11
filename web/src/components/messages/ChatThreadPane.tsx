@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { motion } from 'framer-motion';
 import {
   ArrowLeft,
   Ban,
@@ -208,6 +209,12 @@ export const ChatThreadPane: React.FC<ChatThreadPaneProps> = ({
   const audioInputRef = useRef<HTMLInputElement | null>(null);
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
   const typingTimeoutRef = useRef<number | null>(null);
+  const seenMessageIdsRef = useRef<Set<string>>(new Set());
+  const seenConversationIdRef = useRef<string>(conversation.id);
+  if (seenConversationIdRef.current !== conversation.id) {
+    seenConversationIdRef.current = conversation.id;
+    seenMessageIdsRef.current.clear();
+  }
 
   const peerUid = useMemo(
     () => conversation.participantUids.find((u) => u !== myUid) || '',
@@ -246,6 +253,12 @@ export const ChatThreadPane: React.FC<ChatThreadPaneProps> = ({
       messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
     }
   }, [visibleMessages.length, conversation.id, inChatSearch]);
+
+  useEffect(() => {
+    visibleMessages.forEach((m) => {
+      seenMessageIdsRef.current.add(m.id);
+    });
+  }, [conversation.id, visibleMessages]);
 
   useEffect(() => {
     return () => {
@@ -822,6 +835,12 @@ export const ChatThreadPane: React.FC<ChatThreadPaneProps> = ({
             }
 
             const isMine = msg.senderUid === myUid;
+            const shouldAnimate = !seenMessageIdsRef.current.has(msg.id);
+            const isInitialBatch = seenMessageIdsRef.current.size === 0;
+            const tailDistance = isInitialBatch
+              ? Math.min(5, Math.max(0, visibleMessages.length - 1 - idx))
+              : 0;
+            const entryDelaySec = tailDistance * 0.014;
             const timeLabel = new Date(msg.clientCreatedAtMillis).toLocaleTimeString([], {
               hour: '2-digit',
               minute: '2-digit',
@@ -836,7 +855,40 @@ export const ChatThreadPane: React.FC<ChatThreadPaneProps> = ({
                   data-bubble-direction={isMine ? 'outgoing' : 'incoming'}
                   className={`flex flex-col ${isMine ? 'items-end' : 'items-start'}`}
                 >
-                  <div className="max-w-[82%] sm:max-w-[68%]">
+                  <motion.div
+                    initial={
+                      shouldAnimate
+                        ? {
+                            opacity: 0,
+                            x: isMine ? 12 : -12,
+                            y: isMine ? 10 : 8,
+                            scale: isMine ? 0.94 : 0.95,
+                          }
+                        : false
+                    }
+                    animate={{ opacity: 1, x: 0, y: 0, scale: 1 }}
+                    transition={
+                      isMine
+                        ? {
+                            type: 'spring',
+                            stiffness: 480,
+                            damping: 28,
+                            mass: 0.78,
+                            delay: entryDelaySec,
+                            opacity: { duration: 0.15, delay: entryDelaySec },
+                          }
+                        : {
+                            type: 'spring',
+                            stiffness: 400,
+                            damping: 30,
+                            mass: 0.84,
+                            delay: entryDelaySec,
+                            opacity: { duration: 0.18, delay: entryDelaySec },
+                          }
+                    }
+                    style={{ transformOrigin: isMine ? 'bottom right' : 'bottom left' }}
+                    className="max-w-[82%] sm:max-w-[68%]"
+                  >
                     <div
                       onClick={() =>
                         setActiveMsgMenuId((prev) => (prev === msg.id ? null : msg.id))
@@ -1079,7 +1131,7 @@ export const ChatThreadPane: React.FC<ChatThreadPaneProps> = ({
                         </div>
                       </div>
                     )}
-                  </div>
+                  </motion.div>
                 </div>
               </React.Fragment>
             );

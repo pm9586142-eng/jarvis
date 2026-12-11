@@ -1512,7 +1512,7 @@ private fun AnimatedChatBubbleEntry(
             }
             alphaProgress.animateTo(
                 targetValue = 1f,
-                animationSpec = tween(durationMillis = if (isMine) 160 else 200)
+                animationSpec = tween(durationMillis = if (isMine) 150 else 180)
             )
         }
     }
@@ -1525,15 +1525,15 @@ private fun AnimatedChatBubbleEntry(
             springProgress.animateTo(
                 targetValue = 1f,
                 animationSpec = spring(
-                    dampingRatio = if (isSystemPill) 0.80f else if (isMine) 0.68f else 0.74f,
-                    stiffness = if (isSystemPill) Spring.StiffnessMedium else if (isMine) 480f else 360f
+                    dampingRatio = if (isSystemPill) 0.84f else if (isMine) 0.76f else 0.82f,
+                    stiffness = if (isSystemPill) Spring.StiffnessMedium else if (isMine) 520f else 420f
                 )
             )
         }
     }
 
     val motionVal = springProgress.value
-    val startScale = if (isSystemPill) 0.94f else if (isMine) 0.90f else 0.92f
+    val startScale = if (isSystemPill) 0.96f else if (isMine) 0.94f else 0.95f
     val scale = startScale + ((1f - startScale) * motionVal)
 
     Box(
@@ -1542,13 +1542,13 @@ private fun AnimatedChatBubbleEntry(
             .graphicsLayer {
                 val offsetX = when {
                     isSystemPill -> 0f
-                    isMine -> 16.dp.toPx() * (1f - motionVal)
-                    else -> (-20).dp.toPx() * (1f - motionVal)
+                    isMine -> 12.dp.toPx() * (1f - motionVal)
+                    else -> (-12).dp.toPx() * (1f - motionVal)
                 }
                 val offsetY = when {
-                    isSystemPill -> 8.dp.toPx() * (1f - motionVal)
-                    isMine -> 18.dp.toPx() * (1f - motionVal)
-                    else -> 12.dp.toPx() * (1f - motionVal)
+                    isSystemPill -> 6.dp.toPx() * (1f - motionVal)
+                    isMine -> 10.dp.toPx() * (1f - motionVal)
+                    else -> 8.dp.toPx() * (1f - motionVal)
                 }
                 alpha = alphaProgress.value.coerceIn(0f, 1f)
                 scaleX = scale
