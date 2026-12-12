@@ -6,13 +6,18 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.preferences.CoreVisualMode
+import com.example.data.preferences.JarvisPreferencesRepository
+import com.example.data.preferences.QuickActionType
+import com.example.data.preferences.QuickCommandAction
 import com.example.ui.JarvisViewModel
 import com.example.ui.ScreenDestination
 import com.example.ui.screens.MainDashboardScreen
 import com.example.ui.theme.JarvisTheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -82,5 +87,102 @@ class CommandCenterDashboardTest {
         val app = ApplicationProvider.getApplicationContext<Application>()
         val vm = JarvisViewModel(app)
         assertEquals(CoreVisualMode.ARC_REACTOR, vm.userPreferences.value.coreVisualMode)
+    }
+
+    @Test
+    fun `CommandCenterQuickActionBar renders in Command Center and executes quick action navigation`() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val vm = JarvisViewModel(app)
+
+        composeTestRule.mainClock.autoAdvance = false
+        composeTestRule.setContent {
+            JarvisTheme {
+                MainDashboardScreen(viewModel = vm)
+            }
+        }
+        composeTestRule.mainClock.advanceTimeBy(300)
+
+        composeTestRule.onNodeWithTag("command_center_quick_actions_bar").assertExists()
+        composeTestRule.onNodeWithTag("quick_action_customize_btn").assertExists()
+        composeTestRule.onNodeWithTag("quick_action_chip_qa_briefing").assertExists()
+        composeTestRule.onNodeWithTag("quick_action_chip_qa_voice").assertExists()
+
+        // Clicking a NAVIGATE quick action routes directly to that screen
+        composeTestRule.onNodeWithTag("quick_action_chip_qa_voice").performClick()
+        composeTestRule.mainClock.advanceTimeBy(150)
+        assertEquals(ScreenDestination.VOICE_HUD, vm.currentScreen.value)
+    }
+
+    @Test
+    fun `CommandCenterQuickActionBar customizer dialog adds new custom quick command`() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val vm = JarvisViewModel(app)
+
+        composeTestRule.setContent {
+            JarvisTheme {
+                val prefs = vm.userPreferences.value
+                com.example.ui.components.CommandCenterQuickActionBar(
+                    actions = prefs.quickActions,
+                    onExecuteAction = { vm.executeQuickAction(it) },
+                    onSaveActions = { vm.updateQuickActions(it) },
+                    onResetDefaults = { vm.resetQuickActions() }
+                )
+            }
+        }
+
+        composeTestRule.onNodeWithTag("quick_action_customize_btn").performClick()
+        composeTestRule.onNodeWithTag("quick_actions_customizer_dialog").assertExists()
+
+        composeTestRule.onNodeWithTag("quick_action_label_input").performTextInput("Morning Standup")
+        composeTestRule.onNodeWithTag("quick_action_value_input").performTextInput("Prepare my daily standup points")
+        composeTestRule.onNodeWithTag("quick_action_save_btn").performClick()
+
+        assertTrue(vm.userPreferences.value.quickActions.any { it.label == "Morning Standup" })
+
+        composeTestRule.onNodeWithTag("quick_action_done_btn").performClick()
+        composeTestRule.onNodeWithTag("quick_actions_customizer_dialog").assertDoesNotExist()
+    }
+
+    @Test
+    fun `JarvisViewModel supports adding, editing, reordering, removing, and resetting quick actions with JSON round-trip`() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val vm = JarvisViewModel(app)
+
+        val initialCount = vm.userPreferences.value.quickActions.size
+        assertTrue(initialCount >= 4)
+
+        vm.addQuickAction(
+            label = "Standup Summary",
+            type = QuickActionType.PROMPT,
+            value = "Summarize my tasks for standup",
+            iconKey = "spark"
+        )
+        val afterAdd = vm.userPreferences.value.quickActions
+        assertEquals(initialCount + 1, afterAdd.size)
+        val added = afterAdd.last()
+        assertEquals("Standup Summary", added.label)
+
+        // Edit
+        vm.updateQuickAction(added.copy(label = "Team Standup"))
+        assertTrue(vm.userPreferences.value.quickActions.any { it.id == added.id && it.label == "Team Standup" })
+
+        // Reorder up by 1
+        val prevIdx = vm.userPreferences.value.quickActions.indexOfFirst { it.id == added.id }
+        vm.moveQuickAction(added.id, -1)
+        val newIdx = vm.userPreferences.value.quickActions.indexOfFirst { it.id == added.id }
+        assertEquals(prevIdx - 1, newIdx)
+
+        // JSON serialization round-trip preserves exact actions
+        val encoded = JarvisPreferencesRepository.encodeQuickActionsJson(vm.userPreferences.value.quickActions)
+        val decoded = JarvisPreferencesRepository.parseQuickActionsJson(encoded)
+        assertEquals(vm.userPreferences.value.quickActions, decoded)
+
+        // Remove
+        vm.removeQuickAction(added.id)
+        assertFalse(vm.userPreferences.value.quickActions.any { it.id == added.id })
+
+        // Reset defaults
+        vm.resetQuickActions()
+        assertEquals(JarvisPreferencesRepository.DEFAULT_QUICK_ACTIONS, vm.userPreferences.value.quickActions)
     }
 }

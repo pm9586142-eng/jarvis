@@ -35,6 +35,7 @@ import {
 } from '../services/dailySummary';
 import { AMReactor, AMReactorState, AMReactorSubsystemArc } from '../components/AMReactor';
 import { CommandCenterBottomBar } from '../components/CommandCenterBottomBar';
+import { CommandCenterQuickActionBar } from '../components/CommandCenterQuickActionBar';
 import {
   LiveIntelligenceFeedPanel,
   LlmStatusPanel,
@@ -46,7 +47,9 @@ import { DashboardLayoutMode } from '../components/HeaderHud';
 import { HologramSphere3D } from '../components/HologramSphere3D';
 import { QuantumCoreCanvas } from '../components/QuantumCoreCanvas';
 import type { PendingChatAttachment } from './ChatView';
+import { openApprovedWebsiteSafely } from '../services/automation';
 import { formatJoinedDate } from '../services/authClient';
+import { DEFAULT_QUICK_ACTIONS } from '../services/storage';
 import {
   ActiveEngineAttribution,
   AgentCollaborationLog,
@@ -60,6 +63,7 @@ import {
   DailyBriefingData,
   MemoryItem,
   NoteItem,
+  QuickActionItem,
   ScreenId,
   SecurityLogItem,
   SecurityReport,
@@ -163,6 +167,8 @@ interface DashboardViewProps {
   onAddQuickTask: (title: string, priority: TaskItem['priority']) => void;
   onToggleTask: (id: string) => void;
   onRunWorkflow: () => void;
+  quickActions?: QuickActionItem[];
+  onUpdateQuickActions?: (next: QuickActionItem[]) => void;
   currentUser?: AmAiUserProfile | null;
   onOpenAuthModal?: () => void;
   onLogout?: () => Promise<void> | void;
@@ -221,12 +227,15 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   onAddQuickTask,
   onToggleTask,
   onRunWorkflow,
+  quickActions,
+  onUpdateQuickActions,
   currentUser = null,
   onOpenAuthModal,
   onLogout,
 }) => {
   const [now, setNow] = useState(() => new Date());
   const [localCenterVisual, setLocalCenterVisual] = useState<CenterCoreVisualMode>(centerCoreVisualMode);
+  const [localQuickActions, setLocalQuickActions] = useState<QuickActionItem[]>(DEFAULT_QUICK_ACTIONS);
   const [commandInput, setCommandInput] = useState('');
   const [pendingAttachment, setPendingAttachment] = useState<PendingChatAttachment | null>(null);
   const [attachmentError, setAttachmentError] = useState<string | null>(null);
@@ -236,6 +245,42 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const [focusActive, setFocusActive] = useState(false);
   const [focusSecondsLeft, setFocusSecondsLeft] = useState(600);
   const [actionToast, setActionToast] = useState<string | null>(null);
+
+  const resolvedQuickActions = quickActions ?? localQuickActions;
+  const handleQuickActionsChange = (next: QuickActionItem[]) => {
+    if (onUpdateQuickActions) {
+      onUpdateQuickActions(next);
+    } else {
+      setLocalQuickActions(next);
+    }
+  };
+
+  const showQuickToast = (msg: string) => {
+    setActionToast(msg);
+    window.setTimeout(() => {
+      setActionToast((curr) => (curr === msg ? null : curr));
+    }, 3800);
+  };
+
+  const handleExecuteQuickAction = (action: QuickActionItem) => {
+    if (action.type === 'WEBSITE') {
+      const res = openApprovedWebsiteSafely(action.value);
+      if (res.opened) {
+        showQuickToast(`Opened ${action.label} in a new tab`);
+      } else if (res.error) {
+        showQuickToast(res.error);
+      }
+      return;
+    }
+    if (action.type === 'NAVIGATE') {
+      onNavigate(action.value as ScreenId);
+      return;
+    }
+    if (onSubmitCommand) {
+      onSubmitCommand(action.value);
+      showQuickToast(`Dispatched: ${action.label}`);
+    }
+  };
 
   useEffect(() => {
     if (!focusActive) return;
@@ -912,6 +957,25 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               );
             })}
           </div>
+
+          {/* 4b. CUSTOMIZABLE QUICK COMMANDS BAR */}
+          <CommandCenterQuickActionBar
+            quickActions={resolvedQuickActions}
+            onExecuteQuickAction={handleExecuteQuickAction}
+            onUpdateQuickActions={handleQuickActionsChange}
+            variant="cosmic"
+          />
+
+          {actionToast && (
+            <div
+              role="status"
+              aria-live="polite"
+              className="px-4 py-2 rounded-xl bg-[#081329]/95 border border-cyan-400/60 shadow-[0_0_20px_rgba(6,182,212,0.3)] text-cyan-200 font-mono-hud text-xs flex items-center gap-2"
+            >
+              <Sparkles className="w-3.5 h-3.5 text-cyan-300 shrink-0" />
+              <span>{actionToast}</span>
+            </div>
+          )}
         </main>
 
         {/* 5. COMPACT SINGLE-ROW SYSTEM STATUS BAR (Real State Only) */}
@@ -1513,6 +1577,13 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               </button>
             </div>
           </div>
+
+          <CommandCenterQuickActionBar
+            quickActions={resolvedQuickActions}
+            onExecuteQuickAction={handleExecuteQuickAction}
+            onUpdateQuickActions={handleQuickActionsChange}
+            variant="classic"
+          />
         </div>
 
         {layoutMode !== 'focus' && (

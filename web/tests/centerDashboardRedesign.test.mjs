@@ -73,3 +73,28 @@ test('SidebarNav uses streamlined 8 primary navigation items plus collapsible Su
   assert.match(sidebarSrc, /nav-subsystems-toggle/);
   assert.match(sidebarSrc, /Powered by AM AI/);
 });
+
+test('Command Center includes customizable quick action bar synced with App settings', () => {
+  const dashboardSrc = readWebFile('src/views/DashboardView.tsx');
+  const appSrc = readWebFile('src/App.tsx');
+  const barSrc = readWebFile('src/components/CommandCenterQuickActionBar.tsx');
+  const storageSrc = readWebFile('src/services/storage.ts');
+
+  assert.match(storageSrc, /export const DEFAULT_QUICK_ACTIONS/);
+  assert.match(appSrc, /quickActions=\{settings\.quickActions \|\| \[\]\}/);
+  assert.match(appSrc, /onUpdateQuickActions=/);
+  assert.match(dashboardSrc, /CommandCenterQuickActionBar/);
+  assert.match(dashboardSrc, /handleExecuteQuickAction/);
+
+  assert.match(barSrc, /data-testid="command-center-quick-actions-bar"/);
+  assert.match(barSrc, /data-testid="quick-actions-customize-btn"/);
+  assert.match(barSrc, /data-testid="quick-actions-customizer-modal"/);
+  assert.match(barSrc, /data-testid="quick-action-label-input"/);
+  assert.match(barSrc, /data-testid="quick-action-type-select"/);
+  assert.match(barSrc, /data-testid="quick-action-value-input"/);
+  assert.match(barSrc, /data-testid="quick-action-save-btn"/);
+  assert.match(barSrc, /data-testid="quick-action-reset-btn"/);
+  assert.match(barSrc, /requiresUserConfirmation/);
+  assert.match(barSrc, /validateSafeWebUrl/);
+});
+

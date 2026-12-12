@@ -49,6 +49,8 @@ import com.example.data.preferences.HudThemePreset
 import com.example.data.preferences.JarvisAccentTheme
 import com.example.data.preferences.JarvisPreferencesRepository
 import com.example.data.preferences.JarvisUserPreferences
+import com.example.data.preferences.QuickActionType
+import com.example.data.preferences.QuickCommandAction
 import com.example.data.sync.CloudSyncStatus
 import com.example.data.sync.CloudSyncUiState
 import com.example.data.sync.DeferredSyncWorker
@@ -259,6 +261,7 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
 
     private val _pendingPowerSaving = MutableStateFlow<Boolean?>(null)
     private val _pendingReducedMotion = MutableStateFlow<Boolean?>(null)
+    private val _pendingQuickActions = MutableStateFlow<List<QuickCommandAction>?>(null)
 
     private val _userPreferences = MutableStateFlow(JarvisUserPreferences())
     val userPreferences: StateFlow<JarvisUserPreferences> = _userPreferences.asStateFlow()
@@ -279,7 +282,8 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
             preferencesRepo.preferencesFlow.collect { stored ->
                 _userPreferences.value = stored.copy(
                     powerSaving = _pendingPowerSaving.value ?: stored.powerSaving,
-                    reducedMotion = _pendingReducedMotion.value ?: stored.reducedMotion
+                    reducedMotion = _pendingReducedMotion.value ?: stored.reducedMotion,
+                    quickActions = _pendingQuickActions.value ?: stored.quickActions
                 )
             }
         }
@@ -1529,6 +1533,103 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
             preferencesRepo.setReducedMotion(enabled)
             if (_pendingReducedMotion.value == enabled) {
                 _pendingReducedMotion.value = null
+            }
+        }
+    }
+
+    fun updateQuickActions(actions: List<QuickCommandAction>) {
+        val sanitized = actions.mapIndexed { idx, action ->
+            action.copy(
+                id = action.id.trim().ifBlank { "qa_${System.currentTimeMillis()}_$idx" },
+                label = action.label.trim().take(48),
+                value = action.value.trim(),
+                iconKey = action.iconKey.trim().ifBlank { "bolt" }
+            )
+        }.filter { it.label.isNotBlank() && it.value.isNotBlank() }
+
+        _pendingQuickActions.value = sanitized
+        _userPreferences.value = _userPreferences.value.copy(quickActions = sanitized)
+        viewModelScope.launch {
+            preferencesRepo.setQuickActions(sanitized)
+            if (_pendingQuickActions.value == sanitized) {
+                _pendingQuickActions.value = null
+            }
+        }
+    }
+
+    fun addQuickAction(
+        label: String,
+        type: QuickActionType,
+        value: String,
+        iconKey: String = "bolt"
+    ) {
+        val cleanLabel = label.trim().take(48)
+        val cleanValue = value.trim()
+        if (cleanLabel.isBlank() || cleanValue.isBlank()) return
+        val newItem = QuickCommandAction(
+            id = "qa_${System.currentTimeMillis()}_${(100..999).random()}",
+            label = cleanLabel,
+            type = type,
+            value = cleanValue,
+            iconKey = iconKey.ifBlank { if (type == QuickActionType.NAVIGATE) "compass" else "bolt" }
+        )
+        updateQuickActions(_userPreferences.value.quickActions + newItem)
+    }
+
+    fun updateQuickAction(updated: QuickCommandAction) {
+        val current = _userPreferences.value.quickActions
+        val next = current.map { existing ->
+            if (existing.id == updated.id) updated else existing
+        }
+        updateQuickActions(next)
+    }
+
+    fun removeQuickAction(id: String) {
+        val next = _userPreferences.value.quickActions.filterNot { it.id == id }
+        updateQuickActions(next)
+    }
+
+    fun moveQuickAction(id: String, delta: Int) {
+        val current = _userPreferences.value.quickActions.toMutableList()
+        val index = current.indexOfFirst { it.id == id }
+        if (index < 0) return
+        val target = (index + delta).coerceIn(0, current.lastIndex)
+        if (target == index) return
+        val item = current.removeAt(index)
+        current.add(target, item)
+        updateQuickActions(current)
+    }
+
+    fun resetQuickActions() {
+        val defaults = JarvisPreferencesRepository.DEFAULT_QUICK_ACTIONS
+        _pendingQuickActions.value = defaults
+        _userPreferences.value = _userPreferences.value.copy(quickActions = defaults)
+        viewModelScope.launch {
+            preferencesRepo.resetQuickActions()
+            if (_pendingQuickActions.value == defaults) {
+                _pendingQuickActions.value = null
+            }
+        }
+    }
+
+    fun executeQuickAction(action: QuickCommandAction): String {
+        return when (action.type) {
+            QuickActionType.NAVIGATE -> {
+                val target = ScreenDestination.entries.find {
+                    it.name.equals(action.value.trim(), ignoreCase = true)
+                }
+                if (target != null) {
+                    navigateTo(target)
+                    "Opened ${action.label}"
+                } else {
+                    navigateTo(ScreenDestination.CHAT)
+                    "Opened Chat for ${action.label}"
+                }
+            }
+            QuickActionType.PROMPT -> {
+                sendMessage(action.value)
+                navigateTo(ScreenDestination.CHAT)
+                "Dispatched: ${action.label}"
             }
         }
     }

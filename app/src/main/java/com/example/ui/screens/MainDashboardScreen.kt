@@ -129,6 +129,7 @@ import com.example.ui.components.AmReactor12SectorCanvas
 import com.example.ui.components.CockpitTopStrip
 import com.example.ui.components.CommandCenterBottomBar
 import com.example.ui.components.CommandCenterDrawerContent
+import com.example.ui.components.CommandCenterQuickActionBar
 import com.example.ui.components.CommandNotificationsDialog
 import com.example.ui.components.CommandSearchDialog
 import com.example.ui.components.CosmicHudThemeAndLayoutBar
@@ -577,6 +578,20 @@ fun MainDashboardScreen(viewModel: JarvisViewModel) {
                                 onOpenBrowser = { viewModel.navigateTo(ScreenDestination.AUTOMATION_HUB) },
                                 onOpenMemory = { viewModel.navigateTo(ScreenDestination.MEMORY_VAULT) },
                                 onOpenTasks = { viewModel.navigateTo(ScreenDestination.PRODUCTIVITY) }
+                            )
+
+                            // 4b. Customizable Quick Commands Bar
+                            CommandCenterQuickActionBar(
+                                actions = userPrefs.quickActions,
+                                onExecuteAction = { action ->
+                                    actionToast = viewModel.executeQuickAction(action)
+                                },
+                                onSaveActions = { updated ->
+                                    viewModel.updateQuickActions(updated)
+                                },
+                                onResetDefaults = {
+                                    viewModel.resetQuickActions()
+                                }
                             )
 
                             Spacer(modifier = Modifier.weight(1f, fill = false))
@@ -1629,6 +1644,12 @@ private fun ClassicDashboardLayout(
                                 onStartVoiceChat = { viewModel.navigateTo(ScreenDestination.VOICE_HUD) },
                                 onRunWorkflow = { viewModel.navigateTo(ScreenDestination.MULTI_AGENT) }
                             )
+                            CommandCenterQuickActionBar(
+                                actions = userPrefs.quickActions,
+                                onExecuteAction = { action -> viewModel.executeQuickAction(action) },
+                                onSaveActions = { updated -> viewModel.updateQuickActions(updated) },
+                                onResetDefaults = { viewModel.resetQuickActions() }
+                            )
                             LiveIntelligenceFeedPanel(
                                 conversations = conversations,
                                 securityLogs = securityLogs,
@@ -1677,6 +1698,12 @@ private fun ClassicDashboardLayout(
                         onOpenCalendar = { viewModel.navigateTo(ScreenDestination.PRODUCTIVITY) },
                         onStartVoiceChat = { viewModel.navigateTo(ScreenDestination.VOICE_HUD) },
                         onRunWorkflow = { viewModel.navigateTo(ScreenDestination.MULTI_AGENT) }
+                    )
+                    CommandCenterQuickActionBar(
+                        actions = userPrefs.quickActions,
+                        onExecuteAction = { action -> viewModel.executeQuickAction(action) },
+                        onSaveActions = { updated -> viewModel.updateQuickActions(updated) },
+                        onResetDefaults = { viewModel.resetQuickActions() }
                     )
                     SystemMonitorAndroidPanel(
                         telemetry = telemetry,

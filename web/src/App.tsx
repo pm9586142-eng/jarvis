@@ -5767,6 +5767,10 @@ export const App: React.FC = () => {
                 )
               }
               onRunWorkflow={() => navigateTo('multi_agent', { navKey: 'workflows' })}
+              quickActions={settings.quickActions || []}
+              onUpdateQuickActions={(next) =>
+                setSettings((prev) => ({ ...prev, quickActions: next }))
+              }
             />
           )}
 

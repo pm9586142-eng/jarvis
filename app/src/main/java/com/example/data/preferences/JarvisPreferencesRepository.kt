@@ -17,6 +17,8 @@ import com.example.ai.AndroidAiRoutingMode
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.map
+import org.json.JSONArray
+import org.json.JSONObject
 import java.io.IOException
 
 private val Context.jarvisDataStore: DataStore<Preferences> by preferencesDataStore(name = "jarvis_settings")
@@ -146,6 +148,25 @@ enum class CoreVisualMode(val key: String, val label: String) {
     }
 }
 
+enum class QuickActionType(val key: String, val label: String) {
+    PROMPT("PROMPT", "AI Command"),
+    NAVIGATE("NAVIGATE", "Open Screen");
+
+    companion object {
+        fun fromKey(value: String?): QuickActionType =
+            entries.find { it.key.equals(value, ignoreCase = true) || it.name.equals(value, ignoreCase = true) }
+                ?: PROMPT
+    }
+}
+
+data class QuickCommandAction(
+    val id: String,
+    val label: String,
+    val type: QuickActionType,
+    val value: String,
+    val iconKey: String = "bolt"
+)
+
 data class JarvisUserPreferences(
     val language: JarvisLanguage = JarvisLanguage.ENGLISH,
     val defaultAgent: JarvisAgent = JarvisAgent.JARVIS_PRIME,
@@ -175,7 +196,8 @@ data class JarvisUserPreferences(
     val weatherLatitude: Double = JarvisPreferencesRepository.DEFAULT_WEATHER_LAT,
     val weatherLongitude: Double = JarvisPreferencesRepository.DEFAULT_WEATHER_LON,
     val powerSaving: Boolean = false,
-    val reducedMotion: Boolean = false
+    val reducedMotion: Boolean = false,
+    val quickActions: List<QuickCommandAction> = JarvisPreferencesRepository.DEFAULT_QUICK_ACTIONS
 )
 
 class JarvisPreferencesRepository(context: Context) {
@@ -227,7 +249,8 @@ class JarvisPreferencesRepository(context: Context) {
                 weatherLatitude = prefs[KEY_WEATHER_LAT] ?: DEFAULT_WEATHER_LAT,
                 weatherLongitude = prefs[KEY_WEATHER_LON] ?: DEFAULT_WEATHER_LON,
                 powerSaving = prefs[KEY_POWER_SAVING] ?: false,
-                reducedMotion = prefs[KEY_REDUCED_MOTION] ?: false
+                reducedMotion = prefs[KEY_REDUCED_MOTION] ?: false,
+                quickActions = parseQuickActionsJson(prefs[KEY_QUICK_ACTIONS_JSON])
             )
         }
 
@@ -343,10 +366,106 @@ class JarvisPreferencesRepository(context: Context) {
         dataStore.edit { it[KEY_REDUCED_MOTION] = enabled }
     }
 
+    suspend fun setQuickActions(actions: List<QuickCommandAction>) {
+        val sanitized = actions.mapIndexed { idx, action ->
+            action.copy(
+                id = action.id.trim().ifBlank { "qa_${System.currentTimeMillis()}_$idx" },
+                label = action.label.trim().take(48),
+                value = action.value.trim(),
+                iconKey = action.iconKey.trim().ifBlank { "bolt" }
+            )
+        }.filter { it.label.isNotBlank() && it.value.isNotBlank() }
+        dataStore.edit { it[KEY_QUICK_ACTIONS_JSON] = encodeQuickActionsJson(sanitized) }
+    }
+
+    suspend fun resetQuickActions() {
+        dataStore.edit { it.remove(KEY_QUICK_ACTIONS_JSON) }
+    }
+
     companion object {
         const val DEFAULT_WEATHER_CITY = "Surat, India"
         const val DEFAULT_WEATHER_LAT = 21.1702
         const val DEFAULT_WEATHER_LON = 72.8311
+
+        val DEFAULT_QUICK_ACTIONS: List<QuickCommandAction> = listOf(
+            QuickCommandAction(
+                id = "qa_briefing",
+                label = "Daily Briefing",
+                type = QuickActionType.PROMPT,
+                value = "Give me a concise executive briefing covering my pending tasks, security status, and top priorities for today.",
+                iconKey = "spark"
+            ),
+            QuickCommandAction(
+                id = "qa_focus",
+                label = "Focus Plan",
+                type = QuickActionType.PROMPT,
+                value = "Build a focused 25-minute execution plan from my current tasks.",
+                iconKey = "bolt"
+            ),
+            QuickCommandAction(
+                id = "qa_voice",
+                label = "Voice HUD",
+                type = QuickActionType.NAVIGATE,
+                value = "VOICE_HUD",
+                iconKey = "mic"
+            ),
+            QuickCommandAction(
+                id = "qa_security",
+                label = "Security Scan",
+                type = QuickActionType.NAVIGATE,
+                value = "SECURITY",
+                iconKey = "shield"
+            ),
+            QuickCommandAction(
+                id = "qa_research",
+                label = "Research",
+                type = QuickActionType.NAVIGATE,
+                value = "RESEARCH_STUDIO",
+                iconKey = "search"
+            )
+        )
+
+        fun encodeQuickActionsJson(actions: List<QuickCommandAction>): String {
+            val array = JSONArray()
+            actions.forEach { item ->
+                val obj = JSONObject()
+                obj.put("id", item.id)
+                obj.put("label", item.label)
+                obj.put("type", item.type.key)
+                obj.put("value", item.value)
+                obj.put("iconKey", item.iconKey)
+                array.put(obj)
+            }
+            return array.toString()
+        }
+
+        fun parseQuickActionsJson(raw: String?): List<QuickCommandAction> {
+            if (raw == null) return DEFAULT_QUICK_ACTIONS
+            if (raw.isBlank()) return DEFAULT_QUICK_ACTIONS
+            return runCatching {
+                val arr = JSONArray(raw)
+                val out = mutableListOf<QuickCommandAction>()
+                for (i in 0 until arr.length()) {
+                    val obj = arr.optJSONObject(i) ?: continue
+                    val id = obj.optString("id").trim().ifBlank { "qa_$i" }
+                    val label = obj.optString("label").trim()
+                    val value = obj.optString("value").trim()
+                    if (label.isBlank() || value.isBlank()) continue
+                    val type = QuickActionType.fromKey(obj.optString("type"))
+                    val iconKey = obj.optString("iconKey").trim().ifBlank { "bolt" }
+                    out.add(
+                        QuickCommandAction(
+                            id = id,
+                            label = label,
+                            type = type,
+                            value = value,
+                            iconKey = iconKey
+                        )
+                    )
+                }
+                out
+            }.getOrElse { DEFAULT_QUICK_ACTIONS }
+        }
 
         private val KEY_LANGUAGE = stringPreferencesKey("language")
         private val KEY_DEFAULT_AGENT = stringPreferencesKey("default_agent")
@@ -377,5 +496,6 @@ class JarvisPreferencesRepository(context: Context) {
         private val KEY_WEATHER_LON = doublePreferencesKey("weather_lon")
         private val KEY_POWER_SAVING = booleanPreferencesKey("power_saving")
         private val KEY_REDUCED_MOTION = booleanPreferencesKey("reduced_motion")
+        private val KEY_QUICK_ACTIONS_JSON = stringPreferencesKey("custom_quick_actions_json")
     }
 }
