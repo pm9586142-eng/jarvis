@@ -85,7 +85,9 @@ const VoiceNoteBubblePlayer: React.FC<{
   durationMs?: number;
   isMine: boolean;
   isDark: boolean;
-}> = ({ url, durationMs, isMine, isDark }) => {
+  avatarUrl?: string;
+  senderInitials?: string;
+}> = ({ url, durationMs, isMine, isDark, avatarUrl, senderInitials = 'AM' }) => {
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const [playing, setPlaying] = useState(false);
   const [progress, setProgress] = useState(0);
@@ -105,10 +107,10 @@ const VoiceNoteBubblePlayer: React.FC<{
     }
   };
 
-  const bars = [35, 65, 90, 50, 80, 45, 95, 70, 40, 85, 60, 75, 50, 88, 62, 40];
+  const bars = [32, 62, 92, 48, 84, 44, 96, 70, 38, 88, 58, 78, 52, 90, 64, 42, 72, 46];
 
   return (
-    <div className="flex items-center gap-2.5 min-w-[205px] py-1">
+    <div className="flex items-center gap-2.5 min-w-[230px] py-1">
       <audio
         ref={audioRef}
         src={url}
@@ -134,12 +136,12 @@ const VoiceNoteBubblePlayer: React.FC<{
           toggle();
         }}
         aria-label={playing ? 'Pause audio message' : 'Play audio message'}
-        className="w-9 h-9 rounded-full bg-[#00A884] text-white flex items-center justify-center shrink-0 cursor-pointer"
+        className="w-10 h-10 rounded-full bg-gradient-to-br from-[#3B82F6] to-[#8B5CF6] text-white flex items-center justify-center shrink-0 cursor-pointer shadow-[0_0_16px_rgba(139,92,246,0.5)]"
       >
         {playing ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4 ml-0.5" />}
       </button>
-      <div className="flex-1 flex flex-col gap-1">
-        <div className="flex items-center gap-0.5 h-6">
+      <div className="flex-1 flex flex-col gap-1 min-w-0">
+        <div className="flex items-center gap-[3px] h-6">
           {bars.map((h, i) => {
             const filled = (i / bars.length) * 100 <= progress;
             return (
@@ -148,17 +150,33 @@ const VoiceNoteBubblePlayer: React.FC<{
                 style={{ height: `${h}%` }}
                 className={`w-1 rounded-full transition-colors ${
                   filled
-                    ? 'bg-[#00A884]'
+                    ? 'bg-[#60EFFF]'
                     : isMine || isDark
-                      ? 'bg-white/30'
-                      : 'bg-slate-400/50'
+                      ? 'bg-white/45'
+                      : 'bg-indigo-400/50'
                 }`}
               />
             );
           })}
         </div>
-        <span className="text-[10px] opacity-80">
+        <span className="text-[10px] font-medium opacity-85">
           {formatCallDuration(durationSec)}
+        </span>
+      </div>
+      <div className="relative shrink-0 ml-1">
+        {avatarUrl ? (
+          <img
+            src={avatarUrl}
+            alt="Voice sender"
+            className="w-9 h-9 rounded-full object-cover border border-[#8B5CF6]/70"
+          />
+        ) : (
+          <div className="w-9 h-9 rounded-full bg-[#1E1B4B] border border-[#8B5CF6]/60 flex items-center justify-center text-[10px] font-bold text-[#C4B5FD]">
+            {senderInitials}
+          </div>
+        )}
+        <span className="absolute -bottom-0.5 -left-1 w-4 h-4 rounded-full bg-[#06112B] border border-[#38BDF8]/60 flex items-center justify-center">
+          <Mic className="w-2.5 h-2.5 text-[#38BDF8]" />
         </span>
       </div>
     </div>
@@ -467,9 +485,9 @@ export const ChatThreadPane: React.FC<ChatThreadPaneProps> = ({
         className={`w-3.5 h-3.5 shrink-0 ${
           readByOther
             ? isDark
-              ? 'text-[#2DD4BF]'
-              : 'text-[#00A884]'
-            : 'text-slate-400'
+              ? 'text-[#7DD3FC]'
+              : 'text-[#0284C7]'
+            : 'text-blue-200/65'
         }`}
       />
     );
@@ -479,15 +497,15 @@ export const ChatThreadPane: React.FC<ChatThreadPaneProps> = ({
     <div
       data-testid="chat-thread-pane"
       className={`h-full flex flex-col relative overflow-hidden ${
-        isDark ? 'bg-[#041013] text-white' : 'bg-[#ECE5DD] text-slate-900'
+        isDark ? 'bg-[#030A1C] text-white' : 'bg-[#EEF4FF] text-slate-900'
       }`}
     >
       {/* Top Peer Header */}
       <div
-        className={`px-3 sm:px-5 py-3 border-b flex items-center justify-between gap-3 z-10 ${
+        className={`px-3 sm:px-5 py-3 border-b flex items-center justify-between gap-3 z-10 backdrop-blur-md ${
           isDark
-            ? 'bg-[#071518]/95 border-emerald-500/20'
-            : 'bg-white border-slate-200'
+            ? 'bg-[#06122E]/95 border-[#1D7AFC]/35'
+            : 'bg-white/95 border-blue-100'
         }`}
       >
         <div className="flex items-center gap-3 min-w-0">
@@ -497,8 +515,8 @@ export const ChatThreadPane: React.FC<ChatThreadPaneProps> = ({
             aria-label="Back to conversations"
             className={`md:hidden p-2 rounded-xl border cursor-pointer ${
               isDark
-                ? 'bg-[#0D2126] border-emerald-500/30 text-white'
-                : 'bg-slate-100 border-slate-200 text-slate-700'
+                ? 'bg-[#0B1C45] border-[#1D7AFC]/40 text-white'
+                : 'bg-blue-50 border-blue-200 text-slate-700'
             }`}
           >
             <ArrowLeft className="w-4 h-4" />
@@ -509,17 +527,17 @@ export const ChatThreadPane: React.FC<ChatThreadPaneProps> = ({
               <img
                 src={headerAvatar}
                 alt={headerTitle}
-                className="w-10 h-10 rounded-full object-cover border border-[#00A884]/50"
+                className="w-10 h-10 rounded-full object-cover border border-[#38BDF8]/65"
               />
             ) : (
-              <div className="w-10 h-10 rounded-full bg-[#00A884]/25 border border-[#00A884]/50 flex items-center justify-center text-xs font-bold text-[#00A884]">
+              <div className="w-10 h-10 rounded-full bg-gradient-to-br from-[#0099FF]/30 to-[#7C3AED]/30 border border-[#38BDF8]/60 flex items-center justify-center text-xs font-bold text-[#60EFFF]">
                 {headerTitle.slice(0, 2).toUpperCase()}
               </div>
             )}
             {isOnline && (
               <span
-                className={`absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full bg-[#00E676] border-2 ${
-                  isDark ? 'border-[#071518]' : 'border-white'
+                className={`absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full bg-[#10E87C] border-2 ${
+                  isDark ? 'border-[#06122E]' : 'border-white'
                 }`}
               />
             )}
@@ -528,49 +546,51 @@ export const ChatThreadPane: React.FC<ChatThreadPaneProps> = ({
           <div className="min-w-0">
             <h3 className="text-sm font-bold truncate">{headerTitle}</h3>
             <p
-              className={`text-[11px] truncate flex items-center gap-1 ${
-                typingStates.length > 0 || isOnline
-                  ? 'text-[#00A884] font-semibold'
-                  : 'text-slate-400'
+              className={`text-[11px] truncate flex items-center gap-1.5 ${
+                typingStates.length > 0
+                  ? 'text-[#38BDF8] font-semibold'
+                  : isOnline
+                    ? 'text-[#10E87C] font-semibold'
+                    : 'text-slate-400'
               }`}
             >
-              {isOnline && <span className="w-1.5 h-1.5 rounded-full bg-[#00E676]" />}
+              {isOnline && <span className="w-1.5 h-1.5 rounded-full bg-[#10E87C]" />}
               <span>{subtitleText}</span>
             </p>
           </div>
         </div>
 
-        {/* Video Call, Voice Call, Search, More */}
+        {/* Voice Call, Video Call, Search, More */}
         <div className="flex items-center gap-2 relative">
           {peerUid && !isBlockedPeer && (
             <>
-              <button
-                type="button"
-                data-testid="start-video-call-btn"
-                onClick={() => onStartCall('VIDEO', peerUid, headerTitle)}
-                title="Video Call"
-                aria-label="Start video call"
-                className={`w-9 h-9 rounded-full border flex items-center justify-center cursor-pointer ${
-                  isDark
-                    ? 'bg-[#00A884]/15 border-[#00A884] text-[#00A884] hover:bg-[#00A884] hover:text-white'
-                    : 'bg-emerald-50 border-emerald-200 text-[#00896B] hover:bg-[#00896B] hover:text-white'
-                }`}
-              >
-                <Video className="w-4 h-4" />
-              </button>
               <button
                 type="button"
                 data-testid="start-voice-call-btn"
                 onClick={() => onStartCall('AUDIO', peerUid, headerTitle)}
                 title="Voice Call"
                 aria-label="Start voice call"
-                className={`w-9 h-9 rounded-full border flex items-center justify-center cursor-pointer ${
+                className={`w-9 h-9 rounded-full border flex items-center justify-center cursor-pointer transition-colors ${
                   isDark
-                    ? 'bg-[#0D2126] border-emerald-500/30 text-slate-200 hover:border-[#00A884]'
-                    : 'bg-slate-100 border-slate-200 text-slate-700 hover:border-[#00896B]'
+                    ? 'bg-[#0B1C45] border-[#1D7AFC]/45 text-[#38BDF8] hover:bg-[#1D7AFC]/25'
+                    : 'bg-blue-50 border-blue-200 text-[#0066FF] hover:bg-blue-100'
                 }`}
               >
                 <Phone className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                data-testid="start-video-call-btn"
+                onClick={() => onStartCall('VIDEO', peerUid, headerTitle)}
+                title="Video Call"
+                aria-label="Start video call"
+                className={`w-9 h-9 rounded-full border flex items-center justify-center cursor-pointer transition-colors ${
+                  isDark
+                    ? 'bg-[#1D7AFC]/20 border-[#38BDF8]/70 text-[#60EFFF] hover:bg-[#1D7AFC] hover:text-white shadow-[0_0_12px_rgba(56,189,248,0.28)]'
+                    : 'bg-blue-50 border-blue-300 text-[#0066FF] hover:bg-[#0066FF] hover:text-white'
+                }`}
+              >
+                <Video className="w-4 h-4" />
               </button>
             </>
           )}
@@ -581,8 +601,8 @@ export const ChatThreadPane: React.FC<ChatThreadPaneProps> = ({
             aria-label="Search messages in thread"
             className={`w-9 h-9 rounded-full border flex items-center justify-center cursor-pointer ${
               isDark
-                ? 'bg-[#0D2126] border-emerald-500/25 text-slate-300'
-                : 'bg-slate-100 border-slate-200 text-slate-600'
+                ? 'bg-[#0B1C45] border-[#1D7AFC]/35 text-slate-300 hover:text-white'
+                : 'bg-blue-50 border-blue-200 text-slate-600'
             }`}
           >
             <Search className="w-4 h-4" />
@@ -594,8 +614,8 @@ export const ChatThreadPane: React.FC<ChatThreadPaneProps> = ({
             aria-label="Conversation options"
             className={`w-9 h-9 rounded-full border flex items-center justify-center cursor-pointer ${
               isDark
-                ? 'bg-[#0D2126] border-emerald-500/25 text-slate-300'
-                : 'bg-slate-100 border-slate-200 text-slate-600'
+                ? 'bg-[#0B1C45] border-[#1D7AFC]/35 text-slate-300 hover:text-white'
+                : 'bg-blue-50 border-blue-200 text-slate-600'
             }`}
           >
             <MoreVertical className="w-4 h-4" />
@@ -605,8 +625,8 @@ export const ChatThreadPane: React.FC<ChatThreadPaneProps> = ({
             <div
               className={`absolute right-0 top-11 w-48 rounded-xl border shadow-2xl p-1.5 z-40 space-y-1 ${
                 isDark
-                  ? 'bg-[#08171A] border-emerald-500/30 text-white'
-                  : 'bg-white border-slate-200 text-slate-900'
+                  ? 'bg-[#06112B] border-[#1D7AFC]/45 text-white'
+                  : 'bg-white border-blue-200 text-slate-900'
               }`}
             >
               {peerUid && (
@@ -617,7 +637,7 @@ export const ChatThreadPane: React.FC<ChatThreadPaneProps> = ({
                     if (isBlockedPeer) await unblockAmAiUser(peerUid);
                     else await blockAmAiUser(peerUid, headerTitle);
                   }}
-                  className="w-full px-3 py-2 rounded-lg text-left text-xs hover:bg-emerald-500/10 flex items-center gap-2 cursor-pointer"
+                  className="w-full px-3 py-2 rounded-lg text-left text-xs hover:bg-blue-500/15 flex items-center gap-2 cursor-pointer"
                 >
                   <Ban className="w-3.5 h-3.5 text-amber-400" />
                   <span>{isBlockedPeer ? 'Unblock Contact' : 'Block Contact'}</span>
@@ -651,10 +671,10 @@ export const ChatThreadPane: React.FC<ChatThreadPaneProps> = ({
       {showInChatSearch && (
         <div
           className={`px-4 py-2 border-b flex items-center gap-2 ${
-            isDark ? 'bg-[#071518] border-emerald-500/20' : 'bg-white border-slate-200'
+            isDark ? 'bg-[#06122E] border-[#1D7AFC]/30' : 'bg-white border-blue-100'
           }`}
         >
-          <Search className="w-3.5 h-3.5 text-[#00A884]" />
+          <Search className="w-3.5 h-3.5 text-[#38BDF8]" />
           <input
             type="text"
             value={inChatSearch}
@@ -688,26 +708,35 @@ export const ChatThreadPane: React.FC<ChatThreadPaneProps> = ({
         </div>
       )}
 
-      {/* Patterned Chat Canvas */}
+      {/* Circuit-Trace Patterned Chat Canvas */}
       <div
         className="flex-1 overflow-y-auto px-3 sm:px-5 py-4 space-y-3"
-        style={{
-          backgroundImage: isDark
-            ? 'radial-gradient(rgba(0,168,132,0.08) 1px, transparent 1px)'
-            : 'radial-gradient(rgba(0,137,107,0.09) 1px, transparent 1px)',
-          backgroundSize: '20px 20px',
-        }}
+        style={
+          isDark
+            ? {
+                backgroundColor: '#030A1C',
+                backgroundImage:
+                  'radial-gradient(circle at 22% 25%, rgba(29, 122, 252, 0.16), transparent 45%), radial-gradient(circle at 78% 75%, rgba(124, 58, 237, 0.14), transparent 45%), linear-gradient(rgba(29, 122, 252, 0.05) 1px, transparent 1px), linear-gradient(90deg, rgba(29, 122, 252, 0.05) 1px, transparent 1px)',
+                backgroundSize: '100% 100%, 100% 100%, 28px 28px, 28px 28px',
+              }
+            : {
+                backgroundColor: '#EEF4FF',
+                backgroundImage:
+                  'radial-gradient(rgba(37, 99, 235, 0.09) 1px, transparent 1px)',
+                backgroundSize: '20px 20px',
+              }
+        }
       >
         {/* Privacy Banner */}
         <div className="flex justify-center">
           <div
-            className={`px-3.5 py-2 rounded-xl border text-[11px] flex items-center gap-2 max-w-md text-center ${
+            className={`px-3.5 py-2 rounded-full border text-[11px] flex items-center gap-2 max-w-md text-center ${
               isDark
-                ? 'bg-[#081C1E]/90 border-emerald-500/25 text-emerald-100/85'
-                : 'bg-[#E7F8EE] border-emerald-300 text-emerald-950'
+                ? 'bg-[#081538]/90 border-[#1D7AFC]/35 text-blue-100/90'
+                : 'bg-blue-50 border-blue-200 text-blue-950'
             }`}
           >
-            <Lock className="w-3.5 h-3.5 text-[#00A884] shrink-0" />
+            <Lock className={`w-3.5 h-3.5 shrink-0 ${isDark ? 'text-[#38BDF8]' : 'text-[#0066FF]'}`} />
             <span>
               This chat is between registered AM AI users and can only be accessed by participants.
             </span>
@@ -721,10 +750,10 @@ export const ChatThreadPane: React.FC<ChatThreadPaneProps> = ({
               type="button"
               disabled={loadingOlder}
               onClick={onLoadOlder}
-              className={`px-3 py-1.5 rounded-full text-[11px] font-semibold border cursor-pointer ${
+              className={`px-3.5 py-1.5 rounded-full text-[11px] font-semibold border cursor-pointer ${
                 isDark
-                  ? 'bg-[#0B1E22] border-emerald-500/30 text-[#00A884]'
-                  : 'bg-white border-slate-300 text-[#00896B]'
+                  ? 'bg-[#081538] border-[#1D7AFC]/40 text-[#38BDF8]'
+                  : 'bg-white border-blue-200 text-[#0066FF]'
               }`}
             >
               {loadingOlder ? 'Loading older messages...' : 'Load older messages'}
@@ -755,10 +784,10 @@ export const ChatThreadPane: React.FC<ChatThreadPaneProps> = ({
             const dateSeparator = showDatePill ? (
               <div className="flex justify-center my-1">
                 <span
-                  className={`px-3 py-0.5 rounded-full text-[10px] font-semibold ${
+                  className={`px-3.5 py-1 rounded-full text-[10.5px] font-semibold border ${
                     isDark
-                      ? 'bg-[#0D2126] text-slate-300'
-                      : 'bg-white/90 text-slate-600 shadow-sm'
+                      ? 'bg-[#081538]/90 border-[#1D7AFC]/40 text-blue-100'
+                      : 'bg-white/95 border-blue-200 text-slate-700 shadow-sm'
                   }`}
                 >
                   {dateLabel}
@@ -774,12 +803,12 @@ export const ChatThreadPane: React.FC<ChatThreadPaneProps> = ({
                     <div
                       className={`w-full max-w-xs rounded-2xl border p-3 flex items-center justify-between gap-3 ${
                         isDark
-                          ? 'bg-[#102026]/95 border-emerald-500/25 text-white'
-                          : 'bg-white border-slate-200 text-slate-900 shadow-sm'
+                          ? 'bg-[#0A173B]/95 border-[#1D7AFC]/40 text-white'
+                          : 'bg-white border-blue-200 text-slate-900 shadow-sm'
                       }`}
                     >
                       <div className="flex items-center gap-2.5 min-w-0">
-                        <div className="w-9 h-9 rounded-full bg-[#00A884]/20 flex items-center justify-center text-[#00A884] shrink-0">
+                        <div className="w-9 h-9 rounded-full bg-[#1D7AFC]/20 border border-[#38BDF8]/40 flex items-center justify-center text-[#38BDF8] shrink-0">
                           {msg.callType === 'AUDIO' ? (
                             <Phone className="w-4 h-4" />
                           ) : (
@@ -806,7 +835,7 @@ export const ChatThreadPane: React.FC<ChatThreadPaneProps> = ({
                           onClick={() =>
                             onStartCall(msg.callType || 'VIDEO', peerUid, headerTitle)
                           }
-                          className="px-3 py-1.5 rounded-xl bg-[#00A884] hover:bg-[#029877] text-white text-[11px] font-bold shrink-0 cursor-pointer"
+                          className="px-3 py-1.5 rounded-full bg-gradient-to-r from-[#0099FF] to-[#7C3AED] text-white text-[11px] font-bold shrink-0 cursor-pointer"
                         >
                           Call Back
                         </button>
@@ -823,8 +852,10 @@ export const ChatThreadPane: React.FC<ChatThreadPaneProps> = ({
                   {dateSeparator}
                   <div className="flex justify-center">
                     <span
-                      className={`px-3 py-1 rounded-full text-[10px] ${
-                        isDark ? 'bg-[#0D2126] text-slate-300' : 'bg-white text-slate-600'
+                      className={`px-3 py-1 rounded-full text-[10px] border ${
+                        isDark
+                          ? 'bg-[#081538] border-[#1D7AFC]/30 text-blue-100'
+                          : 'bg-white border-blue-100 text-slate-600'
                       }`}
                     >
                       {msg.text}
@@ -835,6 +866,8 @@ export const ChatThreadPane: React.FC<ChatThreadPaneProps> = ({
             }
 
             const isMine = msg.senderUid === myUid;
+            const isVoiceOrAudio =
+              !msg.deletedForEveryone && (msg.type === 'VOICE' || msg.type === 'AUDIO');
             const shouldAnimate = !seenMessageIdsRef.current.has(msg.id);
             const isInitialBatch = seenMessageIdsRef.current.size === 0;
             const tailDistance = isInitialBatch
@@ -893,14 +926,18 @@ export const ChatThreadPane: React.FC<ChatThreadPaneProps> = ({
                       onClick={() =>
                         setActiveMsgMenuId((prev) => (prev === msg.id ? null : msg.id))
                       }
-                      className={`rounded-2xl px-3.5 py-2 shadow-sm cursor-pointer ${
-                        isMine
+                      className={`rounded-2xl px-3.5 py-2 cursor-pointer border ${
+                        isVoiceOrAudio
                           ? isDark
-                            ? 'bg-[#05614C] text-white rounded-br-sm border border-[#00A884]/35'
-                            : 'bg-[#D9FDD3] text-slate-900 rounded-br-sm border border-emerald-200'
-                          : isDark
-                            ? 'bg-[#17252A] text-slate-100 rounded-bl-sm border border-white/10'
-                            : 'bg-white text-slate-900 rounded-bl-sm border border-slate-200'
+                            ? 'bg-gradient-to-r from-[#13173D] to-[#1D1546] text-white border-[#8B5CF6]/70 shadow-[0_0_20px_rgba(124,58,237,0.28)]'
+                            : 'bg-[#F3EEFF] text-slate-900 border-[#8B5CF6]/45'
+                          : isMine
+                            ? isDark
+                              ? 'bg-gradient-to-br from-[#009EFF] to-[#005CE6] text-white rounded-br-sm border-[#38BDF8]/45 shadow-[0_6px_18px_rgba(0,118,255,0.28)]'
+                              : 'bg-gradient-to-br from-[#007BFF] to-[#0055D4] text-white rounded-br-sm border-blue-400/50 shadow-sm'
+                            : isDark
+                              ? 'bg-[#101D38]/95 text-slate-100 rounded-bl-sm border-[#3B82F6]/35 shadow-sm'
+                              : 'bg-white text-slate-900 rounded-bl-sm border-blue-100 shadow-sm'
                       }`}
                     >
                       {msg.forwardedFromUid && (
@@ -910,8 +947,8 @@ export const ChatThreadPane: React.FC<ChatThreadPaneProps> = ({
                       )}
 
                       {msg.replyToPreview && (
-                        <div className="mb-1.5 rounded-lg bg-black/15 border-l-2 border-[#00A884] px-2.5 py-1 text-[11px]">
-                          <p className="font-bold text-[#00A884] truncate">
+                        <div className="mb-1.5 rounded-lg bg-black/20 border-l-2 border-[#38BDF8] px-2.5 py-1 text-[11px]">
+                          <p className="font-bold text-[#60EFFF] truncate">
                             {msg.replyToSenderName || 'Reply'}
                           </p>
                           <p className="opacity-85 truncate">{msg.replyToPreview}</p>
@@ -921,20 +958,25 @@ export const ChatThreadPane: React.FC<ChatThreadPaneProps> = ({
                       {/* IMAGE */}
                       {!msg.deletedForEveryone && msg.type === 'IMAGE' && msg.mediaUrl && (
                         <div className="mb-1.5 space-y-1.5">
-                          <button
-                            type="button"
-                            onClick={(ev) => {
-                              ev.stopPropagation();
-                              setLightboxUrl(msg.mediaUrl!);
-                            }}
-                            className="block rounded-xl overflow-hidden border border-white/10 cursor-pointer"
-                          >
-                            <img
-                              src={msg.mediaUrl}
-                              alt={msg.mediaFileName || 'Shared image'}
-                              className="max-h-60 w-auto object-cover"
-                            />
-                          </button>
+                          <div className="relative inline-block">
+                            <button
+                              type="button"
+                              onClick={(ev) => {
+                                ev.stopPropagation();
+                                setLightboxUrl(msg.mediaUrl!);
+                              }}
+                              className="block rounded-xl overflow-hidden border border-[#38BDF8]/45 cursor-pointer"
+                            >
+                              <img
+                                src={msg.mediaUrl}
+                                alt={msg.mediaFileName || 'Shared image'}
+                                className="max-h-60 w-auto object-cover"
+                              />
+                            </button>
+                            <span className="pointer-events-none absolute bottom-2 left-2 px-1.5 py-0.5 rounded bg-black/65 border border-white/30 text-[9px] font-extrabold tracking-wider text-white">
+                              HD
+                            </span>
+                          </div>
                           <div className="flex items-center justify-between gap-2 text-[11px]">
                             <span className="truncate opacity-85">
                               {msg.mediaFileName || 'Image'}
@@ -960,7 +1002,7 @@ export const ChatThreadPane: React.FC<ChatThreadPaneProps> = ({
                         <video
                           src={msg.mediaUrl}
                           controls
-                          className="mb-1.5 rounded-xl max-h-60 w-full bg-black"
+                          className="mb-1.5 rounded-xl max-h-60 w-full bg-black border border-[#38BDF8]/35"
                         />
                       )}
 
@@ -973,6 +1015,10 @@ export const ChatThreadPane: React.FC<ChatThreadPaneProps> = ({
                             durationMs={msg.mediaDurationMs}
                             isMine={isMine}
                             isDark={isDark}
+                            avatarUrl={isMine ? undefined : headerAvatar}
+                            senderInitials={(isMine ? myDisplayName : headerTitle)
+                              .slice(0, 2)
+                              .toUpperCase()}
                           />
                         )}
 
@@ -985,8 +1031,8 @@ export const ChatThreadPane: React.FC<ChatThreadPaneProps> = ({
                           }}
                           className={`mb-1.5 flex items-center gap-2.5 p-2.5 rounded-xl border cursor-pointer ${
                             isDark
-                              ? 'bg-black/25 border-white/10 hover:border-[#00A884]'
-                              : 'bg-slate-50 border-slate-200 hover:border-[#00896B]'
+                              ? 'bg-black/25 border-[#38BDF8]/25 hover:border-[#38BDF8]'
+                              : 'bg-blue-50/70 border-blue-200 hover:border-[#0066FF]'
                           }`}
                         >
                           <div className="w-9 h-9 rounded-lg bg-rose-500/90 text-white flex items-center justify-center shrink-0">
@@ -1000,7 +1046,7 @@ export const ChatThreadPane: React.FC<ChatThreadPaneProps> = ({
                               {formatFileSize(msg.mediaSizeBytes)}
                             </p>
                           </div>
-                          <div className="w-8 h-8 rounded-full bg-[#00A884]/20 text-[#00A884] flex items-center justify-center shrink-0">
+                          <div className="w-8 h-8 rounded-full bg-[#1D7AFC]/25 text-[#60EFFF] flex items-center justify-center shrink-0">
                             <Download className="w-4 h-4" />
                           </div>
                         </div>
@@ -1035,10 +1081,10 @@ export const ChatThreadPane: React.FC<ChatThreadPaneProps> = ({
                             onClick={() => void toggleMessageReaction(conversation.id, msg, emoji)}
                             className={`px-1.5 py-0.5 rounded-full text-[11px] border flex items-center gap-1 cursor-pointer ${
                               users.includes(myUid)
-                                ? 'bg-[#00A884]/25 border-[#00A884]'
+                                ? 'bg-[#1D7AFC]/30 border-[#38BDF8]'
                                 : isDark
-                                  ? 'bg-[#0B1E22] border-white/15'
-                                  : 'bg-white border-slate-200'
+                                  ? 'bg-[#081538] border-[#1D7AFC]/30'
+                                  : 'bg-white border-blue-200'
                             }`}
                           >
                             <span>{emoji}</span>
@@ -1053,8 +1099,8 @@ export const ChatThreadPane: React.FC<ChatThreadPaneProps> = ({
                       <div
                         className={`mt-1.5 p-2 rounded-xl border shadow-2xl space-y-2 z-30 ${
                           isDark
-                            ? 'bg-[#08171A] border-emerald-500/35 text-white'
-                            : 'bg-white border-slate-200 text-slate-900'
+                            ? 'bg-[#06112B] border-[#1D7AFC]/45 text-white'
+                            : 'bg-white border-blue-200 text-slate-900'
                         }`}
                       >
                         <div className="flex items-center gap-1.5">
@@ -1066,20 +1112,20 @@ export const ChatThreadPane: React.FC<ChatThreadPaneProps> = ({
                                 setActiveMsgMenuId(null);
                                 void toggleMessageReaction(conversation.id, msg, emoji);
                               }}
-                              className="w-7 h-7 rounded-lg hover:bg-emerald-500/15 text-sm cursor-pointer"
+                              className="w-7 h-7 rounded-lg hover:bg-blue-500/15 text-sm cursor-pointer"
                             >
                               {emoji}
                             </button>
                           ))}
                         </div>
-                        <div className="flex flex-wrap items-center gap-1.5 border-t border-emerald-500/15 pt-1.5 text-[11px]">
+                        <div className="flex flex-wrap items-center gap-1.5 border-t border-[#1D7AFC]/25 pt-1.5 text-[11px]">
                           <button
                             type="button"
                             onClick={() => {
                               setReplyingTo(msg);
                               setActiveMsgMenuId(null);
                             }}
-                            className="px-2 py-1 rounded-lg bg-[#00A884]/15 text-[#00A884] flex items-center gap-1 cursor-pointer"
+                            className="px-2 py-1 rounded-lg bg-[#1D7AFC]/20 text-[#60EFFF] flex items-center gap-1 cursor-pointer"
                           >
                             <Reply className="w-3 h-3" /> Reply
                           </button>
@@ -1144,15 +1190,15 @@ export const ChatThreadPane: React.FC<ChatThreadPaneProps> = ({
       {uploadProgress !== null && (
         <div
           className={`px-4 py-1.5 border-t flex items-center gap-3 ${
-            isDark ? 'bg-[#071518] border-emerald-500/25' : 'bg-white border-slate-200'
+            isDark ? 'bg-[#06122E] border-[#1D7AFC]/30' : 'bg-white border-blue-100'
           }`}
         >
-          <span className="text-[10px] font-bold text-[#00A884]">
+          <span className="text-[10px] font-bold text-[#38BDF8]">
             Uploading ({uploadProgress}%)
           </span>
           <div className="flex-1 h-1.5 rounded-full bg-slate-700/40 overflow-hidden">
             <div
-              className="h-full bg-[#00A884] transition-all"
+              className="h-full bg-gradient-to-r from-[#0099FF] to-[#7C3AED] transition-all"
               style={{ width: `${uploadProgress}%` }}
             />
           </div>
@@ -1163,7 +1209,7 @@ export const ChatThreadPane: React.FC<ChatThreadPaneProps> = ({
       {stagedAttachment && (
         <div
           className={`px-4 py-2 border-t flex items-center justify-between gap-3 ${
-            isDark ? 'bg-[#08171A] border-emerald-500/25' : 'bg-white border-slate-200'
+            isDark ? 'bg-[#06122E] border-[#1D7AFC]/30' : 'bg-white border-blue-100'
           }`}
         >
           <div className="flex items-center gap-2.5 min-w-0">
@@ -1171,10 +1217,10 @@ export const ChatThreadPane: React.FC<ChatThreadPaneProps> = ({
               <img
                 src={stagedAttachment.previewUrl}
                 alt="Attachment preview"
-                className="w-11 h-11 rounded-lg object-cover border border-[#00A884]/40 shrink-0"
+                className="w-11 h-11 rounded-lg object-cover border border-[#38BDF8]/50 shrink-0"
               />
             ) : (
-              <div className="w-10 h-10 rounded-lg bg-[#00A884]/20 text-[#00A884] flex items-center justify-center shrink-0">
+              <div className="w-10 h-10 rounded-lg bg-[#1D7AFC]/20 text-[#38BDF8] flex items-center justify-center shrink-0">
                 <FileText className="w-5 h-5" />
               </div>
             )}
@@ -1200,11 +1246,11 @@ export const ChatThreadPane: React.FC<ChatThreadPaneProps> = ({
       {(replyingTo || editingMsg) && (
         <div
           className={`px-4 py-2 border-t flex items-center justify-between gap-2 ${
-            isDark ? 'bg-[#08171A] border-emerald-500/25' : 'bg-white border-slate-200'
+            isDark ? 'bg-[#06122E] border-[#1D7AFC]/30' : 'bg-white border-blue-100'
           }`}
         >
-          <div className="min-w-0 border-l-2 border-[#00A884] pl-2.5">
-            <p className="text-[10px] font-bold text-[#00A884]">
+          <div className="min-w-0 border-l-2 border-[#38BDF8] pl-2.5">
+            <p className="text-[10px] font-bold text-[#38BDF8]">
               {editingMsg ? 'Editing message' : `Replying to ${replyingTo?.senderName}`}
             </p>
             <p className="text-xs opacity-80 truncate">
@@ -1229,7 +1275,7 @@ export const ChatThreadPane: React.FC<ChatThreadPaneProps> = ({
       {isBlockedPeer ? (
         <div
           className={`p-3 border-t flex items-center justify-between gap-3 ${
-            isDark ? 'bg-[#071518] border-rose-500/35' : 'bg-white border-rose-200'
+            isDark ? 'bg-[#06122E] border-rose-500/35' : 'bg-white border-rose-200'
           }`}
         >
           <p className="text-xs text-rose-400">
@@ -1238,7 +1284,7 @@ export const ChatThreadPane: React.FC<ChatThreadPaneProps> = ({
           <button
             type="button"
             onClick={() => peerUid && void unblockAmAiUser(peerUid)}
-            className="px-3 py-1.5 rounded-xl bg-[#00A884] text-white text-xs font-semibold cursor-pointer"
+            className="px-3.5 py-1.5 rounded-full bg-gradient-to-r from-[#0099FF] to-[#7C3AED] text-white text-xs font-semibold cursor-pointer"
           >
             Unblock
           </button>
@@ -1246,16 +1292,16 @@ export const ChatThreadPane: React.FC<ChatThreadPaneProps> = ({
       ) : (
         <form
           onSubmit={handleSendTextOrStaged}
-          className={`relative p-2.5 sm:p-3 border-t flex items-center gap-2 ${
+          className={`relative p-2.5 sm:p-3 border-t ${
             isDark
-              ? 'bg-[#071518]/95 border-emerald-500/20'
-              : 'bg-white border-slate-200'
+              ? 'bg-[#040B20]/95 border-[#1D7AFC]/30'
+              : 'bg-white border-blue-100'
           }`}
         >
           {showEmojiPicker && (
             <div
               className={`absolute bottom-16 left-3 rounded-2xl border shadow-2xl p-2 flex flex-wrap gap-1.5 max-w-[260px] z-40 ${
-                isDark ? 'bg-[#08171A] border-emerald-500/35' : 'bg-white border-slate-200'
+                isDark ? 'bg-[#06112B] border-[#1D7AFC]/45' : 'bg-white border-blue-200'
               }`}
             >
               {QUICK_EMOJIS.map((emoji) => (
@@ -1263,7 +1309,7 @@ export const ChatThreadPane: React.FC<ChatThreadPaneProps> = ({
                   key={emoji}
                   type="button"
                   onClick={() => setDraft((prev) => `${prev}${emoji}`)}
-                  className="w-8 h-8 rounded-lg hover:bg-emerald-500/15 text-base cursor-pointer"
+                  className="w-8 h-8 rounded-lg hover:bg-blue-500/15 text-base cursor-pointer"
                 >
                   {emoji}
                 </button>
@@ -1273,16 +1319,16 @@ export const ChatThreadPane: React.FC<ChatThreadPaneProps> = ({
 
           {showAttachMenu && (
             <div
-              className={`absolute bottom-16 left-12 rounded-2xl border shadow-2xl p-3 grid grid-cols-2 gap-2.5 z-40 ${
+              className={`absolute bottom-16 right-16 rounded-2xl border shadow-2xl p-3 grid grid-cols-2 gap-2.5 z-40 ${
                 isDark
-                  ? 'bg-[#08171A] border-emerald-500/35 text-white'
-                  : 'bg-white border-slate-200 text-slate-900'
+                  ? 'bg-[#06112B] border-[#1D7AFC]/45 text-white'
+                  : 'bg-white border-blue-200 text-slate-900'
               }`}
             >
               <button
                 type="button"
                 onClick={() => galleryInputRef.current?.click()}
-                className="flex flex-col items-center gap-1 p-2.5 rounded-xl hover:bg-emerald-500/10 cursor-pointer"
+                className="flex flex-col items-center gap-1 p-2.5 rounded-xl hover:bg-blue-500/15 cursor-pointer"
               >
                 <span className="w-9 h-9 rounded-xl bg-violet-500 text-white flex items-center justify-center">
                   <ImageIcon className="w-4 h-4" />
@@ -1292,7 +1338,7 @@ export const ChatThreadPane: React.FC<ChatThreadPaneProps> = ({
               <button
                 type="button"
                 onClick={() => cameraInputRef.current?.click()}
-                className="flex flex-col items-center gap-1 p-2.5 rounded-xl hover:bg-emerald-500/10 cursor-pointer"
+                className="flex flex-col items-center gap-1 p-2.5 rounded-xl hover:bg-blue-500/15 cursor-pointer"
               >
                 <span className="w-9 h-9 rounded-xl bg-pink-500 text-white flex items-center justify-center">
                   <Camera className="w-4 h-4" />
@@ -1302,7 +1348,7 @@ export const ChatThreadPane: React.FC<ChatThreadPaneProps> = ({
               <button
                 type="button"
                 onClick={() => docInputRef.current?.click()}
-                className="flex flex-col items-center gap-1 p-2.5 rounded-xl hover:bg-emerald-500/10 cursor-pointer"
+                className="flex flex-col items-center gap-1 p-2.5 rounded-xl hover:bg-blue-500/15 cursor-pointer"
               >
                 <span className="w-9 h-9 rounded-xl bg-blue-500 text-white flex items-center justify-center">
                   <FileText className="w-4 h-4" />
@@ -1312,7 +1358,7 @@ export const ChatThreadPane: React.FC<ChatThreadPaneProps> = ({
               <button
                 type="button"
                 onClick={() => audioInputRef.current?.click()}
-                className="flex flex-col items-center gap-1 p-2.5 rounded-xl hover:bg-emerald-500/10 cursor-pointer"
+                className="flex flex-col items-center gap-1 p-2.5 rounded-xl hover:bg-blue-500/15 cursor-pointer"
               >
                 <span className="w-9 h-9 rounded-xl bg-amber-500 text-white flex items-center justify-center">
                   <FileAudio className="w-4 h-4" />
@@ -1352,48 +1398,8 @@ export const ChatThreadPane: React.FC<ChatThreadPaneProps> = ({
             className="hidden"
           />
 
-          <button
-            type="button"
-            onClick={() => {
-              setShowAttachMenu(false);
-              setShowEmojiPicker((v) => !v);
-            }}
-            aria-label="Emoji picker"
-            className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 cursor-pointer ${
-              isDark ? 'text-slate-300 hover:bg-[#0D2126]' : 'text-slate-600 hover:bg-slate-100'
-            }`}
-          >
-            <Smile className="w-5 h-5" />
-          </button>
-
-          <button
-            type="button"
-            data-testid="attach-file-btn"
-            onClick={() => {
-              setShowEmojiPicker(false);
-              setShowAttachMenu((v) => !v);
-            }}
-            aria-label="Open attachment options"
-            className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 cursor-pointer ${
-              isDark ? 'text-slate-300 hover:bg-[#0D2126]' : 'text-slate-600 hover:bg-slate-100'
-            }`}
-          >
-            <Paperclip className="w-5 h-5" />
-          </button>
-
-          <button
-            type="button"
-            onClick={() => cameraInputRef.current?.click()}
-            aria-label="Capture photo"
-            className={`hidden sm:flex w-10 h-10 rounded-full items-center justify-center shrink-0 cursor-pointer ${
-              isDark ? 'text-slate-300 hover:bg-[#0D2126]' : 'text-slate-600 hover:bg-slate-100'
-            }`}
-          >
-            <Camera className="w-5 h-5" />
-          </button>
-
           {isRecordingVoice ? (
-            <div className="flex-1 flex items-center justify-between rounded-2xl bg-rose-500/15 border border-rose-400/50 px-3 py-2">
+            <div className="flex items-center justify-between rounded-full bg-rose-500/15 border border-rose-400/50 px-4 py-2">
               <div className="flex items-center gap-2">
                 <span className="w-2.5 h-2.5 rounded-full bg-rose-500 animate-pulse" />
                 <span className="text-xs font-bold text-rose-400">
@@ -1411,50 +1417,98 @@ export const ChatThreadPane: React.FC<ChatThreadPaneProps> = ({
                 <button
                   type="button"
                   onClick={() => stopVoiceRecording(false)}
-                  className="px-3 py-1 rounded-xl bg-[#00A884] text-white text-xs font-bold flex items-center gap-1 cursor-pointer"
+                  className="px-3.5 py-1.5 rounded-full bg-gradient-to-r from-[#0099FF] to-[#7C3AED] text-white text-xs font-bold flex items-center gap-1 cursor-pointer"
                 >
                   <Square className="w-3 h-3" /> Send
                 </button>
               </div>
             </div>
           ) : (
-            <input
-              type="text"
-              data-testid="message-composer-input"
-              value={draft}
-              onChange={(e) => {
-                setDraft(e.target.value);
-                notifyTyping(e.target.value);
-              }}
-              placeholder={stagedAttachment ? 'Add a caption...' : 'Type a message...'}
-              className={`flex-1 min-w-0 rounded-full border px-4 py-2.5 text-sm focus:outline-none ${
+            <div
+              className={`flex items-center gap-1.5 rounded-full border pl-2 pr-1.5 py-1 ${
                 isDark
-                  ? 'bg-[#0D2126] border-emerald-500/25 focus:border-[#00A884] text-white placeholder:text-slate-400'
-                  : 'bg-slate-100 border-slate-200 focus:border-[#00896B] text-slate-900 placeholder:text-slate-500'
+                  ? 'bg-[#071430] border-[#1D7AFC]/55 focus-within:border-[#38BDF8] shadow-[0_0_20px_rgba(29,122,252,0.18)]'
+                  : 'bg-blue-50/50 border-blue-200 focus-within:border-[#0066FF]'
               }`}
-            />
-          )}
+            >
+              <button
+                type="button"
+                onClick={() => {
+                  setShowAttachMenu(false);
+                  setShowEmojiPicker((v) => !v);
+                }}
+                aria-label="Emoji picker"
+                className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 cursor-pointer ${
+                  isDark ? 'text-slate-300 hover:bg-[#0D214D]' : 'text-slate-600 hover:bg-blue-100'
+                }`}
+              >
+                <Smile className="w-5 h-5" />
+              </button>
 
-          {!isRecordingVoice && !draft.trim() && !stagedAttachment ? (
-            <button
-              type="button"
-              data-testid="record-voice-note-btn"
-              onClick={() => void startVoiceRecording()}
-              aria-label="Record voice message"
-              className="w-11 h-11 rounded-full bg-[#00A884] hover:bg-[#029877] text-white flex items-center justify-center shrink-0 shadow-md cursor-pointer"
-            >
-              <Mic className="w-5 h-5" />
-            </button>
-          ) : !isRecordingVoice ? (
-            <button
-              type="submit"
-              data-testid="send-message-btn"
-              aria-label="Send message"
-              className="w-11 h-11 rounded-full bg-[#00A884] hover:bg-[#029877] text-white flex items-center justify-center shrink-0 shadow-md cursor-pointer"
-            >
-              <Send className="w-4 h-4" />
-            </button>
-          ) : null}
+              <input
+                type="text"
+                data-testid="message-composer-input"
+                value={draft}
+                onChange={(e) => {
+                  setDraft(e.target.value);
+                  notifyTyping(e.target.value);
+                }}
+                placeholder={stagedAttachment ? 'Add a caption...' : 'Type a message...'}
+                className={`flex-1 min-w-0 bg-transparent px-1.5 py-2 text-sm focus:outline-none ${
+                  isDark
+                    ? 'text-white placeholder:text-slate-400'
+                    : 'text-slate-900 placeholder:text-slate-500'
+                }`}
+              />
+
+              <button
+                type="button"
+                data-testid="attach-file-btn"
+                onClick={() => {
+                  setShowEmojiPicker(false);
+                  setShowAttachMenu((v) => !v);
+                }}
+                aria-label="Open attachment options"
+                className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 cursor-pointer ${
+                  isDark ? 'text-slate-300 hover:bg-[#0D214D]' : 'text-slate-600 hover:bg-blue-100'
+                }`}
+              >
+                <Paperclip className="w-4 h-4" />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => cameraInputRef.current?.click()}
+                aria-label="Capture photo"
+                className={`hidden sm:flex w-9 h-9 rounded-full items-center justify-center shrink-0 cursor-pointer ${
+                  isDark ? 'text-slate-300 hover:bg-[#0D214D]' : 'text-slate-600 hover:bg-blue-100'
+                }`}
+              >
+                <Camera className="w-4 h-4" />
+              </button>
+
+              {!draft.trim() && !stagedAttachment ? (
+                <button
+                  type="button"
+                  data-testid="record-voice-note-btn"
+                  onClick={() => void startVoiceRecording()}
+                  aria-label="Record voice message"
+                  className="w-10 h-10 rounded-full bg-gradient-to-br from-[#0099FF] via-[#4F46E5] to-[#7C3AED] hover:opacity-95 text-white flex items-center justify-center shrink-0 shadow-[0_0_16px_rgba(124,58,237,0.5)] cursor-pointer"
+                >
+                  <Mic className="w-4 h-4" />
+                </button>
+              ) : (
+                <button
+                  type="submit"
+                  data-testid="send-message-btn"
+                  aria-label="Send message"
+                  className="w-10 h-10 rounded-full bg-gradient-to-br from-[#0099FF] via-[#4F46E5] to-[#7C3AED] hover:opacity-95 text-white flex items-center justify-center shrink-0 shadow-[0_0_16px_rgba(124,58,237,0.5)] cursor-pointer"
+                >
+                  <Send className="w-4 h-4" />
+                </button>
+              )}
+            </div>
+          )}
         </form>
       )}
 
@@ -1464,8 +1518,8 @@ export const ChatThreadPane: React.FC<ChatThreadPaneProps> = ({
           <div
             className={`w-full max-w-sm rounded-2xl border p-4 space-y-3 ${
               isDark
-                ? 'bg-[#08171A] border-emerald-500/35 text-white'
-                : 'bg-white border-slate-200 text-slate-900'
+                ? 'bg-[#06112B] border-[#1D7AFC]/45 text-white'
+                : 'bg-white border-blue-200 text-slate-900'
             }`}
           >
             <div className="flex items-center justify-between">
@@ -1510,8 +1564,8 @@ export const ChatThreadPane: React.FC<ChatThreadPaneProps> = ({
                     }}
                     className={`w-full p-2.5 rounded-xl border text-left text-xs cursor-pointer ${
                       isDark
-                        ? 'bg-[#041013] border-emerald-500/20 hover:border-[#00A884]'
-                        : 'bg-slate-50 border-slate-200 hover:border-[#00896B]'
+                        ? 'bg-[#030A1C] border-[#1D7AFC]/30 hover:border-[#38BDF8]'
+                        : 'bg-blue-50/50 border-blue-200 hover:border-[#0066FF]'
                     }`}
                   >
                     {label}

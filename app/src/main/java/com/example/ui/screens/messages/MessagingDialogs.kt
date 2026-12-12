@@ -187,6 +187,7 @@ fun ContactSearchDialog(
                                     .fillMaxWidth()
                                     .clip(RoundedCornerShape(12.dp))
                                     .background(palette.surfaceAltBg)
+                                    .border(1.dp, palette.neonBorder.copy(alpha = 0.55f), RoundedCornerShape(12.dp))
                                     .clickable { onStartChat(user) }
                                     .padding(10.dp)
                                     .testTag("directory_user_${user.uid}"),
@@ -220,13 +221,13 @@ fun ContactSearchDialog(
                                     onClick = { onStartCall(user, CallType.AUDIO) },
                                     modifier = Modifier.size(36.dp)
                                 ) {
-                                    Icon(Icons.Default.Call, contentDescription = "Audio call", tint = palette.emeraldPrimary, modifier = Modifier.size(18.dp))
+                                    Icon(Icons.Default.Call, contentDescription = "Audio call", tint = palette.emeraldBright, modifier = Modifier.size(18.dp))
                                 }
                                 IconButton(
                                     onClick = { onStartCall(user, CallType.VIDEO) },
                                     modifier = Modifier.size(36.dp)
                                 ) {
-                                    Icon(Icons.Default.Videocam, contentDescription = "Video call", tint = palette.emeraldPrimary, modifier = Modifier.size(18.dp))
+                                    Icon(Icons.Default.Videocam, contentDescription = "Video call", tint = palette.emeraldBright, modifier = Modifier.size(18.dp))
                                 }
                             }
                         }
@@ -302,7 +303,7 @@ fun MessagesSettingsPane(
             )
         }
 
-        HorizontalDivider(color = palette.dividerColor)
+        HorizontalDivider(color = palette.neonBorder.copy(alpha = 0.4f))
 
         Column(
             modifier = Modifier
@@ -499,8 +500,8 @@ fun MessagesSettingsPane(
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     listOf(
                         MessagingThemePreference.SYSTEM to "System Default (Matches Android)",
-                        MessagingThemePreference.LIGHT to "Light Emerald",
-                        MessagingThemePreference.DARK to "Dark Emerald"
+                        MessagingThemePreference.LIGHT to "Light Cosmic Neon",
+                        MessagingThemePreference.DARK to "Dark Cosmic Neon"
                     ).forEach { (pref, label) ->
                         Row(
                             modifier = Modifier

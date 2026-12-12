@@ -117,14 +117,14 @@ export const NewChatLookupModal: React.FC<NewChatLookupModalProps> = ({
       <div
         className={`w-full max-w-md rounded-2xl border p-5 space-y-4 shadow-2xl ${
           isDark
-            ? 'bg-[#08171A] border-emerald-500/35 text-white'
-            : 'bg-white border-emerald-200 text-slate-900'
+            ? 'bg-[#06112B] border-[#1D7AFC]/50 text-white shadow-[0_0_32px_rgba(29,122,252,0.28)]'
+            : 'bg-white border-blue-200 text-slate-900'
         }`}
       >
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-xl bg-[#00A884]/20 border border-[#00A884]/40 flex items-center justify-center">
-              <UserPlus className="w-4 h-4 text-[#00A884]" />
+            <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-[#0099FF]/25 to-[#7C3AED]/25 border border-[#38BDF8]/45 flex items-center justify-center">
+              <UserPlus className="w-4 h-4 text-[#38BDF8]" />
             </div>
             <div>
               <h2 className="text-base font-bold">New AM AI Chat</h2>
@@ -147,13 +147,13 @@ export const NewChatLookupModal: React.FC<NewChatLookupModalProps> = ({
 
         <form onSubmit={handleSubmit} className="space-y-2.5">
           <div
-            className={`flex items-center gap-2 rounded-xl border px-3 py-2.5 ${
+            className={`flex items-center gap-2 rounded-full border px-3.5 py-2.5 ${
               isDark
-                ? 'bg-[#041013] border-emerald-500/30 focus-within:border-[#00A884]'
-                : 'bg-slate-50 border-slate-200 focus-within:border-[#00896B]'
+                ? 'bg-[#030A1C] border-[#1D7AFC]/40 focus-within:border-[#38BDF8]'
+                : 'bg-blue-50/50 border-blue-200 focus-within:border-[#0066FF]'
             }`}
           >
-            <Search className="w-4 h-4 text-[#00A884] shrink-0" />
+            <Search className="w-4 h-4 text-[#38BDF8] shrink-0" />
             <input
               type="text"
               data-testid="lookup-user-input"
@@ -168,7 +168,7 @@ export const NewChatLookupModal: React.FC<NewChatLookupModalProps> = ({
             type="submit"
             data-testid="lookup-user-submit"
             disabled={searching}
-            className="w-full min-h-[42px] rounded-xl bg-[#00A884] hover:bg-[#029877] text-white text-xs font-bold flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
+            className="w-full min-h-[42px] rounded-full bg-gradient-to-r from-[#0099FF] via-[#2563EB] to-[#7C3AED] hover:opacity-95 text-white text-xs font-bold flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 shadow-[0_0_18px_rgba(99,102,241,0.4)]"
           >
             <Search className="w-4 h-4" />
             <span>{searching ? 'Searching AM AI Directory...' : 'Search AM AI Users'}</span>
@@ -190,8 +190,8 @@ export const NewChatLookupModal: React.FC<NewChatLookupModalProps> = ({
                 data-testid={`directory-user-item-${user.uid}`}
                 className={`rounded-xl border p-3 flex items-center justify-between gap-3 ${
                   isDark
-                    ? 'bg-[#0D2126] border-emerald-500/20'
-                    : 'bg-slate-50 border-slate-200'
+                    ? 'bg-[#0B1A3D] border-[#1D7AFC]/30'
+                    : 'bg-blue-50/40 border-blue-200'
                 }`}
               >
                 <div className="flex items-center gap-3 min-w-0">
@@ -200,15 +200,15 @@ export const NewChatLookupModal: React.FC<NewChatLookupModalProps> = ({
                       <img
                         src={user.avatarUrl}
                         alt={user.displayName}
-                        className="w-10 h-10 rounded-full object-cover border border-[#00A884]/40"
+                        className="w-10 h-10 rounded-full object-cover border border-[#38BDF8]/50"
                       />
                     ) : (
-                      <div className="w-10 h-10 rounded-full bg-[#00A884]/25 border border-[#00A884]/45 flex items-center justify-center text-xs font-bold text-[#00A884]">
+                      <div className="w-10 h-10 rounded-full bg-gradient-to-br from-[#0099FF]/25 to-[#7C3AED]/25 border border-[#38BDF8]/45 flex items-center justify-center text-xs font-bold text-[#60EFFF]">
                         {user.displayName.slice(0, 2).toUpperCase()}
                       </div>
                     )}
                     {isOnline && (
-                      <span className="absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full bg-[#00E676] border-2 border-[#08171A]" />
+                      <span className="absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full bg-[#10E87C] border-2 border-[#06112B]" />
                     )}
                   </div>
                   <div className="min-w-0">
@@ -243,7 +243,7 @@ export const NewChatLookupModal: React.FC<NewChatLookupModalProps> = ({
                       setOpeningUid(null);
                     }
                   }}
-                  className="px-3 py-2 rounded-xl bg-[#00A884] hover:bg-[#029877] text-white text-xs font-semibold flex items-center gap-1.5 shrink-0 cursor-pointer disabled:opacity-50"
+                  className="px-3.5 py-2 rounded-full bg-gradient-to-r from-[#0099FF] to-[#7C3AED] hover:opacity-95 text-white text-xs font-semibold flex items-center gap-1.5 shrink-0 cursor-pointer disabled:opacity-50"
                 >
                   <MessageSquarePlus className="w-3.5 h-3.5" />
                   <span>{openingUid === user.uid ? 'Opening...' : 'Chat'}</span>
@@ -256,8 +256,8 @@ export const NewChatLookupModal: React.FC<NewChatLookupModalProps> = ({
             <div
               className={`rounded-xl border p-4 text-center space-y-2.5 ${
                 isDark
-                  ? 'bg-[#041013] border-emerald-500/25'
-                  : 'bg-slate-50 border-slate-200'
+                  ? 'bg-[#030A1C] border-[#1D7AFC]/30'
+                  : 'bg-blue-50/50 border-blue-200'
               }`}
             >
               <p className="text-xs font-semibold">
@@ -270,13 +270,13 @@ export const NewChatLookupModal: React.FC<NewChatLookupModalProps> = ({
                 type="button"
                 data-testid="manual-invite-btn"
                 onClick={() => void handleManualInvite()}
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-[#00A884]/45 text-[#00A884] text-xs font-semibold cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-[#38BDF8]/45 text-[#38BDF8] text-xs font-semibold cursor-pointer"
               >
                 <Share2 className="w-3.5 h-3.5" />
                 <span>Share Invite Link</span>
               </button>
               {inviteStatus && (
-                <p className="text-[11px] text-[#00A884]">{inviteStatus}</p>
+                <p className="text-[11px] text-[#38BDF8]">{inviteStatus}</p>
               )}
             </div>
           )}

@@ -233,18 +233,29 @@ export const MessagesWorkspaceView: React.FC<MessagesWorkspaceViewProps> = ({
   return (
     <div
       data-testid="am-ai-messages-workspace"
-      className={`h-[calc(100vh-140px)] min-h-[560px] rounded-2xl overflow-hidden border shadow-2xl flex flex-col ${
+      className={`relative h-[calc(100vh-140px)] min-h-[560px] rounded-2xl overflow-hidden border flex flex-col ${
         isDark
-          ? 'bg-[#041013] border-emerald-500/30 text-white'
-          : 'bg-white border-emerald-200 text-slate-900'
+          ? 'bg-[#020718] border-[#1D7AFC]/50 text-white shadow-[0_0_40px_rgba(29,122,252,0.18)]'
+          : 'bg-[#F3F7FF] border-[#93C5FD] text-slate-900 shadow-xl'
       }`}
     >
+      {isDark && (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 opacity-60"
+          style={{
+            background:
+              'radial-gradient(circle at 12% 18%, rgba(0, 210, 255, 0.14), transparent 38%), radial-gradient(circle at 86% 82%, rgba(124, 58, 237, 0.16), transparent 42%)',
+          }}
+        />
+      )}
+
       {!firebaseUser && (
         <div
-          className={`p-3.5 border-b flex flex-wrap items-center justify-between gap-3 ${
+          className={`relative z-10 p-3.5 border-b flex flex-wrap items-center justify-between gap-3 ${
             isDark
-              ? 'bg-[#071518] border-emerald-500/25'
-              : 'bg-emerald-50 border-emerald-200'
+              ? 'bg-[#06112B]/95 border-[#1D7AFC]/35'
+              : 'bg-blue-50 border-blue-200'
           }`}
         >
           <div>
@@ -274,7 +285,7 @@ export const MessagesWorkspaceView: React.FC<MessagesWorkspaceViewProps> = ({
                   setSigningIn(false);
                 }
               }}
-              className="px-4 py-2 rounded-xl bg-[#00A884] hover:bg-[#029877] text-white text-xs font-bold flex items-center gap-2 cursor-pointer disabled:opacity-50"
+              className="px-4 py-2 rounded-xl bg-gradient-to-r from-[#0099FF] to-[#7C3AED] hover:opacity-95 text-white text-xs font-bold flex items-center gap-2 cursor-pointer disabled:opacity-50 shadow-[0_0_18px_rgba(37,99,235,0.45)]"
             >
               <ShieldCheck className="w-4 h-4" />
               <span>{signingIn ? 'Signing in...' : 'Sign in with Google'}</span>
@@ -283,21 +294,29 @@ export const MessagesWorkspaceView: React.FC<MessagesWorkspaceViewProps> = ({
         </div>
       )}
 
-      <div className="flex-1 min-h-0 flex">
+      <div className="relative z-10 flex-1 min-h-0 flex">
         {/* Left Navigation Rail (desktop/tablet) */}
         <aside
-          className={`hidden md:flex w-[88px] shrink-0 flex-col justify-between py-4 px-2 border-r ${
+          className={`hidden md:flex w-[92px] shrink-0 flex-col justify-between py-4 px-2.5 border-r ${
             isDark
-              ? 'bg-[#061215] border-emerald-500/20'
-              : 'bg-slate-50 border-slate-200'
+              ? 'bg-[#040B20]/95 border-[#1D7AFC]/30'
+              : 'bg-white/95 border-blue-100'
           }`}
         >
-          <div className="space-y-2">
+          <div className="space-y-2.5">
             <div className="flex flex-col items-center pb-3">
-              <div className="w-10 h-10 rounded-full bg-gradient-to-br from-[#00E676] to-[#00896B] flex items-center justify-center text-white font-black text-xs shadow-md">
-                AM
+              <div className="w-12 h-12 rounded-full p-[2.5px] bg-gradient-to-tr from-[#00F0FF] via-[#1D7AFC] to-[#A855F7] shadow-[0_0_20px_rgba(0,210,255,0.45)]">
+                <div
+                  className={`w-full h-full rounded-full flex items-center justify-center font-black text-xs tracking-wider ${
+                    isDark ? 'bg-[#030A1C] text-[#60EFFF]' : 'bg-white text-[#0066FF]'
+                  }`}
+                >
+                  AM
+                </div>
               </div>
-              <span className="text-[10px] font-bold mt-1 tracking-wide">AM AI</span>
+              <span className="text-[10px] font-extrabold mt-1.5 tracking-wide bg-gradient-to-r from-[#38BDF8] to-[#C084FC] bg-clip-text text-transparent">
+                AM AI
+              </span>
             </div>
 
             {railItems.map(({ id, label, icon: Icon }) => {
@@ -308,12 +327,12 @@ export const MessagesWorkspaceView: React.FC<MessagesWorkspaceViewProps> = ({
                   type="button"
                   data-testid={`rail-tab-${id.toLowerCase()}`}
                   onClick={() => setActiveTab(id)}
-                  className={`w-full py-2.5 rounded-xl flex flex-col items-center gap-1 transition-all cursor-pointer ${
+                  className={`w-full py-2.5 rounded-xl flex flex-col items-center gap-1 transition-all cursor-pointer border ${
                     selected
-                      ? 'bg-[#00A884] text-white shadow-md'
+                      ? 'bg-gradient-to-b from-[#0E46A3] to-[#1D4ED8]/80 border-[#38BDF8]/70 text-white shadow-[0_0_16px_rgba(0,180,255,0.3)]'
                       : isDark
-                        ? 'text-slate-400 hover:bg-[#0D2126] hover:text-white'
-                        : 'text-slate-600 hover:bg-slate-200/70'
+                        ? 'border-transparent text-slate-400 hover:bg-[#0B193B] hover:text-white'
+                        : 'border-transparent text-slate-600 hover:bg-blue-50'
                   }`}
                 >
                   <Icon className="w-4 h-4" />
@@ -327,10 +346,10 @@ export const MessagesWorkspaceView: React.FC<MessagesWorkspaceViewProps> = ({
           <button
             type="button"
             onClick={() => setActiveTab('SETTINGS')}
-            className={`p-2 rounded-xl border flex flex-col items-center gap-1 cursor-pointer ${
+            className={`p-2 rounded-xl border flex flex-col items-center gap-1 cursor-pointer transition-colors ${
               isDark
-                ? 'bg-[#0B1E22] border-emerald-500/25 hover:border-[#00A884]'
-                : 'bg-white border-slate-200 hover:border-[#00896B]'
+                ? 'bg-[#071330] border-[#1D7AFC]/35 hover:border-[#38BDF8]'
+                : 'bg-blue-50/70 border-blue-200 hover:border-[#0066FF]'
             }`}
           >
             <div className="relative">
@@ -338,30 +357,34 @@ export const MessagesWorkspaceView: React.FC<MessagesWorkspaceViewProps> = ({
                 <img
                   src={amAvatarUrl}
                   alt={amDisplayName}
-                  className="w-8 h-8 rounded-full object-cover"
+                  className="w-8 h-8 rounded-full object-cover border border-[#38BDF8]/60"
                 />
               ) : (
-                <div className="w-8 h-8 rounded-full bg-[#00A884]/25 flex items-center justify-center text-[10px] font-bold text-[#00A884]">
+                <div className="w-8 h-8 rounded-full bg-gradient-to-br from-[#0099FF]/30 to-[#7C3AED]/30 border border-[#38BDF8]/40 flex items-center justify-center text-[10px] font-bold text-[#60EFFF]">
                   {amDisplayName.slice(0, 2).toUpperCase()}
                 </div>
               )}
-              <span className="absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full bg-[#00E676] border-2 border-[#061215]" />
+              <span
+                className={`absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full bg-[#10E87C] border-2 ${
+                  isDark ? 'border-[#071330]' : 'border-white'
+                }`}
+              />
             </div>
-            <span className="text-[9px] font-semibold text-[#00A884]">Online</span>
+            <span className="text-[9px] font-semibold text-[#10E87C]">Online</span>
             <span className="text-[10px] font-bold truncate max-w-full">{amDisplayName}</span>
           </button>
         </aside>
 
         {/* Left List Pane */}
         <div
-          className={`w-full md:w-[320px] lg:w-[350px] shrink-0 h-full flex flex-col ${
+          className={`w-full md:w-[330px] lg:w-[360px] shrink-0 h-full flex flex-col ${
             activeConversation ? 'hidden md:flex' : 'flex'
           }`}
         >
           {/* Mobile Tab Bar */}
           <div
             className={`md:hidden flex border-b ${
-              isDark ? 'bg-[#061215] border-emerald-500/20' : 'bg-slate-50 border-slate-200'
+              isDark ? 'bg-[#040B20] border-[#1D7AFC]/30' : 'bg-white border-blue-100'
             }`}
           >
             {railItems.map(({ id, label, icon: Icon }) => {
@@ -372,7 +395,11 @@ export const MessagesWorkspaceView: React.FC<MessagesWorkspaceViewProps> = ({
                   type="button"
                   onClick={() => setActiveTab(id)}
                   className={`flex-1 py-2.5 flex flex-col items-center gap-0.5 text-[10px] font-semibold cursor-pointer ${
-                    selected ? 'text-[#00A884] border-b-2 border-[#00A884]' : 'text-slate-400'
+                    selected
+                      ? isDark
+                        ? 'text-[#38BDF8] border-b-2 border-[#38BDF8]'
+                        : 'text-[#0066FF] border-b-2 border-[#0066FF]'
+                      : 'text-slate-400'
                   }`}
                 >
                   <Icon className="w-4 h-4" />
@@ -442,23 +469,36 @@ export const MessagesWorkspaceView: React.FC<MessagesWorkspaceViewProps> = ({
               }
             />
           ) : (
-            <div className="text-center max-w-sm px-6 space-y-3">
-              <div className="w-16 h-16 mx-auto rounded-2xl bg-[#00A884]/15 border border-[#00A884]/40 flex items-center justify-center">
-                <MessageSquare className="w-8 h-8 text-[#00A884]" />
+            <div className="text-center max-w-md px-6 space-y-4">
+              <div className="w-24 h-24 mx-auto rounded-full p-[3px] bg-gradient-to-tr from-[#00F0FF] via-[#1D7AFC] to-[#A855F7] shadow-[0_0_36px_rgba(0,210,255,0.4)]">
+                <div
+                  className={`w-full h-full rounded-full flex items-center justify-center font-black text-2xl tracking-wider ${
+                    isDark ? 'bg-[#030A1C] text-[#60EFFF]' : 'bg-white text-[#0066FF]'
+                  }`}
+                >
+                  AM
+                </div>
               </div>
-              <h3 className="text-lg font-bold">
-                AM AI <span className="text-[#00A884]">Messages</span>
-              </h3>
-              <p className="text-xs text-slate-400 leading-relaxed">
-                Select a conversation or search any registered AM AI user by name or email. Chats, attachments, and HD voice/video calls synchronize live between Web and Android.
+              <div className="space-y-1">
+                <h3 className="text-2xl font-extrabold tracking-tight">
+                  <span className="bg-gradient-to-r from-[#60EFFF] via-[#3B82F6] to-[#C084FC] bg-clip-text text-transparent">
+                    AM AI Messages
+                  </span>
+                </h3>
+                <p className="text-xs font-medium tracking-widest uppercase text-[#94A3B8]">
+                  Connect • Chat • Share
+                </p>
+              </div>
+              <p className={`text-xs leading-relaxed ${isDark ? 'text-slate-300' : 'text-slate-600'}`}>
+                Private 1-to-1 messaging, photos, documents, voice notes, read receipts, and HD voice & video calls exclusively between registered AM AI users.
               </p>
               {firebaseUser && (
                 <button
                   type="button"
                   onClick={() => setShowNewChatModal(true)}
-                  className="px-5 py-2.5 rounded-xl bg-[#00A884] hover:bg-[#029877] text-white text-xs font-bold cursor-pointer"
+                  className="px-6 py-2.5 rounded-full bg-gradient-to-r from-[#0099FF] via-[#2563EB] to-[#7C3AED] hover:opacity-95 text-white text-xs font-bold cursor-pointer shadow-[0_0_24px_rgba(99,102,241,0.45)]"
                 >
-                  Start a New Chat
+                  New Chat
                 </button>
               )}
             </div>

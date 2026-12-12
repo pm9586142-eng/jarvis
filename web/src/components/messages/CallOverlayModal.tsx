@@ -89,10 +89,10 @@ export const CallOverlayModal: React.FC<CallOverlayModalProps> = ({
     return (
       <div
         data-testid="incoming-call-banner"
-        className="fixed top-4 right-4 z-[70] w-[calc(100%-2rem)] max-w-sm rounded-2xl bg-[#0B1E22]/95 border border-[#00A884]/60 shadow-[0_10px_40px_rgba(0,168,132,0.3)] p-4 flex items-center justify-between gap-3 backdrop-blur-xl"
+        className="fixed top-4 right-4 z-[70] w-[calc(100%-2rem)] max-w-sm rounded-2xl bg-[#06112B]/95 border border-[#38BDF8]/65 shadow-[0_10px_40px_rgba(29,122,252,0.35)] p-4 flex items-center justify-between gap-3 backdrop-blur-xl"
       >
         <div className="min-w-0">
-          <p className="text-[10px] font-bold uppercase tracking-widest text-[#00E676]">
+          <p className="text-[10px] font-bold uppercase tracking-widest text-[#38BDF8]">
             Incoming AM AI {incomingCall.callType === 'VIDEO' ? 'Video' : 'Voice'} Call
           </p>
           <p className="text-sm font-bold text-white truncate mt-0.5">
@@ -113,7 +113,7 @@ export const CallOverlayModal: React.FC<CallOverlayModalProps> = ({
             type="button"
             data-testid="accept-call-btn"
             onClick={() => onAcceptIncoming(incomingCall)}
-            className="w-11 h-11 rounded-full bg-[#00A884] hover:bg-[#029877] text-white flex items-center justify-center cursor-pointer animate-pulse"
+            className="w-11 h-11 rounded-full bg-gradient-to-r from-[#0099FF] to-[#7C3AED] hover:opacity-95 text-white flex items-center justify-center cursor-pointer animate-pulse shadow-[0_0_20px_rgba(56,189,248,0.5)]"
             aria-label="Accept call"
           >
             {incomingCall.callType === 'VIDEO' ? (
@@ -145,18 +145,18 @@ export const CallOverlayModal: React.FC<CallOverlayModalProps> = ({
     return (
       <div
         data-testid="active-call-overlay"
-        className="fixed inset-0 z-[70] bg-[#041114]/95 backdrop-blur-xl flex flex-col items-center justify-between p-6"
+        className="fixed inset-0 z-[70] bg-[#020718]/95 backdrop-blur-xl flex flex-col items-center justify-between p-6"
       >
         <audio ref={remoteAudioRef} autoPlay playsInline className="hidden" />
 
         <div className="w-full max-w-4xl flex items-center justify-between">
           <div>
-            <p className="text-[11px] font-bold uppercase tracking-widest text-[#00A884]">
+            <p className="text-[11px] font-bold uppercase tracking-widest text-[#38BDF8]">
               AM AI {activeCall.callType === 'VIDEO' ? 'Video Call' : 'Voice Call'}
             </p>
             <h2 className="text-xl font-bold text-white">{peerName}</h2>
             <p className="text-xs text-slate-300 flex items-center gap-1.5 mt-0.5">
-              <span className="w-2 h-2 rounded-full bg-[#00E676] animate-pulse" />
+              <span className="w-2 h-2 rounded-full bg-[#10E87C] animate-pulse" />
               <span>{statusBadge}</span>
             </p>
           </div>
@@ -164,14 +164,14 @@ export const CallOverlayModal: React.FC<CallOverlayModalProps> = ({
             type="button"
             onClick={() => setExpanded(false)}
             aria-label="Dock video call window"
-            className="w-10 h-10 rounded-xl bg-white/10 hover:bg-white/20 text-white flex items-center justify-center cursor-pointer"
+            className="w-10 h-10 rounded-xl bg-white/10 hover:bg-white/20 border border-[#38BDF8]/30 text-white flex items-center justify-center cursor-pointer"
           >
             <Minimize2 className="w-4 h-4" />
           </button>
         </div>
 
         {activeCall.callType === 'VIDEO' ? (
-          <div className="relative w-full max-w-4xl flex-1 my-4 rounded-2xl overflow-hidden bg-[#08171A] border border-emerald-500/35">
+          <div className="relative w-full max-w-4xl flex-1 my-4 rounded-2xl overflow-hidden bg-[#06112B] border border-[#1D7AFC]/55 shadow-[0_0_32px_rgba(29,122,252,0.25)]">
             <video
               ref={remoteVideoRef}
               autoPlay
@@ -183,14 +183,16 @@ export const CallOverlayModal: React.FC<CallOverlayModalProps> = ({
               autoPlay
               muted
               playsInline
-              className="absolute bottom-4 right-4 w-40 aspect-video rounded-xl object-cover border-2 border-[#00A884] shadow-2xl bg-black"
+              className="absolute bottom-4 right-4 w-40 aspect-video rounded-xl object-cover border-2 border-[#38BDF8] shadow-2xl bg-black"
             />
           </div>
         ) : (
-          <div className="w-36 h-36 rounded-full bg-[#00A884]/20 border-2 border-[#00A884] shadow-[0_0_50px_rgba(0,168,132,0.3)] flex items-center justify-center">
-            <span className="text-3xl font-black text-white">
-              {peerName.slice(0, 2).toUpperCase()}
-            </span>
+          <div className="w-36 h-36 rounded-full p-[3px] bg-gradient-to-tr from-[#00F0FF] via-[#1D7AFC] to-[#A855F7] shadow-[0_0_50px_rgba(29,122,252,0.4)]">
+            <div className="w-full h-full rounded-full bg-[#06112B] flex items-center justify-center">
+              <span className="text-3xl font-black text-white">
+                {peerName.slice(0, 2).toUpperCase()}
+              </span>
+            </div>
           </div>
         )}
 
@@ -205,7 +207,7 @@ export const CallOverlayModal: React.FC<CallOverlayModalProps> = ({
             className={`w-12 h-12 rounded-full flex items-center justify-center border cursor-pointer ${
               muted
                 ? 'bg-amber-500/25 border-amber-400 text-amber-200'
-                : 'bg-white/10 border-white/20 text-white'
+                : 'bg-white/10 border-[#38BDF8]/35 text-white'
             }`}
             aria-label={muted ? 'Unmute microphone' : 'Mute microphone'}
           >
@@ -223,7 +225,7 @@ export const CallOverlayModal: React.FC<CallOverlayModalProps> = ({
               className={`w-12 h-12 rounded-full flex items-center justify-center border cursor-pointer ${
                 !cameraOn
                   ? 'bg-amber-500/25 border-amber-400 text-amber-200'
-                  : 'bg-white/10 border-white/20 text-white'
+                  : 'bg-white/10 border-[#38BDF8]/35 text-white'
               }`}
               aria-label={cameraOn ? 'Turn off camera' : 'Turn on camera'}
             >
@@ -245,15 +247,15 @@ export const CallOverlayModal: React.FC<CallOverlayModalProps> = ({
     );
   }
 
-  // Docked floating PiP card matching AM AI Neon Video Chat design
+  // Docked floating PiP card matching AM AI Cyber-Neon Glass Video Chat design
   return (
     <div
       data-testid="active-call-overlay"
-      className="fixed top-20 right-5 z-[65] w-[290px] sm:w-[320px] rounded-2xl overflow-hidden bg-[#08171A] border border-emerald-500/45 shadow-[0_16px_50px_rgba(0,0,0,0.65)]"
+      className="fixed top-20 right-5 z-[65] w-[290px] sm:w-[320px] rounded-2xl overflow-hidden bg-[#06112B] border border-[#1D7AFC]/60 shadow-[0_16px_50px_rgba(29,122,252,0.35)]"
     >
       <audio ref={remoteAudioRef} autoPlay playsInline className="hidden" />
 
-      <div className="relative aspect-[4/4.2] bg-[#041013] flex items-center justify-center">
+      <div className="relative aspect-[4/4.2] bg-[#030A1C] flex items-center justify-center">
         {activeCall.callType === 'VIDEO' ? (
           <video
             ref={remoteVideoRef}
@@ -263,8 +265,10 @@ export const CallOverlayModal: React.FC<CallOverlayModalProps> = ({
           />
         ) : (
           <div className="flex flex-col items-center gap-2">
-            <div className="w-20 h-20 rounded-full bg-[#00A884]/25 border-2 border-[#00A884] flex items-center justify-center text-xl font-bold text-white">
-              {peerName.slice(0, 2).toUpperCase()}
+            <div className="w-20 h-20 rounded-full p-[2.5px] bg-gradient-to-tr from-[#00F0FF] via-[#1D7AFC] to-[#A855F7]">
+              <div className="w-full h-full rounded-full bg-[#06112B] flex items-center justify-center text-xl font-bold text-white">
+                {peerName.slice(0, 2).toUpperCase()}
+              </div>
             </div>
             <p className="text-sm font-semibold text-white">{peerName}</p>
           </div>
@@ -276,18 +280,18 @@ export const CallOverlayModal: React.FC<CallOverlayModalProps> = ({
             autoPlay
             muted
             playsInline
-            className="absolute bottom-16 right-3 w-20 aspect-video rounded-lg object-cover border border-white/40 bg-black shadow-lg"
+            className="absolute bottom-16 right-3 w-20 aspect-video rounded-lg object-cover border border-[#38BDF8]/70 bg-black shadow-lg"
           />
         )}
 
         {/* Top Bar inside docked window */}
         <div className="absolute top-3 inset-x-3 flex items-center justify-between">
-          <div className="px-2.5 py-1 rounded-full bg-black/55 backdrop-blur-md flex items-center gap-1.5 text-[11px] font-semibold text-white">
+          <div className="px-2.5 py-1 rounded-full bg-[#040B20]/80 border border-[#1D7AFC]/40 backdrop-blur-md flex items-center gap-1.5 text-[11px] font-semibold text-white">
             <span
               className={`w-2 h-2 rounded-full ${
                 connectionHealth === 'reconnecting'
                   ? 'bg-amber-400 animate-ping'
-                  : 'bg-[#00E676]'
+                  : 'bg-[#10E87C]'
               }`}
             />
             <span>{statusBadge}</span>
@@ -296,7 +300,7 @@ export const CallOverlayModal: React.FC<CallOverlayModalProps> = ({
             type="button"
             onClick={() => setExpanded(true)}
             aria-label="Expand call fullscreen"
-            className="w-8 h-8 rounded-lg bg-black/55 hover:bg-black/75 text-white flex items-center justify-center cursor-pointer"
+            className="w-8 h-8 rounded-lg bg-[#040B20]/80 border border-[#1D7AFC]/35 hover:bg-[#0B1C45] text-white flex items-center justify-center cursor-pointer"
           >
             <Maximize2 className="w-3.5 h-3.5" />
           </button>
@@ -317,8 +321,10 @@ export const CallOverlayModal: React.FC<CallOverlayModalProps> = ({
               setMuted(next);
               onToggleMute(next);
             }}
-            className={`w-10 h-10 rounded-full flex items-center justify-center backdrop-blur-md cursor-pointer ${
-              muted ? 'bg-amber-500 text-black' : 'bg-black/60 text-white hover:bg-black/80'
+            className={`w-10 h-10 rounded-full flex items-center justify-center backdrop-blur-md cursor-pointer border ${
+              muted
+                ? 'bg-amber-500 border-amber-300 text-black'
+                : 'bg-[#040B20]/75 border-[#1D7AFC]/40 text-white hover:bg-[#0B1C45]'
             }`}
             aria-label={muted ? 'Unmute microphone' : 'Mute microphone'}
           >
@@ -333,8 +339,10 @@ export const CallOverlayModal: React.FC<CallOverlayModalProps> = ({
                 setCameraOn(next);
                 onToggleCamera(next);
               }}
-              className={`w-10 h-10 rounded-full flex items-center justify-center backdrop-blur-md cursor-pointer ${
-                !cameraOn ? 'bg-amber-500 text-black' : 'bg-black/60 text-white hover:bg-black/80'
+              className={`w-10 h-10 rounded-full flex items-center justify-center backdrop-blur-md cursor-pointer border ${
+                !cameraOn
+                  ? 'bg-amber-500 border-amber-300 text-black'
+                  : 'bg-[#040B20]/75 border-[#1D7AFC]/40 text-white hover:bg-[#0B1C45]'
               }`}
               aria-label={cameraOn ? 'Turn off camera' : 'Turn on camera'}
             >

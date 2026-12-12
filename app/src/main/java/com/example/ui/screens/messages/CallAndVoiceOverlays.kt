@@ -73,7 +73,6 @@ import com.example.messaging.PendingVoiceMessageDraft
 import com.example.messaging.PhoneNumberUtils
 import com.example.ui.theme.AlertCrimson
 import com.example.ui.theme.LocalJarvisTokens
-import com.example.ui.theme.SentinelEmerald
 import kotlinx.coroutines.delay
 import org.webrtc.RendererCommon
 import org.webrtc.SurfaceViewRenderer
@@ -132,8 +131,8 @@ fun CallOverlayDialog(
         else -> session.status.name
     }
 
-    val emeraldPrimary = Color(0xFF00A884)
-    val darkCallBg = Color(0xFF061317)
+    val emeraldPrimary = Color(0xFF1D7AFC)
+    val darkCallBg = Color(0xFF020718)
 
     Dialog(
         onDismissRequest = {},
@@ -246,7 +245,7 @@ fun CallOverlayDialog(
                                     .clip(CircleShape)
                                     .background(
                                         when (connectionHealth) {
-                                            CallConnectionHealth.CONNECTED -> Color(0xFF22C55E)
+                                            CallConnectionHealth.CONNECTED -> Color(0xFF10E87C)
                                             CallConnectionHealth.RECONNECTING -> Color(0xFFF59E0B)
                                             CallConnectionHealth.FAILED -> AlertCrimson
                                             else -> emeraldPrimary
@@ -460,7 +459,7 @@ fun VoiceConfirmMessageBanner(
             }
             Button(
                 onClick = onConfirmSend,
-                colors = ButtonDefaults.buttonColors(containerColor = SentinelEmerald),
+                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1D7AFC)),
                 modifier = Modifier
                     .weight(1f)
                     .defaultMinSize(minHeight = 48.dp)

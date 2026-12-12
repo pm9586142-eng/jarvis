@@ -198,55 +198,72 @@ export const ConversationListPane: React.FC<ConversationListPaneProps> = ({
       data-testid="conversation-list-pane"
       className={`h-full flex flex-col border-r ${
         isDark
-          ? 'bg-[#071518] border-emerald-500/20 text-white'
-          : 'bg-white border-slate-200 text-slate-900'
+          ? 'bg-[#050E26]/95 border-[#1D7AFC]/35 text-white'
+          : 'bg-white border-blue-100 text-slate-900'
       }`}
     >
       {/* Top Header + Search Bar */}
       <div
         className={`p-3.5 border-b space-y-3 ${
-          isDark ? 'border-emerald-500/20' : 'border-slate-200'
+          isDark ? 'border-[#1D7AFC]/25 bg-[#06122E]/90' : 'border-blue-100 bg-white'
         }`}
       >
-        <div className="flex items-center gap-2">
-          <div
-            className={`flex-1 flex items-center gap-2 px-3 py-2 rounded-xl border ${
-              isDark
-                ? 'bg-[#041013] border-emerald-500/25 focus-within:border-[#00A884]'
-                : 'bg-slate-100 border-slate-200 focus-within:border-[#00896B]'
-            }`}
-          >
-            <Search className="w-3.5 h-3.5 text-[#00A884] shrink-0" />
-            <input
-              type="text"
-              data-testid="conversations-search-input"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder={
-                activeTab === 'CONTACTS'
-                  ? 'Search AM AI users by name or email...'
-                  : activeTab === 'CALLS'
-                    ? 'Search recent calls...'
-                    : 'Search contacts or chats...'
-              }
-              className="w-full bg-transparent text-xs placeholder:text-slate-500 focus:outline-none"
-            />
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0">
+            <div className="w-7 h-7 rounded-full p-[1.5px] bg-gradient-to-tr from-[#00F0FF] via-[#1D7AFC] to-[#A855F7] shrink-0">
+              <div
+                className={`w-full h-full rounded-full flex items-center justify-center text-[9px] font-black ${
+                  isDark ? 'bg-[#040B20] text-[#60EFFF]' : 'bg-white text-[#0066FF]'
+                }`}
+              >
+                AM
+              </div>
+            </div>
+            <h2 className="text-sm font-extrabold tracking-tight truncate">
+              AM AI Messages
+            </h2>
           </div>
 
-          <button
-            type="button"
-            data-testid="new-chat-btn"
-            onClick={onOpenNewChat}
-            title="Start New Chat"
-            aria-label="Start New Chat"
-            className={`w-10 h-10 rounded-xl border flex items-center justify-center shrink-0 cursor-pointer transition-colors ${
-              isDark
-                ? 'bg-[#0D2126] border-emerald-500/30 hover:border-[#00A884] text-[#00A884]'
-                : 'bg-emerald-50 border-emerald-200 hover:border-[#00896B] text-[#00896B]'
-            }`}
-          >
-            <SquarePen className="w-4 h-4" />
-          </button>
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              data-testid="new-chat-btn"
+              onClick={onOpenNewChat}
+              title="Start New Chat"
+              aria-label="Start New Chat"
+              className={`w-9 h-9 rounded-xl border flex items-center justify-center shrink-0 cursor-pointer transition-colors ${
+                isDark
+                  ? 'bg-[#0B1C45] border-[#1D7AFC]/40 hover:border-[#38BDF8] text-[#38BDF8]'
+                  : 'bg-blue-50 border-blue-200 hover:border-[#0066FF] text-[#0066FF]'
+              }`}
+            >
+              <SquarePen className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+
+        <div
+          className={`flex items-center gap-2 px-3.5 py-2 rounded-full border transition-colors ${
+            isDark
+              ? 'bg-[#040B1F] border-[#1D7AFC]/45 focus-within:border-[#38BDF8] shadow-[inset_0_0_12px_rgba(29,122,252,0.12)]'
+              : 'bg-blue-50/60 border-blue-200 focus-within:border-[#0066FF]'
+          }`}
+        >
+          <Search className={`w-3.5 h-3.5 shrink-0 ${isDark ? 'text-[#38BDF8]' : 'text-[#0066FF]'}`} />
+          <input
+            type="text"
+            data-testid="conversations-search-input"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder={
+              activeTab === 'CONTACTS'
+                ? 'Search AM AI users by name or email...'
+                : activeTab === 'CALLS'
+                  ? 'Search recent calls...'
+                  : 'Search contacts or chats...'
+            }
+            className="w-full bg-transparent text-xs placeholder:text-slate-400 focus:outline-none"
+          />
         </div>
       </div>
 
@@ -267,7 +284,7 @@ export const ConversationListPane: React.FC<ConversationListPaneProps> = ({
                 <button
                   type="button"
                   onClick={onOpenNewChat}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#00A884] hover:bg-[#029877] text-white text-xs font-semibold cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-gradient-to-r from-[#0099FF] to-[#7C3AED] hover:opacity-95 text-white text-xs font-semibold cursor-pointer shadow-[0_0_16px_rgba(59,130,246,0.35)]"
                 >
                   <MessageSquarePlus className="w-3.5 h-3.5" />
                   <span>New Chat</span>
@@ -299,11 +316,11 @@ export const ConversationListPane: React.FC<ConversationListPaneProps> = ({
                     className={`w-full p-2.5 rounded-2xl flex items-center gap-3 text-left transition-all cursor-pointer border ${
                       isSelected
                         ? isDark
-                          ? 'bg-gradient-to-r from-[#075E4B] to-[#083B32] border-[#00A884]/70 text-white shadow-[0_6px_20px_rgba(0,168,132,0.2)]'
-                          : 'bg-[#E7F8EE] border-[#00896B]/45 text-slate-900'
+                          ? 'bg-gradient-to-r from-[#0E3B8C] to-[#072152] border-[#2998FF]/80 text-white shadow-[0_0_18px_rgba(29,122,252,0.28)]'
+                          : 'bg-[#E6F1FF] border-[#2563EB]/45 text-slate-900'
                         : isDark
-                          ? 'bg-transparent hover:bg-[#0D2126]/80 border-transparent text-slate-100'
-                          : 'bg-transparent hover:bg-slate-100 border-transparent text-slate-900'
+                          ? 'bg-transparent hover:bg-[#0B193D]/80 border-transparent text-slate-100'
+                          : 'bg-transparent hover:bg-blue-50/70 border-transparent text-slate-900'
                     }`}
                   >
                     <div className="relative shrink-0">
@@ -311,18 +328,20 @@ export const ConversationListPane: React.FC<ConversationListPaneProps> = ({
                         <img
                           src={avatarUrl}
                           alt={title}
-                          className="w-11 h-11 rounded-full object-cover border border-[#00A884]/40"
+                          className={`w-11 h-11 rounded-full object-cover border ${
+                            isSelected ? 'border-[#38BDF8]' : 'border-[#1D7AFC]/40'
+                          }`}
                         />
                       ) : (
-                        <div className="w-11 h-11 rounded-full bg-[#00A884]/25 border border-[#00A884]/45 flex items-center justify-center text-xs font-bold text-[#00A884]">
+                        <div className="w-11 h-11 rounded-full bg-gradient-to-br from-[#0099FF]/25 to-[#7C3AED]/25 border border-[#38BDF8]/45 flex items-center justify-center text-xs font-bold text-[#60EFFF]">
                           {title.slice(0, 2).toUpperCase()}
                         </div>
                       )}
                       {isOnline && (
                         <span
                           title="Online"
-                          className={`absolute bottom-0 right-0 w-3 h-3 rounded-full bg-[#00E676] border-2 ${
-                            isDark ? 'border-[#071518]' : 'border-white'
+                          className={`absolute bottom-0 right-0 w-3 h-3 rounded-full bg-[#10E87C] border-2 ${
+                            isDark ? 'border-[#050E26]' : 'border-white'
                           }`}
                         />
                       )}
@@ -339,9 +358,9 @@ export const ConversationListPane: React.FC<ConversationListPaneProps> = ({
                         <span
                           className={`text-[10px] shrink-0 ${
                             unread > 0
-                              ? 'text-[#00A884] font-semibold'
+                              ? 'text-[#38BDF8] font-semibold'
                               : isSelected && isDark
-                                ? 'text-emerald-100/80'
+                                ? 'text-blue-100/85'
                                 : 'text-slate-400'
                           }`}
                         >
@@ -353,7 +372,7 @@ export const ConversationListPane: React.FC<ConversationListPaneProps> = ({
                         <p
                           className={`text-[11px] truncate flex items-center gap-1 ${
                             isSelected && isDark
-                              ? 'text-emerald-50/90'
+                              ? 'text-blue-50/90'
                               : isDark
                                 ? 'text-slate-300/85'
                                 : 'text-slate-600'
@@ -361,7 +380,7 @@ export const ConversationListPane: React.FC<ConversationListPaneProps> = ({
                         >
                           {iSentLast &&
                             (conv.lastMessageId ? (
-                              <CheckCheck className="w-3.5 h-3.5 text-[#2DD4BF] shrink-0" />
+                              <CheckCheck className="w-3.5 h-3.5 text-[#38BDF8] shrink-0" />
                             ) : (
                               <Check className="w-3.5 h-3.5 text-slate-400 shrink-0" />
                             ))}
@@ -374,7 +393,7 @@ export const ConversationListPane: React.FC<ConversationListPaneProps> = ({
                         </p>
 
                         {unread > 0 && (
-                          <span className="min-w-[20px] h-5 px-1.5 rounded-full bg-[#00A884] text-white text-[10px] font-bold flex items-center justify-center shrink-0">
+                          <span className="min-w-[20px] h-5 px-1.5 rounded-full bg-gradient-to-r from-[#7C3AED] to-[#8B5CF6] text-white text-[10px] font-bold flex items-center justify-center shrink-0 shadow-[0_0_10px_rgba(139,92,246,0.55)]">
                             {unread > 99 ? '99+' : unread}
                           </span>
                         )}
@@ -390,13 +409,13 @@ export const ConversationListPane: React.FC<ConversationListPaneProps> = ({
         {activeTab === 'CALLS' && (
           <div data-testid="recent-calls-pane" className="space-y-1.5 p-1">
             <div className="flex items-center justify-between px-2 py-1">
-              <p className="text-[11px] font-bold uppercase tracking-wider text-[#00A884]">
+              <p className="text-[11px] font-bold uppercase tracking-wider text-[#38BDF8]">
                 Recent Calls
               </p>
               <button
                 type="button"
                 onClick={onOpenNewChat}
-                className="text-[11px] font-semibold text-[#00A884] hover:underline cursor-pointer"
+                className="text-[11px] font-semibold text-[#38BDF8] hover:underline cursor-pointer"
               >
                 New Call
               </button>
@@ -416,8 +435,8 @@ export const ConversationListPane: React.FC<ConversationListPaneProps> = ({
                     key={entry.id}
                     className={`p-2.5 rounded-2xl flex items-center justify-between gap-2.5 border ${
                       isDark
-                        ? 'bg-[#0B1E22]/70 border-emerald-500/15'
-                        : 'bg-slate-50 border-slate-200'
+                        ? 'bg-[#081538]/80 border-[#1D7AFC]/25'
+                        : 'bg-blue-50/50 border-blue-100'
                     }`}
                   >
                     <div className="flex items-center gap-2.5 min-w-0">
@@ -425,10 +444,10 @@ export const ConversationListPane: React.FC<ConversationListPaneProps> = ({
                         <img
                           src={entry.peerAvatarUrl}
                           alt={entry.peerName}
-                          className="w-10 h-10 rounded-full object-cover border border-[#00A884]/35"
+                          className="w-10 h-10 rounded-full object-cover border border-[#38BDF8]/40"
                         />
                       ) : (
-                        <div className="w-10 h-10 rounded-full bg-[#00A884]/20 flex items-center justify-center text-xs font-bold text-[#00A884]">
+                        <div className="w-10 h-10 rounded-full bg-gradient-to-br from-[#0099FF]/25 to-[#7C3AED]/25 flex items-center justify-center text-xs font-bold text-[#38BDF8]">
                           {entry.peerName.slice(0, 2).toUpperCase()}
                         </div>
                       )}
@@ -438,9 +457,9 @@ export const ConversationListPane: React.FC<ConversationListPaneProps> = ({
                           {isMissed ? (
                             <PhoneMissed className="w-3 h-3 text-rose-400 shrink-0" />
                           ) : entry.direction === 'OUTGOING' ? (
-                            <PhoneOutgoing className="w-3 h-3 text-[#00A884] shrink-0" />
+                            <PhoneOutgoing className="w-3 h-3 text-[#38BDF8] shrink-0" />
                           ) : (
-                            <PhoneIncoming className="w-3 h-3 text-[#00A884] shrink-0" />
+                            <PhoneIncoming className="w-3 h-3 text-[#10E87C] shrink-0" />
                           )}
                           <span className={isMissed ? 'text-rose-400' : 'text-slate-400'}>
                             {isMissed
@@ -467,7 +486,7 @@ export const ConversationListPane: React.FC<ConversationListPaneProps> = ({
                         )
                       }
                       aria-label={`Call ${entry.peerName}`}
-                      className="w-9 h-9 rounded-full bg-[#00A884]/15 hover:bg-[#00A884]/30 text-[#00A884] flex items-center justify-center shrink-0 cursor-pointer"
+                      className="w-9 h-9 rounded-full bg-[#1D7AFC]/20 hover:bg-[#1D7AFC]/35 border border-[#38BDF8]/40 text-[#38BDF8] flex items-center justify-center shrink-0 cursor-pointer"
                     >
                       {entry.callType === 'VIDEO' ? (
                         <Video className="w-4 h-4" />
@@ -486,7 +505,7 @@ export const ConversationListPane: React.FC<ConversationListPaneProps> = ({
           <div data-testid="contacts-directory-pane" className="space-y-2 p-1">
             {search.trim().length >= 2 && (
               <div className="space-y-1.5">
-                <p className="px-2 text-[10px] font-bold uppercase tracking-wider text-[#00A884]">
+                <p className="px-2 text-[10px] font-bold uppercase tracking-wider text-[#38BDF8]">
                   {searchingDirectory ? 'Searching AM AI Directory...' : 'AM AI Directory Results'}
                 </p>
                 {directoryUsers.map((u) => (
@@ -496,11 +515,11 @@ export const ConversationListPane: React.FC<ConversationListPaneProps> = ({
                     onClick={() => void onStartDirectChatWithUser(u)}
                     className={`w-full p-2.5 rounded-2xl flex items-center gap-2.5 text-left border cursor-pointer ${
                       isDark
-                        ? 'bg-[#0D2126]/85 border-emerald-500/20 hover:border-[#00A884]'
-                        : 'bg-slate-50 border-slate-200 hover:border-[#00896B]'
+                        ? 'bg-[#09183D]/90 border-[#1D7AFC]/30 hover:border-[#38BDF8]'
+                        : 'bg-blue-50/50 border-blue-100 hover:border-[#0066FF]'
                     }`}
                   >
-                    <div className="w-10 h-10 rounded-full bg-[#00A884]/25 flex items-center justify-center text-xs font-bold text-[#00A884] shrink-0">
+                    <div className="w-10 h-10 rounded-full bg-gradient-to-br from-[#0099FF]/25 to-[#7C3AED]/25 flex items-center justify-center text-xs font-bold text-[#38BDF8] shrink-0">
                       {u.displayName.slice(0, 2).toUpperCase()}
                     </div>
                     <div className="min-w-0 flex-1">
@@ -510,7 +529,7 @@ export const ConversationListPane: React.FC<ConversationListPaneProps> = ({
                         <span>{u.emailMasked || u.bio}</span>
                       </p>
                     </div>
-                    <span className="text-[11px] font-semibold text-[#00A884]">Chat</span>
+                    <span className="text-[11px] font-semibold text-[#38BDF8]">Chat</span>
                   </button>
                 ))}
               </div>
@@ -533,18 +552,18 @@ export const ConversationListPane: React.FC<ConversationListPaneProps> = ({
                   onClick={() => void onStartDirectChatWithUser(u)}
                   className={`w-full p-2.5 rounded-2xl flex items-center gap-2.5 text-left border cursor-pointer ${
                     isDark
-                      ? 'bg-transparent border-transparent hover:bg-[#0D2126]'
-                      : 'bg-transparent border-transparent hover:bg-slate-100'
+                      ? 'bg-transparent border-transparent hover:bg-[#09183D]'
+                      : 'bg-transparent border-transparent hover:bg-blue-50'
                   }`}
                 >
                   {u.avatarUrl ? (
                     <img
                       src={u.avatarUrl}
                       alt={u.displayName}
-                      className="w-10 h-10 rounded-full object-cover border border-[#00A884]/35 shrink-0"
+                      className="w-10 h-10 rounded-full object-cover border border-[#38BDF8]/40 shrink-0"
                     />
                   ) : (
-                    <div className="w-10 h-10 rounded-full bg-[#00A884]/20 flex items-center justify-center text-xs font-bold text-[#00A884] shrink-0">
+                    <div className="w-10 h-10 rounded-full bg-gradient-to-br from-[#0099FF]/25 to-[#7C3AED]/25 flex items-center justify-center text-xs font-bold text-[#38BDF8] shrink-0">
                       {u.displayName.slice(0, 2).toUpperCase()}
                     </div>
                   )}
@@ -566,8 +585,8 @@ export const ConversationListPane: React.FC<ConversationListPaneProps> = ({
             <div
               className={`p-3 rounded-2xl border space-y-2.5 ${
                 isDark
-                  ? 'bg-[#0B1E22] border-emerald-500/20'
-                  : 'bg-slate-50 border-slate-200'
+                  ? 'bg-[#081538] border-[#1D7AFC]/30'
+                  : 'bg-blue-50/50 border-blue-100'
               }`}
             >
               <div className="flex items-center gap-3">
@@ -575,22 +594,22 @@ export const ConversationListPane: React.FC<ConversationListPaneProps> = ({
                   <img
                     src={myAvatarUrl}
                     alt={myDisplayName}
-                    className="w-12 h-12 rounded-full object-cover border-2 border-[#00A884]"
+                    className="w-12 h-12 rounded-full object-cover border-2 border-[#38BDF8]"
                   />
                 ) : (
-                  <div className="w-12 h-12 rounded-full bg-[#00A884]/25 flex items-center justify-center text-sm font-bold text-[#00A884]">
+                  <div className="w-12 h-12 rounded-full bg-gradient-to-br from-[#0099FF]/30 to-[#7C3AED]/30 border border-[#38BDF8]/50 flex items-center justify-center text-sm font-bold text-[#60EFFF]">
                     {myDisplayName.slice(0, 2).toUpperCase()}
                   </div>
                 )}
                 <div className="min-w-0 flex-1">
                   <p className="text-sm font-bold truncate">{myDisplayName}</p>
-                  <p className="text-[11px] text-[#00A884]">Registered AM AI Account</p>
+                  <p className="text-[11px] text-[#38BDF8]">Registered AM AI Account</p>
                 </div>
                 <button
                   type="button"
                   onClick={() => setEditingBio((v) => !v)}
                   aria-label="Edit status bio"
-                  className="p-2 rounded-lg text-slate-400 hover:text-[#00A884] cursor-pointer"
+                  className="p-2 rounded-lg text-slate-400 hover:text-[#38BDF8] cursor-pointer"
                 >
                   <Edit3 className="w-4 h-4" />
                 </button>
@@ -603,8 +622,8 @@ export const ConversationListPane: React.FC<ConversationListPaneProps> = ({
                     onChange={(e) => setBioDraft(e.target.value)}
                     className={`flex-1 rounded-lg border px-2.5 py-1.5 text-xs focus:outline-none ${
                       isDark
-                        ? 'bg-[#041013] border-emerald-500/30 text-white'
-                        : 'bg-white border-slate-300 text-slate-900'
+                        ? 'bg-[#040B1F] border-[#1D7AFC]/40 text-white'
+                        : 'bg-white border-blue-200 text-slate-900'
                     }`}
                   />
                   <button
@@ -613,7 +632,7 @@ export const ConversationListPane: React.FC<ConversationListPaneProps> = ({
                       await updateMessagingBio(bioDraft);
                       setEditingBio(false);
                     }}
-                    className="px-3 py-1.5 rounded-lg bg-[#00A884] text-white text-xs font-bold cursor-pointer"
+                    className="px-3 py-1.5 rounded-lg bg-gradient-to-r from-[#0099FF] to-[#7C3AED] text-white text-xs font-bold cursor-pointer"
                   >
                     Save
                   </button>
@@ -637,24 +656,24 @@ export const ConversationListPane: React.FC<ConversationListPaneProps> = ({
               }}
               className={`w-full p-3 rounded-2xl border flex items-center justify-between text-left cursor-pointer ${
                 isDark
-                  ? 'bg-[#0B1E22] border-emerald-500/20 hover:border-[#00A884]'
-                  : 'bg-slate-50 border-slate-200 hover:border-[#00896B]'
+                  ? 'bg-[#081538] border-[#1D7AFC]/30 hover:border-[#38BDF8]'
+                  : 'bg-blue-50/50 border-blue-100 hover:border-[#0066FF]'
               }`}
             >
               <div className="flex items-center gap-2.5">
                 {isDark ? (
-                  <Moon className="w-4 h-4 text-[#00A884]" />
+                  <Moon className="w-4 h-4 text-[#38BDF8]" />
                 ) : (
-                  <Sun className="w-4 h-4 text-[#00896B]" />
+                  <Sun className="w-4 h-4 text-[#0066FF]" />
                 )}
                 <div>
                   <p className="text-xs font-bold">Messages Theme</p>
                   <p className="text-[11px] text-slate-400">
-                    Currently: {isDark ? 'Dark Emerald' : 'Light Emerald'}
+                    Currently: {isDark ? 'Cosmic Neon Dark' : 'Cosmic Neon Light'}
                   </p>
                 </div>
               </div>
-              <span className="text-xs font-semibold text-[#00A884]">Switch</span>
+              <span className="text-xs font-semibold text-[#38BDF8]">Switch</span>
             </button>
 
             <button
@@ -663,26 +682,26 @@ export const ConversationListPane: React.FC<ConversationListPaneProps> = ({
               onClick={onOpenPrivacy}
               className={`w-full p-3 rounded-2xl border flex items-center justify-between text-left cursor-pointer ${
                 isDark
-                  ? 'bg-[#0B1E22] border-emerald-500/20 hover:border-[#00A884]'
-                  : 'bg-slate-50 border-slate-200 hover:border-[#00896B]'
+                  ? 'bg-[#081538] border-[#1D7AFC]/30 hover:border-[#38BDF8]'
+                  : 'bg-blue-50/50 border-blue-100 hover:border-[#0066FF]'
               }`}
             >
               <div className="flex items-center gap-2.5">
-                <Shield className="w-4 h-4 text-[#00A884]" />
+                <Shield className="w-4 h-4 text-[#8B5CF6]" />
                 <div>
                   <p className="text-xs font-bold">Privacy & Read Receipts</p>
                   <p className="text-[11px] text-slate-400">Online visibility & notifications</p>
                 </div>
               </div>
-              <span className="text-xs font-semibold text-[#00A884]">Manage</span>
+              <span className="text-xs font-semibold text-[#38BDF8]">Manage</span>
             </button>
 
             {/* Blocked Users */}
             <div
               className={`p-3 rounded-2xl border space-y-2 ${
                 isDark
-                  ? 'bg-[#0B1E22] border-emerald-500/20'
-                  : 'bg-slate-50 border-slate-200'
+                  ? 'bg-[#081538] border-[#1D7AFC]/30'
+                  : 'bg-blue-50/50 border-blue-100'
               }`}
             >
               <div className="flex items-center gap-1.5 text-[11px] font-bold text-slate-400">
@@ -701,7 +720,7 @@ export const ConversationListPane: React.FC<ConversationListPaneProps> = ({
                     <button
                       type="button"
                       onClick={() => void unblockAmAiUser(entry.blockedUid)}
-                      className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#00A884] cursor-pointer"
+                      className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#38BDF8] cursor-pointer"
                     >
                       <Unlock className="w-3 h-3" /> Unblock
                     </button>
@@ -712,6 +731,24 @@ export const ConversationListPane: React.FC<ConversationListPaneProps> = ({
           </div>
         )}
       </div>
+
+      {/* Prominent Bottom New Chat Pill CTA matching Reference */}
+      {activeTab === 'CHATS' && (
+        <div
+          className={`p-3 border-t ${
+            isDark ? 'border-[#1D7AFC]/25 bg-[#040B20]/90' : 'border-blue-100 bg-white'
+          }`}
+        >
+          <button
+            type="button"
+            onClick={onOpenNewChat}
+            className="w-full py-2.5 px-4 rounded-full bg-gradient-to-r from-[#0099FF] via-[#2563EB] to-[#7C3AED] hover:opacity-95 text-white text-xs font-bold flex items-center justify-center gap-2 cursor-pointer shadow-[0_0_22px_rgba(99,102,241,0.45)]"
+          >
+            <MessageSquarePlus className="w-4 h-4" />
+            <span>New Chat</span>
+          </button>
+        </div>
+      )}
     </div>
   );
 };

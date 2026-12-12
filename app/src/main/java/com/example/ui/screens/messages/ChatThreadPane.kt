@@ -72,6 +72,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -90,7 +91,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
@@ -348,7 +352,8 @@ fun ChatThreadPane(
                 Text(
                     text = statusText,
                     color = when {
-                        typingUsers.isNotEmpty() || isPeerOnline -> palette.emeraldPrimary
+                        typingUsers.isNotEmpty() -> palette.emeraldBright
+                        isPeerOnline -> palette.onlineGreen
                         else -> palette.textMuted
                     },
                     fontSize = 12.sp,
@@ -368,7 +373,7 @@ fun ChatThreadPane(
                         .size(48.dp)
                         .testTag("thread_voice_call_btn")
                 ) {
-                    Icon(Icons.Default.Call, contentDescription = stringResource(R.string.messages_voice_call_desc), tint = palette.textPrimary)
+                    Icon(Icons.Default.Call, contentDescription = stringResource(R.string.messages_voice_call_desc), tint = palette.emeraldBright)
                 }
                 IconButton(
                     onClick = {
@@ -381,7 +386,7 @@ fun ChatThreadPane(
                         .size(48.dp)
                         .testTag("thread_video_call_btn")
                 ) {
-                    Icon(Icons.Default.Videocam, contentDescription = stringResource(R.string.messages_video_call_desc), tint = palette.textPrimary)
+                    Icon(Icons.Default.Videocam, contentDescription = stringResource(R.string.messages_video_call_desc), tint = palette.emeraldBright)
                 }
             }
 
@@ -426,6 +431,8 @@ fun ChatThreadPane(
             }
         }
 
+        HorizontalDivider(color = palette.neonBorder.copy(alpha = 0.45f))
+
         // Collapsible In-Chat Search Strip
         if (showInChatSearch) {
             OutlinedTextField(
@@ -468,7 +475,7 @@ fun ChatThreadPane(
                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                // Green Privacy Notice matching Image 2 Screen 2
+                // Privacy Notice Pill
                 item(key = "privacy_notice_banner") {
                     Row(
                         modifier = Modifier
@@ -476,7 +483,7 @@ fun ChatThreadPane(
                             .padding(horizontal = 12.dp, vertical = 4.dp)
                             .clip(RoundedCornerShape(12.dp))
                             .background(palette.privacyBannerBg)
-                            .border(1.dp, palette.emeraldPrimary.copy(alpha = 0.25f), RoundedCornerShape(12.dp))
+                            .border(1.dp, palette.neonBorder.copy(alpha = 0.55f), RoundedCornerShape(12.dp))
                             .padding(horizontal = 12.dp, vertical = 9.dp)
                             .testTag("thread_privacy_banner"),
                         verticalAlignment = Alignment.CenterVertically,
@@ -514,7 +521,7 @@ fun ChatThreadPane(
                                     CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
                                     Spacer(Modifier.width(6.dp))
                                 }
-                                Text("Load older messages", fontSize = 12.sp, color = palette.emeraldPrimary)
+                                Text("Load older messages", fontSize = 12.sp, color = palette.emeraldBright)
                             }
                         }
                     }
@@ -534,13 +541,14 @@ fun ChatThreadPane(
                         ) {
                             Text(
                                 text = currentDateLabel,
-                                color = palette.textMuted,
+                                color = palette.textPrimary,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 modifier = Modifier
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(palette.surfaceBg.copy(alpha = 0.88f))
-                                    .padding(horizontal = 12.dp, vertical = 4.dp)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(palette.surfaceBg.copy(alpha = 0.92f))
+                                    .border(1.dp, palette.neonBorder.copy(alpha = 0.45f), RoundedCornerShape(14.dp))
+                                    .padding(horizontal = 14.dp, vertical = 5.dp)
                             )
                         }
                     }
@@ -562,11 +570,12 @@ fun ChatThreadPane(
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(10.dp))
                                     .background(palette.surfaceBg.copy(alpha = 0.9f))
+                                    .border(1.dp, palette.neonBorder.copy(alpha = 0.3f), RoundedCornerShape(10.dp))
                                     .padding(horizontal = 10.dp, vertical = 4.dp)
                             )
                         }
                     } else if (msg.type == MessagingMessageType.CALL_LOG) {
-                        // Rich Call Event Card matching Image 1
+                        // Rich Call Event Card
                         val isVideoCall = msg.callType == CallType.VIDEO || msg.text.contains("video", ignoreCase = true)
                         Row(
                             modifier = Modifier
@@ -579,7 +588,7 @@ fun ChatThreadPane(
                                     .widthIn(max = 310.dp)
                                     .clip(RoundedCornerShape(14.dp))
                                     .background(palette.surfaceBg)
-                                    .border(1.dp, palette.dividerColor, RoundedCornerShape(14.dp))
+                                    .border(1.dp, palette.neonBorder.copy(alpha = 0.6f), RoundedCornerShape(14.dp))
                                     .padding(horizontal = 12.dp, vertical = 10.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -594,7 +603,7 @@ fun ChatThreadPane(
                                     Icon(
                                         imageVector = if (isVideoCall) Icons.Default.Videocam else Icons.Default.Call,
                                         contentDescription = null,
-                                        tint = palette.emeraldPrimary,
+                                        tint = palette.emeraldBright,
                                         modifier = Modifier.size(20.dp)
                                     )
                                 }
@@ -629,6 +638,7 @@ fun ChatThreadPane(
                         }
                     } else {
                         val isMine = msg.senderUid == myUid
+                        val isVoiceCard = msg.type == MessagingMessageType.VOICE || msg.type == MessagingMessageType.AUDIO
                         var showMsgMenu by remember { mutableStateOf(false) }
 
                         AnimatedChatBubbleEntry(
@@ -642,29 +652,33 @@ fun ChatThreadPane(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = if (isMine) Arrangement.End else Arrangement.Start
                             ) {
+                                val bubbleShape = RoundedCornerShape(
+                                    topStart = 18.dp,
+                                    topEnd = 18.dp,
+                                    bottomStart = if (isMine) 18.dp else 4.dp,
+                                    bottomEnd = if (isMine) 4.dp else 18.dp
+                                )
+                                val bubbleBgModifier = when {
+                                    isVoiceCard && !msg.deletedForEveryone -> Modifier
+                                        .background(
+                                            Brush.horizontalGradient(
+                                                colors = listOf(palette.voiceNoteBgStart, palette.voiceNoteBgEnd)
+                                            )
+                                        )
+                                        .border(1.dp, palette.voiceNoteBorder, bubbleShape)
+                                    isMine -> Modifier
+                                        .background(outgoingBubbleBrush(palette))
+                                        .border(1.dp, palette.emeraldBright.copy(alpha = 0.5f), bubbleShape)
+                                    else -> Modifier
+                                        .background(palette.incomingBubbleBg)
+                                        .border(1.dp, palette.bubbleBorder, bubbleShape)
+                                }
                                 Box {
                                     Column(
                                         modifier = Modifier
                                             .widthIn(max = 296.dp)
-                                            .clip(
-                                                RoundedCornerShape(
-                                                    topStart = 16.dp,
-                                                    topEnd = 16.dp,
-                                                    bottomStart = if (isMine) 16.dp else 4.dp,
-                                                    bottomEnd = if (isMine) 4.dp else 16.dp
-                                                )
-                                            )
-                                            .background(if (isMine) palette.outgoingBubbleBg else palette.incomingBubbleBg)
-                                            .border(
-                                                1.dp,
-                                                palette.bubbleBorder,
-                                                RoundedCornerShape(
-                                                    topStart = 16.dp,
-                                                    topEnd = 16.dp,
-                                                    bottomStart = if (isMine) 16.dp else 4.dp,
-                                                    bottomEnd = if (isMine) 4.dp else 16.dp
-                                                )
-                                            )
+                                            .clip(bubbleShape)
+                                            .then(bubbleBgModifier)
                                             .combinedClickable(
                                                 onClick = { showMsgMenu = true },
                                                 onLongClick = { showMsgMenu = true }
@@ -719,7 +733,16 @@ fun ChatThreadPane(
                                             when (msg.type) {
                                                 MessagingMessageType.IMAGE -> {
                                                     if (!msg.mediaUrl.isNullOrBlank()) {
-                                                        Box(modifier = Modifier.fillMaxWidth()) {
+                                                        Box(
+                                                            modifier = Modifier
+                                                                .fillMaxWidth()
+                                                                .clip(RoundedCornerShape(10.dp))
+                                                                .border(
+                                                                    1.dp,
+                                                                    palette.emeraldBright.copy(alpha = 0.45f),
+                                                                    RoundedCornerShape(10.dp)
+                                                                )
+                                                        ) {
                                                             AsyncImage(
                                                                 model = msg.mediaUrl,
                                                                 contentDescription = msg.mediaFileName ?: "Photo attachment",
@@ -727,13 +750,33 @@ fun ChatThreadPane(
                                                                 modifier = Modifier
                                                                     .fillMaxWidth()
                                                                     .height(185.dp)
-                                                                    .clip(RoundedCornerShape(10.dp))
                                                                     .clickable {
                                                                         onOpenVerifiedAttachment(msg) { authorizedUrl ->
                                                                             lightboxImageUrl = authorizedUrl
                                                                         }
                                                                     }
                                                             )
+                                                            Box(
+                                                                modifier = Modifier
+                                                                    .align(Alignment.BottomStart)
+                                                                    .padding(8.dp)
+                                                                    .clip(RoundedCornerShape(5.dp))
+                                                                    .background(Color.Black.copy(alpha = 0.65f))
+                                                                    .border(
+                                                                        1.dp,
+                                                                        Color.White.copy(alpha = 0.4f),
+                                                                        RoundedCornerShape(5.dp)
+                                                                    )
+                                                                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                                                            ) {
+                                                                Text(
+                                                                    text = "HD",
+                                                                    color = Color.White,
+                                                                    fontSize = 10.sp,
+                                                                    fontWeight = FontWeight.Bold,
+                                                                    letterSpacing = 0.5.sp
+                                                                )
+                                                            }
                                                             IconButton(
                                                                 onClick = {
                                                                     onOpenVerifiedAttachment(msg) { authorizedUrl ->
@@ -745,7 +788,7 @@ fun ChatThreadPane(
                                                                     .padding(6.dp)
                                                                     .size(34.dp)
                                                                     .clip(CircleShape)
-                                                                    .background(Color.Black.copy(alpha = 0.55f))
+                                                                    .background(Color.Black.copy(alpha = 0.58f))
                                                             ) {
                                                                 Icon(
                                                                     imageVector = Icons.Default.Download,
@@ -858,21 +901,22 @@ fun ChatThreadPane(
                                                 MessagingMessageType.VOICE, MessagingMessageType.AUDIO -> {
                                                     val isPlaying = playingAudioMessageId == msg.id
                                                     val durSec = ((msg.mediaDurationMs ?: 0L) / 1000L).toInt()
+                                                    val voiceTextColor = palette.textPrimary
+                                                    val voiceMutedColor = palette.textMuted
                                                     Row(
                                                         modifier = Modifier
                                                             .fillMaxWidth()
-                                                            .clip(RoundedCornerShape(12.dp))
-                                                            .background(Color.Black.copy(alpha = if (palette.isDark) 0.22f else 0.05f))
-                                                            .padding(horizontal = 8.dp, vertical = 6.dp),
+                                                            .padding(vertical = 2.dp),
                                                         verticalAlignment = Alignment.CenterVertically,
-                                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                                                     ) {
                                                         IconButton(
                                                             onClick = { msg.mediaUrl?.let { onToggleAudioPlayback(msg.id, it) } },
                                                             modifier = Modifier
-                                                                .size(40.dp)
+                                                                .size(42.dp)
                                                                 .clip(CircleShape)
-                                                                .background(palette.emeraldPrimary)
+                                                                .background(ctaGradientBrush(palette))
+                                                                .border(1.dp, Color.White.copy(alpha = 0.35f), CircleShape)
                                                         ) {
                                                             Icon(
                                                                 imageVector = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
@@ -880,20 +924,39 @@ fun ChatThreadPane(
                                                                 tint = Color.White
                                                             )
                                                         }
-                                                        Column(modifier = Modifier.weight(1f)) {
-                                                            Text(
-                                                                text = msg.mediaFileName?.takeIf { msg.type == MessagingMessageType.AUDIO } ?: "Voice message",
-                                                                color = textPrimaryColor,
-                                                                fontSize = 12.5.sp,
-                                                                fontWeight = FontWeight.Medium,
-                                                                maxLines = 1,
-                                                                overflow = TextOverflow.Ellipsis
+                                                        Column(
+                                                            modifier = Modifier.weight(1f),
+                                                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                                                        ) {
+                                                            VoiceWaveformBars(
+                                                                isPlaying = isPlaying,
+                                                                activeColor = if (palette.isDark) Color(0xFF60EFFF) else palette.emeraldPrimary,
+                                                                inactiveColor = palette.accentVioletBright.copy(alpha = 0.45f),
+                                                                modifier = Modifier
+                                                                    .fillMaxWidth()
+                                                                    .height(22.dp)
                                                             )
                                                             Text(
-                                                                text = if (isPlaying) "Playing..." else "${durSec}s",
-                                                                color = textMutedColor,
+                                                                text = if (isPlaying) "Playing..." else "0:${durSec.toString().padStart(2, '0')}",
+                                                                color = voiceMutedColor,
                                                                 fontSize = 11.sp,
                                                                 fontFamily = FontFamily.Monospace
+                                                            )
+                                                        }
+                                                        Box(modifier = Modifier.size(38.dp)) {
+                                                            AvatarWithOnlineDot(
+                                                                name = if (isMine) msg.senderName else peerName,
+                                                                avatarUrl = if (isMine) "" else peerAvatar,
+                                                                isOnline = false,
+                                                                sizeDp = 36
+                                                            )
+                                                            Icon(
+                                                                imageVector = Icons.Default.Mic,
+                                                                contentDescription = null,
+                                                                tint = palette.emeraldBright,
+                                                                modifier = Modifier
+                                                                    .align(Alignment.BottomStart)
+                                                                    .size(14.dp)
                                                             )
                                                         }
                                                     }
@@ -1197,14 +1260,14 @@ fun ChatThreadPane(
                     modifier = Modifier
                         .size(48.dp)
                         .clip(CircleShape)
-                        .background(palette.emeraldPrimary)
+                        .background(ctaGradientBrush(palette))
                         .testTag("send_voice_note_btn")
                 ) {
                     Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Send voice message", tint = Color.White)
                 }
             }
         } else {
-            // WhatsApp-style Bottom Composer Pill + Emerald Send/Mic Circle matching Image 2 Screen 2
+            // Cosmic Neon Capsule Composer + Gradient Send/Mic Circle matching Mockup
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1215,9 +1278,9 @@ fun ChatThreadPane(
                 Row(
                     modifier = Modifier
                         .weight(1f)
-                        .clip(RoundedCornerShape(26.dp))
+                        .clip(RoundedCornerShape(28.dp))
                         .background(palette.inputBg)
-                        .border(1.dp, palette.dividerColor, RoundedCornerShape(26.dp))
+                        .border(1.dp, palette.neonBorder, RoundedCornerShape(28.dp))
                         .padding(horizontal = 4.dp, vertical = 2.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -1269,7 +1332,7 @@ fun ChatThreadPane(
                         DropdownMenu(expanded = showAttachMenu, onDismissRequest = { showAttachMenu = false }) {
                             DropdownMenuItem(
                                 text = { Text("Photo or Video (Gallery)") },
-                                leadingIcon = { Icon(Icons.Default.PhotoLibrary, contentDescription = null, tint = palette.emeraldPrimary) },
+                                leadingIcon = { Icon(Icons.Default.PhotoLibrary, contentDescription = null, tint = palette.emeraldBright) },
                                 onClick = {
                                     showAttachMenu = false
                                     visualMediaPicker.launch(
@@ -1279,7 +1342,7 @@ fun ChatThreadPane(
                             )
                             DropdownMenuItem(
                                 text = { Text("Take Photo (Camera)") },
-                                leadingIcon = { Icon(Icons.Default.CameraAlt, contentDescription = null, tint = palette.emeraldPrimary) },
+                                leadingIcon = { Icon(Icons.Default.CameraAlt, contentDescription = null, tint = palette.emeraldBright) },
                                 onClick = {
                                     showAttachMenu = false
                                     launchCameraCapture()
@@ -1287,7 +1350,7 @@ fun ChatThreadPane(
                             )
                             DropdownMenuItem(
                                 text = { Text("Document or PDF") },
-                                leadingIcon = { Icon(Icons.AutoMirrored.Filled.InsertDriveFile, contentDescription = null, tint = palette.emeraldPrimary) },
+                                leadingIcon = { Icon(Icons.AutoMirrored.Filled.InsertDriveFile, contentDescription = null, tint = palette.emeraldBright) },
                                 onClick = {
                                     showAttachMenu = false
                                     documentPicker.launch(
@@ -1305,7 +1368,7 @@ fun ChatThreadPane(
                             )
                             DropdownMenuItem(
                                 text = { Text("Audio File") },
-                                leadingIcon = { Icon(Icons.Default.AudioFile, contentDescription = null, tint = palette.emeraldPrimary) },
+                                leadingIcon = { Icon(Icons.Default.AudioFile, contentDescription = null, tint = palette.emeraldBright) },
                                 onClick = {
                                     showAttachMenu = false
                                     audioPicker.launch(arrayOf("audio/*"))
@@ -1333,7 +1396,8 @@ fun ChatThreadPane(
                         modifier = Modifier
                             .size(48.dp)
                             .clip(CircleShape)
-                            .background(palette.emeraldPrimary)
+                            .background(ctaGradientBrush(palette))
+                            .border(1.dp, Color.White.copy(alpha = 0.3f), CircleShape)
                             .testTag("composer_voice_record_btn")
                     ) {
                         Icon(Icons.Default.Mic, contentDescription = stringResource(R.string.messages_voice_record_desc), tint = Color.White)
@@ -1364,7 +1428,8 @@ fun ChatThreadPane(
                         modifier = Modifier
                             .size(48.dp)
                             .clip(CircleShape)
-                            .background(palette.emeraldPrimary)
+                            .background(ctaGradientBrush(palette))
+                            .border(1.dp, Color.White.copy(alpha = 0.3f), CircleShape)
                             .testTag("composer_send_btn")
                     ) {
                         Icon(Icons.AutoMirrored.Filled.Send, contentDescription = stringResource(R.string.messages_send_desc), tint = Color.White)
@@ -1455,12 +1520,42 @@ fun ChatThreadPane(
 }
 
 @Composable
+private fun VoiceWaveformBars(
+    isPlaying: Boolean,
+    activeColor: Color,
+    inactiveColor: Color,
+    modifier: Modifier = Modifier
+) {
+    val heights = remember {
+        listOf(0.35f, 0.72f, 0.48f, 0.92f, 0.6f, 0.3f, 0.85f, 0.98f, 0.54f, 0.74f, 0.42f, 0.88f, 0.62f, 0.45f, 0.78f, 0.36f, 0.68f, 0.4f)
+    }
+    Canvas(modifier = modifier) {
+        val count = heights.size
+        val step = size.width / count
+        val barWidth = (step * 0.52f).coerceAtLeast(2.dp.toPx())
+        heights.forEachIndexed { idx, ratio ->
+            val barH = (size.height * ratio).coerceAtLeast(4.dp.toPx())
+            val top = (size.height - barH) / 2f
+            val x = idx * step + (step - barWidth) / 2f
+            val active = if (isPlaying) idx % 2 == 0 || idx < count / 2 else idx < 9
+            drawRoundRect(
+                color = if (active) activeColor else inactiveColor,
+                topLeft = Offset(x, top),
+                size = Size(barWidth, barH),
+                cornerRadius = CornerRadius(barWidth / 2f, barWidth / 2f)
+            )
+        }
+    }
+}
+
+@Composable
 private fun ChatWallpaperPattern(
     dotColor: Color,
     modifier: Modifier = Modifier
 ) {
     Canvas(modifier = modifier) {
-        val step = 36.dp.toPx()
+        val step = 48.dp.toPx()
+        val traceStroke = 0.8.dp.toPx()
         var y = step / 2f
         var row = 0
         while (y < size.height) {
@@ -1471,15 +1566,27 @@ private fun ChatWallpaperPattern(
                     radius = 1.6.dp.toPx(),
                     center = Offset(x, y)
                 )
+                drawLine(
+                    color = dotColor.copy(alpha = dotColor.alpha * 0.55f),
+                    start = Offset(x, y),
+                    end = Offset(x + step * 0.45f, y),
+                    strokeWidth = traceStroke
+                )
+                drawLine(
+                    color = dotColor.copy(alpha = dotColor.alpha * 0.45f),
+                    start = Offset(x + step * 0.45f, y),
+                    end = Offset(x + step * 0.65f, y + step * 0.25f),
+                    strokeWidth = traceStroke
+                )
                 drawCircle(
-                    color = dotColor.copy(alpha = dotColor.alpha * 0.6f),
-                    radius = 4.dp.toPx(),
-                    center = Offset(x + step * 0.45f, y + step * 0.25f),
-                    style = Stroke(width = 0.8.dp.toPx())
+                    color = dotColor.copy(alpha = dotColor.alpha * 0.55f),
+                    radius = 3.2.dp.toPx(),
+                    center = Offset(x + step * 0.65f, y + step * 0.25f),
+                    style = Stroke(width = traceStroke)
                 )
                 x += step * 1.8f
             }
-            y += step * 1.4f
+            y += step * 1.45f
             row++
         }
     }

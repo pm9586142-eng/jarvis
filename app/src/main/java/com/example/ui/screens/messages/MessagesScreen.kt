@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Chat
@@ -53,12 +54,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
@@ -143,34 +146,41 @@ fun MessagesScreen(
                 verticalArrangement = Arrangement.Center,
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                Icon(
-                    imageVector = Icons.Default.Lock,
-                    contentDescription = null,
-                    tint = palette.emeraldPrimary,
-                    modifier = Modifier.size(48.dp)
-                )
-                Spacer(Modifier.size(12.dp))
+                AmNeonLogoBadge(sizeDp = 76)
+                Spacer(Modifier.size(16.dp))
                 Text(
                     text = "Sign in to open AM AI Messages",
                     color = palette.textPrimary,
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.Bold
+                    fontSize = 19.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    textAlign = TextAlign.Center
                 )
-                Spacer(Modifier.size(8.dp))
+                Spacer(Modifier.size(6.dp))
+                Text(
+                    text = "Connect • Chat • Share",
+                    color = palette.emeraldBright,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Spacer(Modifier.size(10.dp))
                 Text(
                     text = "AM AI Messages uses your signed-in AM AI account so you can privately chat, share files, and place HD calls with other registered AM AI users.",
                     color = palette.textMuted,
-                    fontSize = 13.sp
+                    fontSize = 13.sp,
+                    textAlign = TextAlign.Center
                 )
-                Spacer(Modifier.size(18.dp))
+                Spacer(Modifier.size(20.dp))
                 Button(
                     onClick = { jarvisViewModel.navigateTo(ScreenDestination.AUTH) },
-                    colors = ButtonDefaults.buttonColors(containerColor = palette.emeraldPrimary),
+                    colors = ButtonDefaults.buttonColors(containerColor = Color.Transparent),
+                    shape = RoundedCornerShape(24.dp),
                     modifier = Modifier
                         .defaultMinSize(minHeight = 48.dp)
+                        .clip(RoundedCornerShape(24.dp))
+                        .background(ctaGradientBrush(palette))
                         .testTag("messages_goto_signin_btn")
                 ) {
-                    Text("Sign in with Google", color = Color.White)
+                    Text("Sign in with Google", color = Color.White, fontWeight = FontWeight.Bold)
                 }
                 Spacer(Modifier.size(8.dp))
                 IconButton(onClick = { jarvisViewModel.navigateBack() }) {
@@ -219,7 +229,7 @@ fun MessagesScreen(
                             modifier = Modifier
                                 .width(360.dp)
                                 .fillMaxHeight()
-                                .border(1.dp, palette.dividerColor)
+                                .border(1.dp, palette.neonBorder.copy(alpha = 0.45f))
                         ) {
                             Box(modifier = Modifier.weight(1f)) {
                                 if (activeTab == MessagesTab.SETTINGS) {
@@ -455,15 +465,15 @@ private fun MessagesBottomNavBar(
 ) {
     val palette = LocalMessagesPalette.current
     Column {
-        HorizontalDivider(color = palette.dividerColor)
+        HorizontalDivider(color = palette.neonBorder.copy(alpha = 0.45f))
         NavigationBar(
             containerColor = palette.surfaceBg,
             contentColor = palette.textPrimary,
             modifier = Modifier.windowInsetsPadding(WindowInsets.navigationBars)
         ) {
             val itemColors = NavigationBarItemDefaults.colors(
-                selectedIconColor = palette.emeraldPrimary,
-                selectedTextColor = palette.emeraldPrimary,
+                selectedIconColor = palette.emeraldBright,
+                selectedTextColor = palette.emeraldBright,
                 indicatorColor = palette.emeraldSoftBg,
                 unselectedIconColor = palette.textMuted,
                 unselectedTextColor = palette.textMuted
@@ -476,7 +486,7 @@ private fun MessagesBottomNavBar(
                     if (totalUnreadCount > 0) {
                         BadgedBox(
                             badge = {
-                                Badge(containerColor = palette.emeraldPrimary, contentColor = Color.White) {
+                                Badge(containerColor = palette.accentViolet, contentColor = Color.White) {
                                     Text(if (totalUnreadCount > 99) "99+" else totalUnreadCount.toString(), fontSize = 10.sp)
                                 }
                             }
@@ -533,24 +543,27 @@ private fun EmptyConversationPlaceholder() {
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
-        Icon(
-            imageVector = Icons.AutoMirrored.Filled.Chat,
-            contentDescription = null,
-            tint = palette.emeraldPrimary,
-            modifier = Modifier.size(52.dp)
-        )
-        Spacer(Modifier.size(12.dp))
+        AmNeonLogoBadge(sizeDp = 84)
+        Spacer(Modifier.size(16.dp))
         Text(
             text = stringResource(R.string.messages_title),
             color = palette.textPrimary,
-            fontSize = 19.sp,
-            fontWeight = FontWeight.Bold
+            fontSize = 21.sp,
+            fontWeight = FontWeight.ExtraBold
         )
-        Spacer(Modifier.size(6.dp))
+        Spacer(Modifier.size(4.dp))
+        Text(
+            text = "Connect • Chat • Share",
+            color = palette.emeraldBright,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.SemiBold
+        )
+        Spacer(Modifier.size(8.dp))
         Text(
             text = stringResource(R.string.messages_subtitle),
             color = palette.textMuted,
-            fontSize = 13.sp
+            fontSize = 13.sp,
+            textAlign = TextAlign.Center
         )
     }
 }
