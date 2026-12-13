@@ -758,6 +758,43 @@ service cloud.firestore {
       }
     }
 
+    match /liveLocationShares/{shareId} {
+      allow get: if isSignedIn() &&
+                    isValidId(shareId) &&
+                    (
+                      resource.data.ownerUid == request.auth.uid ||
+                      (request.auth.uid in resource.data.authorizedRecipientUids && resource.data.active == true)
+                    );
+
+      allow list: if isSignedIn() &&
+                     (
+                       resource.data.ownerUid == request.auth.uid ||
+                       request.auth.uid in resource.data.authorizedRecipientUids
+                     );
+
+      allow create: if isSignedIn() &&
+                       isValidId(shareId) &&
+                       incoming().ownerUid is string &&
+                       incoming().ownerUid == request.auth.uid &&
+                       incoming().active is bool &&
+                       incoming().latitude is number &&
+                       incoming().longitude is number &&
+                       incoming().expiresAtMillis is int &&
+                       isValidTimestamp(incoming().createdAt) &&
+                       isValidTimestamp(incoming().updatedAt);
+
+      allow update: if isSignedIn() &&
+                       isValidId(shareId) &&
+                       resource.data.ownerUid == request.auth.uid &&
+                       incoming().ownerUid == resource.data.ownerUid &&
+                       incoming().createdAt == resource.data.createdAt &&
+                       isValidTimestamp(incoming().updatedAt);
+
+      allow delete: if isSignedIn() &&
+                       isValidId(shareId) &&
+                       resource.data.ownerUid == request.auth.uid;
+    }
+
     // --- AM AI MESSAGES VALIDATORS ---
 
     function hasVerifiedPhoneClaim() {

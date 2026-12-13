@@ -75,6 +75,7 @@ import { createLocalMdnsAdvertiser, getLocalNetworkInfo } from './localDiscovery
 import { createApkDistributionService } from './apkDistribution.js';
 import { createAuthService } from './authService.js';
 import { createMessagingRouter } from './messagingRoutes.js';
+import { createMapsRouter } from './mapsRoutes.js';
 import {
   getSanitizedConfig,
   listConfigHistory,
@@ -4805,6 +4806,14 @@ expressApp.get('/api/video/interactions/:id', async (req, res) => {
       fetchImpl: options.fetchImpl || fetch,
       verifyFirebaseIdTokenFn: options.verifyFirebaseIdTokenFn,
       serviceAccount: options.fcmServiceAccount,
+    })
+  );
+
+  expressApp.use(
+    '/api/maps',
+    createMapsRouter({
+      env: process.env,
+      fetchImpl: options.fetchImpl || fetch,
     })
   );
 
