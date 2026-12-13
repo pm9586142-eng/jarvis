@@ -38,7 +38,11 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
@@ -50,9 +54,12 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.Directions
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.LocationOn
+import androidx.compose.material.icons.filled.Map
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Pause
@@ -60,6 +67,7 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Summarize
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -97,6 +105,10 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
+import com.example.maps.MapsCitationCodec
+import com.example.maps.MapsGroundingCitation
+import com.example.maps.MapsIntentHelper
+import com.example.maps.MapsMessageCodec
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -512,7 +524,8 @@ fun AiChatScreen(viewModel: JarvisViewModel) {
                                 onConsumeYouTubeCommand = { cmdId -> viewModel.consumeYouTubeCommand(cmdId) },
                                 onYouTubeStateChanged = { code -> viewModel.onYouTubePlayerStateChanged(code) },
                                 onYouTubeProgress = { cur, dur -> viewModel.onYouTubePlayerProgress(cur, dur) },
-                                onYouTubeError = { code -> viewModel.onYouTubePlayerError(code) }
+                                onYouTubeError = { code -> viewModel.onYouTubePlayerError(code) },
+                                onOpenCitationInAmMaps = { citation -> viewModel.openCitationInAmMaps(citation) }
                             )
                         }
 
@@ -1352,7 +1365,8 @@ private fun WorkspaceChatTurn(
     onConsumeYouTubeCommand: (Long) -> Unit,
     onYouTubeStateChanged: (Int) -> Unit,
     onYouTubeProgress: (Int, Int) -> Unit,
-    onYouTubeError: (Int) -> Unit
+    onYouTubeError: (Int) -> Unit,
+    onOpenCitationInAmMaps: (MapsGroundingCitation) -> Unit = {}
 ) {
     val isUser = message.role == "user"
     val clipboard = LocalClipboardManager.current
@@ -1518,6 +1532,17 @@ private fun WorkspaceChatTurn(
                             onPlayerStateChanged = onYouTubeStateChanged,
                             onPlayerProgress = onYouTubeProgress,
                             onPlayerError = onYouTubeError
+                        )
+                    }
+
+                    val mapsCitations = remember(message.id, message.groundingPlacesJson) {
+                        MapsCitationCodec.decodeCitationsJson(message.groundingPlacesJson)
+                    }
+                    if (mapsCitations.isNotEmpty()) {
+                        MapsGroundingCitationsDeck(
+                            messageId = message.id,
+                            citations = mapsCitations,
+                            onOpenInAmMaps = onOpenCitationInAmMaps
                         )
                     }
                 }
@@ -1791,6 +1816,141 @@ private fun EmptyChatGreeting(
                         color = MetallicSilverLight,
                         fontSize = 13.5.sp
                     )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun MapsGroundingCitationsDeck(
+    messageId: Long,
+    citations: List<MapsGroundingCitation>,
+    onOpenInAmMaps: (MapsGroundingCitation) -> Unit
+) {
+    val context = LocalContext.current
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 10.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(ObsidianGlass.copy(alpha = 0.85f))
+            .border(1.dp, IceBlue.copy(alpha = 0.45f), RoundedCornerShape(12.dp))
+            .padding(10.dp)
+            .testTag("chat_maps_citations_card_$messageId"),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Default.LocationOn,
+                contentDescription = "Google Maps Grounding",
+                tint = SentinelEmerald,
+                modifier = Modifier.size(16.dp)
+            )
+            Text(
+                text = "VERIFIED GOOGLE MAPS PLACES (${citations.size})",
+                color = IceBlueBright,
+                fontSize = 10.5.sp,
+                fontFamily = FontFamily.Monospace,
+                fontWeight = FontWeight.Bold
+            )
+        }
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            citations.forEachIndexed { idx, cit ->
+                Column(
+                    modifier = Modifier
+                        .width(230.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(Color(0xFF06111F))
+                        .border(1.dp, IceBlue.copy(alpha = 0.28f), RoundedCornerShape(10.dp))
+                        .padding(10.dp)
+                        .testTag("chat_maps_citation_${messageId}_$idx"),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = cit.title,
+                        color = Color.White,
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1
+                    )
+                    if (cit.textSnippet.isNotBlank()) {
+                        Text(
+                            text = cit.textSnippet,
+                            color = MetallicSilverMuted,
+                            fontSize = 11.sp,
+                            maxLines = 2
+                        )
+                    }
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        OutlinedButton(
+                            onClick = { onOpenInAmMaps(cit) },
+                            modifier = Modifier
+                                .weight(1f)
+                                .defaultMinSize(minHeight = 48.dp)
+                                .testTag("chat_maps_view_btn_${messageId}_$idx"),
+                            border = BorderStroke(1.dp, IceBlueBright.copy(alpha = 0.65f)),
+                            contentPadding = PaddingValues(horizontal = 6.dp)
+                        ) {
+                            Icon(Icons.Default.Map, contentDescription = "Open in AM Maps", tint = IceBlueBright, modifier = Modifier.size(13.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("AM Maps", fontSize = 10.5.sp, color = IceBlueBright)
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                MapsIntentHelper.openTurnByTurnDirections(
+                                    context = context,
+                                    latitude = cit.latitude,
+                                    longitude = cit.longitude,
+                                    label = cit.title,
+                                    fallbackUri = cit.uri
+                                )
+                            },
+                            modifier = Modifier
+                                .weight(1f)
+                                .defaultMinSize(minHeight = 48.dp)
+                                .testTag("chat_maps_dir_btn_${messageId}_$idx"),
+                            border = BorderStroke(1.dp, SentinelEmerald.copy(alpha = 0.65f)),
+                            contentPadding = PaddingValues(horizontal = 6.dp)
+                        ) {
+                            Icon(Icons.Default.Directions, contentDescription = "Directions", tint = SentinelEmerald, modifier = Modifier.size(13.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Go", fontSize = 10.5.sp, color = SentinelEmerald)
+                        }
+                        IconButton(
+                            onClick = {
+                                val target = cit.uri.ifBlank {
+                                    MapsMessageCodec.buildGoogleMapsPlaceUrl(
+                                        cit.title,
+                                        cit.latitude,
+                                        cit.longitude,
+                                        cit.placeId
+                                    )
+                                }
+                                MapsIntentHelper.openExternalMapsUri(context, target)
+                            },
+                            modifier = Modifier.size(40.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.OpenInNew,
+                                contentDescription = "Open in Google Maps",
+                                tint = MetallicSilverMuted,
+                                modifier = Modifier.size(15.dp)
+                            )
+                        }
+                    }
                 }
             }
         }

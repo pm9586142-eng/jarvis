@@ -11,7 +11,8 @@ enum class LocalVoiceCommand {
     DISABLE_POWER_SAVING,
     TOGGLE_REDUCED_MOTION,
     ENABLE_REDUCED_MOTION,
-    DISABLE_REDUCED_MOTION
+    DISABLE_REDUCED_MOTION,
+    OPEN_MAPS
 }
 
 sealed interface OpenJarvisVoiceDirective {
@@ -135,6 +136,15 @@ object VoiceCommandParser {
                 normalized.contains("start new chat") ||
                 normalized.contains("open new chat") ||
                 normalized.contains("new session") -> LocalVoiceCommand.NEW_CHAT
+
+            normalized == "open maps" ||
+                normalized == "open map" ||
+                normalized == "open am maps" ||
+                normalized == "am maps" ||
+                normalized == "maps explorer" ||
+                normalized == "show map" ||
+                normalized == "show maps" ||
+                normalized.contains("open maps explorer") -> LocalVoiceCommand.OPEN_MAPS
 
             else -> null
         }

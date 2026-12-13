@@ -28,11 +28,15 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Directions
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.GraphicEq
+import androidx.compose.material.icons.filled.LocationOn
+import androidx.compose.material.icons.filled.Map
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
@@ -63,6 +67,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import com.example.agents.JarvisLanguage
+import com.example.maps.MapsGroundingCitation
+import com.example.maps.MapsIntentHelper
+import com.example.maps.MapsMessageCodec
 import com.example.ui.JarvisViewModel
 import com.example.ui.components.AudioWaveVisualizer
 import com.example.ui.components.NeuralIntelligenceCanvas
@@ -95,6 +102,7 @@ fun VoiceHudScreen(viewModel: JarvisViewModel) {
     val voiceErrorMessage by viewModel.voiceErrorMessage.collectAsState()
     val micPermissionDenied by viewModel.micPermissionDenied.collectAsState()
     val commandFeedback by viewModel.lastVoiceCommandFeedback.collectAsState()
+    val voiceMapsCitations by viewModel.latestVoiceMapsCitations.collectAsState()
 
     var pendingHandsFreeRequest by remember { mutableStateOf(false) }
 
@@ -420,6 +428,29 @@ fun VoiceHudScreen(viewModel: JarvisViewModel) {
                 }
             }
 
+            if (voiceMapsCitations.isNotEmpty()) {
+                VoiceMapsCitationsStrip(
+                    citations = voiceMapsCitations,
+                    onOpenCitationInAmMaps = { viewModel.openCitationInAmMaps(it) },
+                    onDirections = { cit ->
+                        MapsIntentHelper.openTurnByTurnDirections(
+                            context = context,
+                            latitude = cit.latitude,
+                            longitude = cit.longitude,
+                            label = cit.title,
+                            fallbackUri = cit.uri
+                        )
+                    },
+                    onOpenExternal = { cit ->
+                        val url = cit.uri.ifBlank {
+                            MapsMessageCodec.buildGoogleMapsPlaceUrl(cit.title, cit.latitude, cit.longitude, cit.placeId)
+                        }
+                        MapsIntentHelper.openExternalMapsUri(context, url)
+                    },
+                    onDismiss = { viewModel.dismissVoiceMapsCitations() }
+                )
+            }
+
             // Friendly Voice Error & App Settings Recovery Card
             if (voiceErrorMessage != null || micPermissionDenied) {
                 Column(
@@ -680,6 +711,8 @@ fun VoiceHudScreen(viewModel: JarvisViewModel) {
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     listOf(
+                        "open maps",
+                        "cafes near me",
                         "open security",
                         "toggle lockdown",
                         "what's my battery",
@@ -690,6 +723,119 @@ fun VoiceHudScreen(viewModel: JarvisViewModel) {
                             text = "\"$cmd\"",
                             onClick = { viewModel.processVoiceInput(cmd) }
                         )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun VoiceMapsCitationsStrip(
+    citations: List<MapsGroundingCitation>,
+    onOpenCitationInAmMaps: (MapsGroundingCitation) -> Unit,
+    onDirections: (MapsGroundingCitation) -> Unit,
+    onOpenExternal: (MapsGroundingCitation) -> Unit,
+    onDismiss: () -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(ObsidianGlass, RoundedCornerShape(14.dp))
+            .border(1.dp, IceBlue.copy(alpha = 0.45f), RoundedCornerShape(14.dp))
+            .padding(12.dp)
+            .testTag("voice_maps_citations_strip"),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.LocationOn,
+                    contentDescription = "Google Maps Grounding",
+                    tint = SentinelEmerald,
+                    modifier = Modifier.size(16.dp)
+                )
+                Text(
+                    text = "GOOGLE MAPS GROUNDING (${citations.size})",
+                    color = IceBlueBright,
+                    fontSize = 11.sp,
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+            IconButton(onClick = onDismiss, modifier = Modifier.size(32.dp)) {
+                Icon(
+                    imageVector = Icons.Default.Close,
+                    contentDescription = "Dismiss Maps places",
+                    tint = MetallicSilverMuted,
+                    modifier = Modifier.size(15.dp)
+                )
+            }
+        }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            citations.forEachIndexed { idx, cit ->
+                Column(
+                    modifier = Modifier
+                        .width(215.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(ObsidianBlack.copy(alpha = 0.72f))
+                        .border(1.dp, ObsidianGlassBorder, RoundedCornerShape(12.dp))
+                        .padding(10.dp)
+                        .testTag("voice_maps_citation_card_$idx"),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = cit.title,
+                        color = MetallicSilver,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1
+                    )
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        OutlinedButton(
+                            onClick = { onOpenCitationInAmMaps(cit) },
+                            modifier = Modifier.weight(1f),
+                            border = BorderStroke(1.dp, IceBlue.copy(alpha = 0.6f))
+                        ) {
+                            Icon(Icons.Default.Map, contentDescription = "View on AM Maps", tint = IceBlueBright, modifier = Modifier.size(13.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Map", fontSize = 10.sp, color = IceBlueBright)
+                        }
+                        OutlinedButton(
+                            onClick = { onDirections(cit) },
+                            modifier = Modifier.weight(1f),
+                            border = BorderStroke(1.dp, SentinelEmerald.copy(alpha = 0.6f))
+                        ) {
+                            Icon(Icons.Default.Directions, contentDescription = "Directions", tint = SentinelEmerald, modifier = Modifier.size(13.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Go", fontSize = 10.sp, color = SentinelEmerald)
+                        }
+                        IconButton(
+                            onClick = { onOpenExternal(cit) },
+                            modifier = Modifier.size(36.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.OpenInNew,
+                                contentDescription = "Open Google Maps",
+                                tint = MetallicSilverMuted,
+                                modifier = Modifier.size(14.dp)
+                            )
+                        }
                     }
                 }
             }

@@ -4,6 +4,7 @@ import android.content.Context
 import com.example.R
 import com.example.data.db.MemoryEntity
 import com.example.data.db.NoteEntity
+import com.example.data.db.SavedPlaceEntity
 import com.example.data.db.TaskEntity
 import com.example.features.VoiceMacro
 import com.google.firebase.firestore.DocumentSnapshot
@@ -145,6 +146,31 @@ class FirestoreCloudSyncRepository(
                         DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
                     ) ?: return@mapNotNull null
                     FirestoreDocMapper.toVoiceMacro(dto)
+                }
+            }
+            .catch { cause ->
+                if (cause is CancellationException && cause !is FirebaseFirestoreException) {
+                    throw cause
+                }
+                FirestoreErrorHandler.handleFirestoreError(cause, OperationType.LIST, path)
+                throw cause
+            }
+    }
+
+    fun observeSavedPlacesFlow(uid: String): Flow<List<SavedPlaceEntity>> {
+        val db = dbOrNull() ?: return kotlinx.coroutines.flow.emptyFlow()
+        val path = "users/$uid/savedPlaces"
+        return db.collection("users").document(uid).collection("savedPlaces")
+            .orderBy("updatedAt", Query.Direction.DESCENDING)
+            .limit(200)
+            .snapshots()
+            .map { snapshot ->
+                snapshot.documents.mapNotNull { doc ->
+                    val dto = doc.toObject(
+                        FirestoreSavedPlaceDoc::class.java,
+                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                    ) ?: return@mapNotNull null
+                    FirestoreDocMapper.toSavedPlaceEntity(dto)
                 }
             }
             .catch { cause ->
@@ -302,6 +328,31 @@ class FirestoreCloudSyncRepository(
             }
         }
 
+    suspend fun upsertSavedPlace(uid: String, place: SavedPlaceEntity): Result<Unit> =
+        withContext(Dispatchers.IO) {
+            val db = dbOrNull() ?: return@withContext Result.failure(IllegalStateException("Firestore unavailable"))
+            val docId = FirestoreDocMapper.sanitizeDocId(place.syncId, "place")
+            val path = "users/$uid/savedPlaces/$docId"
+            val docRef = db.collection("users").document(uid).collection("savedPlaces").document(docId)
+            var op = OperationType.GET
+            try {
+                val snap = docRef.get().await()
+                if (!snap.exists()) {
+                    op = OperationType.CREATE
+                    docRef.set(FirestoreDocMapper.toSavedPlaceCreateMap(place, uid)).await()
+                } else if (snap.getBoolean("deleted") != true) {
+                    op = OperationType.UPDATE
+                    docRef.update(FirestoreDocMapper.toSavedPlaceUpdateMap(place)).await()
+                }
+                Result.success(Unit)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                val msg = FirestoreErrorHandler.handleFirestoreError(e, op, path)
+                Result.failure(IllegalStateException(msg, e))
+            }
+        }
+
     suspend fun fetchAllTasks(uid: String): Result<List<TaskEntity>> = withContext(Dispatchers.IO) {
         val db = dbOrNull() ?: return@withContext Result.failure(IllegalStateException("Firestore unavailable"))
         val path = "users/$uid/tasks"
@@ -387,9 +438,31 @@ class FirestoreCloudSyncRepository(
         }
     }
 
+    suspend fun fetchAllSavedPlaces(uid: String): Result<List<SavedPlaceEntity>> =
+        withContext(Dispatchers.IO) {
+            val db = dbOrNull() ?: return@withContext Result.failure(IllegalStateException("Firestore unavailable"))
+            val path = "users/$uid/savedPlaces"
+            try {
+                val snap = db.collection("users").document(uid).collection("savedPlaces").limit(200).get().await()
+                val items = snap.documents.mapNotNull { doc ->
+                    val dto = doc.toObject(
+                        FirestoreSavedPlaceDoc::class.java,
+                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                    ) ?: return@mapNotNull null
+                    FirestoreDocMapper.toSavedPlaceEntity(dto)
+                }
+                Result.success(items)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                val msg = FirestoreErrorHandler.handleFirestoreError(e, OperationType.LIST, path)
+                Result.failure(IllegalStateException(msg, e))
+            }
+        }
+
     suspend fun deleteAllUserCloudData(uid: String): Result<Unit> = withContext(Dispatchers.IO) {
         val db = dbOrNull() ?: return@withContext Result.success(Unit)
-        val subcollections = listOf("tasks", "notes", "memories", "macros")
+        val subcollections = listOf("tasks", "notes", "memories", "macros", "savedPlaces")
         try {
             val userRef = db.collection("users").document(uid)
             for (sub in subcollections) {

@@ -176,6 +176,42 @@ service cloud.firestore {
              isValidTimestamp(data.updatedAt);
     }
 
+    function isValidSavedPlace(data, userId) {
+      return data.userId is string &&
+             data.userId == userId &&
+             data.userId == request.auth.uid &&
+             data.userId.size() >= 1 &&
+             data.userId.size() <= 128 &&
+             data.placeId is string &&
+             data.placeId.size() <= 256 &&
+             data.title is string &&
+             data.title.size() >= 1 &&
+             data.title.size() <= 200 &&
+             data.address is string &&
+             data.address.size() <= 500 &&
+             data.category is string &&
+             data.category.size() >= 1 &&
+             data.category.size() <= 64 &&
+             data.latitude is number &&
+             data.latitude >= -90 &&
+             data.latitude <= 90 &&
+             data.longitude is number &&
+             data.longitude >= -180 &&
+             data.longitude <= 180 &&
+             data.googleMapsUri is string &&
+             data.googleMapsUri.size() <= 2048 &&
+             (!('rating' in data) || data.rating == null || (data.rating is number && data.rating >= 0 && data.rating <= 5)) &&
+             data.notes is string &&
+             data.notes.size() <= 2000 &&
+             data.deleted is bool &&
+             data.clientCreatedAtMillis is int &&
+             data.clientCreatedAtMillis >= 0 &&
+             data.clientUpdatedAtMillis is int &&
+             data.clientUpdatedAtMillis >= 0 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
     // --- COLLECTION RULES ---
     match /users/{userId} {
       allow get: if isOwner(userId) && isValidId(userId);
@@ -558,6 +594,112 @@ service cloud.firestore {
                          );
 
         allow delete: if isOwner(userId) && isValidId(userId) && isValidId(macroId);
+      }
+
+      match /savedPlaces/{placeId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(placeId);
+        allow list: if isOwner(userId) && isValidId(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(userId) &&
+                         isValidId(placeId) &&
+                         incoming().keys().hasAll([
+                           'userId',
+                           'placeId',
+                           'title',
+                           'address',
+                           'category',
+                           'latitude',
+                           'longitude',
+                           'googleMapsUri',
+                           'notes',
+                           'deleted',
+                           'clientCreatedAtMillis',
+                           'clientUpdatedAtMillis',
+                           'createdAt',
+                           'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId',
+                           'placeId',
+                           'title',
+                           'address',
+                           'category',
+                           'latitude',
+                           'longitude',
+                           'googleMapsUri',
+                           'rating',
+                           'notes',
+                           'deleted',
+                           'clientCreatedAtMillis',
+                           'clientUpdatedAtMillis',
+                           'createdAt',
+                           'updatedAt'
+                         ]) &&
+                         isValidSavedPlace(incoming(), userId);
+
+        allow update: if isOwner(userId) &&
+                         isValidId(userId) &&
+                         isValidId(placeId) &&
+                         isValidSavedPlace(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().clientCreatedAtMillis == existing().clientCreatedAtMillis &&
+                         !existing().deleted &&
+                         incoming().keys().hasOnly([
+                           'userId',
+                           'placeId',
+                           'title',
+                           'address',
+                           'category',
+                           'latitude',
+                           'longitude',
+                           'googleMapsUri',
+                           'rating',
+                           'notes',
+                           'deleted',
+                           'clientCreatedAtMillis',
+                           'clientUpdatedAtMillis',
+                           'createdAt',
+                           'updatedAt'
+                         ]) &&
+                         (
+                           (
+                             !incoming().deleted &&
+                             incoming().diff(existing()).affectedKeys().hasOnly([
+                               'placeId',
+                               'title',
+                               'address',
+                               'category',
+                               'latitude',
+                               'longitude',
+                               'googleMapsUri',
+                               'rating',
+                               'notes',
+                               'clientUpdatedAtMillis',
+                               'updatedAt'
+                             ])
+                           ) ||
+                           (
+                             incoming().deleted == true &&
+                             incoming().diff(existing()).affectedKeys().hasOnly([
+                               'placeId',
+                               'title',
+                               'address',
+                               'category',
+                               'latitude',
+                               'longitude',
+                               'googleMapsUri',
+                               'rating',
+                               'notes',
+                               'deleted',
+                               'clientUpdatedAtMillis',
+                               'updatedAt'
+                             ])
+                           )
+                         );
+
+        allow delete: if isOwner(userId) && isValidId(userId) && isValidId(placeId);
       }
 
       match /private/{docId} {

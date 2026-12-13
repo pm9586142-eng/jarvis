@@ -4,6 +4,8 @@ import androidx.annotation.Keep
 import com.example.data.db.MemoryEntity
 import com.example.data.db.NoteEntity
 import com.example.data.db.NoteSyncStatus
+import com.example.data.db.SavedPlaceEntity
+import com.example.data.db.SavedPlaceSyncStatus
 import com.example.data.db.TaskEntity
 import com.example.data.db.TaskSyncStatus
 import com.example.features.MacroStep
@@ -91,6 +93,27 @@ data class FirestoreMacroDoc(
     val steps: List<Map<String, Any?>> = emptyList(),
     val runCount: Int = 0,
     val lastRunAtMillis: Long? = null,
+    val clientCreatedAtMillis: Long = 0L,
+    val clientUpdatedAtMillis: Long = 0L,
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class FirestoreSavedPlaceDoc(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val placeId: String = "",
+    val title: String = "",
+    val address: String = "",
+    val category: String = "Place",
+    val latitude: Double = 0.0,
+    val longitude: Double = 0.0,
+    val googleMapsUri: String = "",
+    val rating: Double? = null,
+    val notes: String = "",
+    val deleted: Boolean = false,
     val clientCreatedAtMillis: Long = 0L,
     val clientUpdatedAtMillis: Long = 0L,
     @ServerTimestamp val createdAt: Timestamp? = null,
@@ -429,6 +452,76 @@ object FirestoreDocMapper {
             lastRunAt = doc.lastRunAtMillis?.takeIf { it > 0L },
             syncStatus = "synced",
             isDeleted = doc.deleted
+        )
+    }
+
+    fun toSavedPlaceCreateMap(place: SavedPlaceEntity, uid: String): Map<String, Any> {
+        val createdMs = place.createdAt.coerceAtLeast(0L)
+        val updatedMs = maxOf(place.updatedAt, createdMs).coerceAtLeast(0L)
+        return buildMap {
+            put("userId", uid)
+            put("placeId", place.placeId.trim().take(256))
+            put("title", place.title.trim().take(200).ifBlank { "Saved Place" })
+            put("address", place.address.trim().take(500))
+            put("category", place.category.trim().take(64).ifBlank { "Place" })
+            put("latitude", place.latitude)
+            put("longitude", place.longitude)
+            put("googleMapsUri", place.googleMapsUri.trim().take(2048))
+            place.rating?.takeIf { it in 0.0..5.0 }?.let { put("rating", it) }
+            put("notes", place.notes.trim().take(2000))
+            put("deleted", place.isDeleted)
+            put("clientCreatedAtMillis", createdMs)
+            put("clientUpdatedAtMillis", updatedMs)
+            put("createdAt", FieldValue.serverTimestamp())
+            put("updatedAt", FieldValue.serverTimestamp())
+        }
+    }
+
+    fun toSavedPlaceUpdateMap(place: SavedPlaceEntity): Map<String, Any> {
+        val updatedMs = maxOf(place.updatedAt, place.createdAt).coerceAtLeast(0L)
+        return buildMap {
+            put("placeId", place.placeId.trim().take(256))
+            put("title", place.title.trim().take(200).ifBlank { "Saved Place" })
+            put("address", place.address.trim().take(500))
+            put("category", place.category.trim().take(64).ifBlank { "Place" })
+            put("latitude", place.latitude)
+            put("longitude", place.longitude)
+            put("googleMapsUri", place.googleMapsUri.trim().take(2048))
+            place.rating?.takeIf { it in 0.0..5.0 }?.let { put("rating", it) }
+            put("notes", place.notes.trim().take(2000))
+            if (place.isDeleted) {
+                put("deleted", true)
+            }
+            put("clientUpdatedAtMillis", updatedMs)
+            put("updatedAt", FieldValue.serverTimestamp())
+        }
+    }
+
+    fun toSavedPlaceEntity(doc: FirestoreSavedPlaceDoc): SavedPlaceEntity? {
+        val docId = doc.id.trim()
+        val title = doc.title.trim()
+        if (docId.isBlank() || title.isBlank()) return null
+        val createdMs = doc.clientCreatedAtMillis.takeIf { it > 0L }
+            ?: doc.createdAt?.toDate()?.time
+            ?: System.currentTimeMillis()
+        val updatedMs = doc.clientUpdatedAtMillis.takeIf { it > 0L }
+            ?: doc.updatedAt?.toDate()?.time
+            ?: createdMs
+        return SavedPlaceEntity(
+            syncId = docId,
+            placeId = doc.placeId.trim(),
+            title = title,
+            address = doc.address.trim(),
+            category = doc.category.trim().ifBlank { "Place" },
+            latitude = doc.latitude,
+            longitude = doc.longitude,
+            googleMapsUri = doc.googleMapsUri.trim(),
+            rating = doc.rating?.takeIf { it in 0.0..5.0 },
+            notes = doc.notes.trim(),
+            createdAt = createdMs,
+            updatedAt = maxOf(updatedMs, createdMs),
+            isDeleted = doc.deleted,
+            syncStatus = SavedPlaceSyncStatus.SYNCED
         )
     }
 }

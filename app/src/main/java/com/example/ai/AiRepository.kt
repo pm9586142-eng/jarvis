@@ -8,6 +8,9 @@ import com.example.data.db.ConversationEntity
 import com.example.data.db.ExtractedMemoryCandidate
 import com.example.data.db.MemoryDeduplicator
 import com.example.data.db.MemoryEntity
+import com.example.maps.MapsGroundingCitation
+import com.example.maps.MapsGroundingResult
+import com.example.maps.MapsMessageCodec
 import com.example.productivity.ParsedReminder
 import com.example.productivity.ReminderParser
 import com.example.system.SystemTelemetry
@@ -2598,8 +2601,132 @@ class AiRepository(
         return null
     }
 
+    suspend fun generateWithMapsGrounding(
+        query: String,
+        latitude: Double? = null,
+        longitude: Double? = null,
+        locationLabel: String = "",
+        language: JarvisLanguage = JarvisLanguage.ENGLISH,
+        history: List<ConversationEntity> = emptyList(),
+        enableWidget: Boolean = true
+    ): MapsGroundingResult = withContext(Dispatchers.IO) {
+        val cleanQuery = query.trim()
+        if (cleanQuery.isBlank()) {
+            return@withContext MapsGroundingResult(
+                answerText = "Enter a place, neighborhood, or local question to search with Google Maps Grounding.",
+                usedMapsTool = false
+            )
+        }
+
+        val langDirective = when (language) {
+            JarvisLanguage.HINDI -> "Reply in natural Hindi (हिंदी)."
+            JarvisLanguage.HINGLISH -> "Reply in natural Hinglish."
+            JarvisLanguage.GUJARATI -> "Reply in natural Gujarati (ગુજરાતી)."
+            JarvisLanguage.ENGLISH -> "Reply in concise, accurate English."
+        }
+        val anchorNote = if (latitude != null && longitude != null) {
+            val labelPart = locationLabel.takeIf { it.isNotBlank() }?.let { " ($it)" }.orEmpty()
+            "User location anchor: $latitude, $longitude$labelPart."
+        } else if (locationLabel.isNotBlank()) {
+            "User location anchor: $locationLabel."
+        } else {
+            ""
+        }
+        val sysInstruction = buildString {
+            append("You are AM AI's Google Maps Grounding assistant. ")
+            append("Use the Google Maps tool to verify real places, ratings, opening hours, addresses, and local recommendations. ")
+            append("Keep recommendations practical and concise. ")
+            append(langDirective)
+            if (anchorNote.isNotBlank()) {
+                append(" ")
+                append(anchorNote)
+            }
+        }
+
+        val candidateModels = listOf(GEMINI_MAPS_GROUNDING_MODEL, DEFAULT_MODEL, "gemini-3.6-flash")
+            .distinct()
+
+        var lastError: String? = null
+        if (hasGeminiKey) {
+            for (candidateModel in candidateModels) {
+                val payload = buildMapsGroundingRequestJson(
+                    query = cleanQuery,
+                    systemInstruction = sysInstruction,
+                    history = history,
+                    latitude = latitude,
+                    longitude = longitude,
+                    enableWidget = enableWidget
+                )
+                val req = Request.Builder()
+                    .url("https://generativelanguage.googleapis.com/v1beta/models/${candidateModel}:generateContent")
+                    .addHeader("x-goog-api-key", apiKey)
+                    .post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
+                    .build()
+
+                try {
+                    client.newCall(req).execute().use { resp ->
+                        val bodyStr = resp.body?.string().orEmpty()
+                        if (!resp.isSuccessful) {
+                            val cls = JarvisBrainEngine.classifyGeminiErrorDetailed(
+                                rawMessage = bodyStr,
+                                httpCode = resp.code,
+                                errorBody = bodyStr,
+                                retryAfterHeader = resp.header("Retry-After")
+                            )
+                            lastError = cls.displayMessage
+                            // Try fallback model if model not found / rate-limited / transient server error
+                            if (resp.code == 400 || resp.code == 404 || resp.code == 429 || resp.code >= 500) {
+                                return@use
+                            }
+                            return@withContext MapsGroundingResult(
+                                answerText = cls.displayMessage,
+                                modelUsed = candidateModel,
+                                usedMapsTool = true,
+                                errorMessage = cls.displayMessage
+                            )
+                        } else {
+                            val root = JSONObject(bodyStr)
+                            val parsed = parseMapsGroundingResponse(root, candidateModel)
+                            recordQuotaSuccess()
+                            return@withContext parsed
+                        }
+                    }
+                } catch (ce: CancellationException) {
+                    throw ce
+                } catch (e: Exception) {
+                    lastError = JarvisBrainEngine.classifyGeminiError(e.localizedMessage ?: "Maps Grounding connection failed")
+                }
+            }
+        }
+
+        if (usesBackendProxy) {
+            val backendHint = requestBackendCoordinateText(
+                prompt = if (anchorNote.isNotBlank()) "$cleanQuery\n\n[$anchorNote]" else cleanQuery,
+                languageInstruction = sysInstruction
+            )
+            if (!backendHint.isNullOrBlank()) {
+                return@withContext MapsGroundingResult(
+                    answerText = backendHint,
+                    citations = emptyList(),
+                    modelUsed = "backend-coordinate",
+                    usedMapsTool = false
+                )
+            }
+        }
+
+        val errMsg = lastError ?: "Configure GEMINI_API_KEY (or BACKEND_URL) in AI Studio Secrets for gemini-4-hydrogen Maps Grounding."
+        MapsGroundingResult(
+            answerText = errMsg,
+            citations = emptyList(),
+            modelUsed = GEMINI_MAPS_GROUNDING_MODEL,
+            usedMapsTool = false,
+            errorMessage = errMsg
+        )
+    }
+
     companion object {
         const val DEFAULT_MODEL = "gemini-3.8-flash"
+        const val GEMINI_MAPS_GROUNDING_MODEL = "gemini-4-hydrogen"
         const val CHAT_MAX_OUTPUT_TOKENS = 4096
         const val VISION_MAX_OUTPUT_TOKENS = 2048
         const val MAX_HISTORY_MESSAGES = 10
@@ -2856,6 +2983,106 @@ class AiRepository(
             } catch (_: Exception) {
                 emptyList()
             }
+        }
+
+        fun buildMapsGroundingRequestJson(
+            query: String,
+            systemInstruction: String = "",
+            history: List<ConversationEntity> = emptyList(),
+            latitude: Double? = null,
+            longitude: Double? = null,
+            enableWidget: Boolean = true
+        ): JSONObject {
+            return JSONObject().apply {
+                if (systemInstruction.isNotBlank()) {
+                    put("systemInstruction", JSONObject().apply {
+                        put("parts", JSONArray().apply {
+                            put(JSONObject().apply { put("text", systemInstruction) })
+                        })
+                    })
+                }
+                put("contents", buildAlternatingContents(history, query))
+                put("tools", JSONArray().apply {
+                    put(JSONObject().apply {
+                        put("googleMaps", JSONObject().apply {
+                            if (enableWidget) put("enableWidget", true)
+                        })
+                    })
+                })
+                if (latitude != null && longitude != null) {
+                    put("toolConfig", JSONObject().apply {
+                        put("retrievalConfig", JSONObject().apply {
+                            put("latLng", JSONObject().apply {
+                                put("latitude", latitude)
+                                put("longitude", longitude)
+                            })
+                        })
+                    })
+                }
+                put("generationConfig", JSONObject().apply {
+                    put("temperature", 0.25)
+                    put("maxOutputTokens", 2048)
+                })
+            }
+        }
+
+        fun parseMapsGroundingResponse(
+            root: JSONObject,
+            modelUsed: String = GEMINI_MAPS_GROUNDING_MODEL
+        ): MapsGroundingResult {
+            val answer = extractNonThoughtText(root).trim()
+            val candidate = root.optJSONArray("candidates")?.optJSONObject(0)
+            val groundingMeta = candidate?.optJSONObject("groundingMetadata")
+            val chunks = groundingMeta?.optJSONArray("groundingChunks") ?: JSONArray()
+            val citations = buildList {
+                val seenKeys = hashSetOf<String>()
+                for (i in 0 until chunks.length()) {
+                    val chunk = chunks.optJSONObject(i) ?: continue
+                    val mapsObj = chunk.optJSONObject("maps") ?: continue
+                    val title = mapsObj.optString("title").trim()
+                    val uri = mapsObj.optString("uri").trim()
+                    val placeId = mapsObj.optString("placeId").trim()
+                    val textSnippet = mapsObj.optString("text").trim()
+                    if (title.isBlank() && uri.isBlank()) continue
+
+                    val dedupKey = "${placeId.lowercase()}|${uri.lowercase()}|${title.lowercase()}"
+                    if (!seenKeys.add(dedupKey)) continue
+
+                    val resolvedUri = uri.ifBlank {
+                        MapsMessageCodec.buildGoogleMapsPlaceUrl(
+                            title = title,
+                            latitude = null,
+                            longitude = null,
+                            placeId = placeId
+                        )
+                    }
+                    add(
+                        MapsGroundingCitation(
+                            title = title.ifBlank { "Google Maps Place" },
+                            uri = resolvedUri,
+                            placeId = placeId,
+                            textSnippet = textSnippet
+                        )
+                    )
+                }
+            }
+            val widgetToken = groundingMeta?.optString("googleMapsWidgetContextToken")?.trim()
+                ?.takeIf { it.isNotBlank() }
+
+            return MapsGroundingResult(
+                answerText = answer.ifBlank {
+                    if (citations.isNotEmpty()) {
+                        "Verified ${citations.size} place(s) with Google Maps."
+                    } else {
+                        "No additional location summary returned."
+                    }
+                },
+                citations = citations,
+                widgetContextToken = widgetToken,
+                modelUsed = modelUsed,
+                usedMapsTool = true,
+                errorMessage = null
+            )
         }
     }
 }

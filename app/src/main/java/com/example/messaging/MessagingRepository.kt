@@ -1009,13 +1009,15 @@ class MessagingRepository(
                 .await()
 
             val summaryText = cleanText.ifBlank {
-                when (type) {
-                    MessagingMessageType.VOICE -> "Voice message"
-                    MessagingMessageType.IMAGE -> media?.fileName ?: "Photo"
-                    MessagingMessageType.VIDEO -> media?.fileName ?: "Video"
-                    MessagingMessageType.DOCUMENT -> media?.fileName ?: "Document"
-                    MessagingMessageType.AUDIO -> "Audio message"
-                    MessagingMessageType.CALL_LOG -> "Call"
+                when {
+                    media?.mimeType.equals("application/vnd.am.location", ignoreCase = true) ->
+                        media?.fileName?.let { "Shared Place: $it" } ?: "Shared Place"
+                    type == MessagingMessageType.VOICE -> "Voice message"
+                    type == MessagingMessageType.IMAGE -> media?.fileName ?: "Photo"
+                    type == MessagingMessageType.VIDEO -> media?.fileName ?: "Video"
+                    type == MessagingMessageType.DOCUMENT -> media?.fileName ?: "Document"
+                    type == MessagingMessageType.AUDIO -> "Audio message"
+                    type == MessagingMessageType.CALL_LOG -> "Call"
                     else -> "Message"
                 }
             }.take(500)

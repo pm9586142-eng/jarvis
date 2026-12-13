@@ -173,4 +173,9 @@
     <string name="messages_voice_call_desc">Start voice call</string>
     <string name="messages_video_call_desc">Start video call</string>
     <string name="messages_back_desc">Back to conversations</string>
+    <string name="maps_explorer_title">AM Maps Explorer</string>
+    <string name="maps_grounding_label">Google Maps Grounding</string>
+    <string name="maps_directions_action">Directions</string>
+    <string name="maps_open_in_am_maps">Open in AM Maps</string>
+    <string name="messages_share_location_action">Share Place / Location</string>
 </resources>

@@ -8,6 +8,7 @@ import android.os.Build
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.BuildConfig
+import com.example.maps.MapsMessageCodec
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -575,6 +576,45 @@ class MessagingViewModel @JvmOverloads constructor(
                 forwardedFromUid = forwardedFromUid
             ).onFailure { err ->
                 _errorBanner.value = err.message ?: "Failed to send message."
+            }
+        }
+    }
+
+    fun sendSharedLocationMessage(
+        conversation: MessagingConversation,
+        title: String,
+        address: String,
+        latitude: Double?,
+        longitude: Double?,
+        placeId: String = "",
+        googleMapsUri: String = ""
+    ) {
+        val cleanTitle = title.trim().ifBlank { "Shared Location" }
+        val resolvedUri = googleMapsUri.trim().ifBlank {
+            MapsMessageCodec.buildGoogleMapsPlaceUrl(cleanTitle, latitude, longitude, placeId)
+        }
+        val formattedText = MapsMessageCodec.formatShareText(
+            title = cleanTitle,
+            address = address.trim(),
+            latitude = latitude,
+            longitude = longitude
+        )
+        val media = MediaAttachmentUpload(
+            url = resolvedUri,
+            storagePath = MapsMessageCodec.encodeStorageMetadata(latitude, longitude, placeId),
+            mimeType = MapsMessageCodec.AM_LOCATION_MIME_TYPE,
+            fileName = cleanTitle.take(255),
+            sizeBytes = 0L
+        )
+        viewModelScope.launch {
+            repository.sendChatMessage(
+                conversation = conversation,
+                senderName = userDisplayName,
+                type = MessagingMessageType.TEXT,
+                text = formattedText,
+                media = media
+            ).onFailure { err ->
+                _errorBanner.value = err.message ?: "Failed to share location."
             }
         }
     }

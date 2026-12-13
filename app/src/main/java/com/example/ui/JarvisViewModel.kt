@@ -39,9 +39,12 @@ import com.example.data.db.MemoryDeduplicator
 import com.example.data.db.MemoryEntity
 import com.example.data.db.NoteEntity
 import com.example.data.db.NoteSyncStatus
+import com.example.data.db.SavedPlaceEntity
+import com.example.data.db.SavedPlaceSyncStatus
 import com.example.data.db.SecurityLogEntity
 import com.example.data.db.TaskEntity
 import com.example.data.db.TaskSyncStatus
+import com.example.data.db.generateSavedPlaceSyncId
 import com.example.media.AmPlaylist
 import com.example.data.preferences.CoreVisualMode
 import com.example.data.preferences.DashboardLayoutMode
@@ -118,12 +121,25 @@ import com.example.voice.JarvisVoiceManager
 import com.example.voice.LocalVoiceCommand
 import com.example.voice.OpenJarvisVoiceDirective
 import com.example.voice.VoiceCommandParser
+import com.example.maps.AmMapsStyleMode
+import com.example.maps.LocationContextState
+import com.example.maps.LocationCoordinator
+import com.example.maps.LocationSourceMode
+import com.example.maps.MapsApiKeyMissingException
+import com.example.maps.MapsCitationCodec
+import com.example.maps.MapsExplorerUiState
+import com.example.maps.MapsGroundingCitation
+import com.example.maps.MapsMessageCodec
+import com.example.maps.MapsPlaceItem
+import com.example.maps.MapsPlatformClient
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -166,6 +182,7 @@ enum class ScreenDestination {
     SMART_HOME,
     VISION_SCANNER,
     YOUTUBE_MEDIA,
+    MAPS_EXPLORER,
     INSIGHTS,
     SETTINGS,
     OPEN_JARVIS,
@@ -257,7 +274,9 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
     private val localModelDao = db.localModelDao()
     private val commandHistoryDao = db.commandHistoryDao()
     private val mediaItemDao = db.mediaItemDao()
+    private val savedPlaceDao = db.savedPlaceDao()
     private val preferencesRepo = JarvisPreferencesRepository(application)
+    private val mapsClient = MapsPlatformClient()
 
     private val _pendingPowerSaving = MutableStateFlow<Boolean?>(null)
     private val _pendingReducedMotion = MutableStateFlow<Boolean?>(null)
@@ -381,6 +400,25 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
     val weatherCitySearchResults: StateFlow<List<WeatherCityResult>> = _weatherCitySearchResults.asStateFlow()
     private val _isSearchingWeatherCity = MutableStateFlow(false)
     val isSearchingWeatherCity: StateFlow<Boolean> = _isSearchingWeatherCity.asStateFlow()
+
+    val savedPlaces: StateFlow<List<SavedPlaceEntity>> = savedPlaceDao.getAllActive()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    private val _locationContext = MutableStateFlow(
+        LocationContextState(
+            hasGpsPermission = LocationCoordinator.hasForegroundLocationPermission(application)
+        )
+    )
+    val locationContext: StateFlow<LocationContextState> = _locationContext.asStateFlow()
+
+    private val _mapsExplorerState = MutableStateFlow(MapsExplorerUiState())
+    val mapsExplorerState: StateFlow<MapsExplorerUiState> = _mapsExplorerState.asStateFlow()
+
+    private val _latestVoiceMapsCitations = MutableStateFlow<List<MapsGroundingCitation>>(emptyList())
+    val latestVoiceMapsCitations: StateFlow<List<MapsGroundingCitation>> = _latestVoiceMapsCitations.asStateFlow()
+
+    private val _pendingSharePlaceToMessages = MutableStateFlow<MapsPlaceItem?>(null)
+    val pendingSharePlaceToMessages: StateFlow<MapsPlaceItem?> = _pendingSharePlaceToMessages.asStateFlow()
 
     val hardwareSpecs: AndroidHardwareSpecs by lazy {
         AndroidHardwareInspector.inspect(application)
@@ -819,6 +857,19 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
                     _selectedAgent.value = prefsData.defaultAgent
                     hasAppliedInitialDefaultAgent = true
                 }
+                val hasLocPerm = LocationCoordinator.hasForegroundLocationPermission(getApplication())
+                val curLoc = _locationContext.value
+                if (prefsData.preferManualLocation || (!hasLocPerm && curLoc.mode == LocationSourceMode.MANUAL_CITY)) {
+                    _locationContext.value = curLoc.copy(
+                        latitude = prefsData.weatherLatitude,
+                        longitude = prefsData.weatherLongitude,
+                        label = prefsData.weatherCityName,
+                        mode = LocationSourceMode.MANUAL_CITY,
+                        hasGpsPermission = hasLocPerm
+                    )
+                } else if (curLoc.hasGpsPermission != hasLocPerm) {
+                    _locationContext.value = curLoc.copy(hasGpsPermission = hasLocPerm)
+                }
             }
         }
         viewModelScope.launch {
@@ -864,6 +915,17 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
                 }
             }
             refreshDailyBriefingInternal(forceRefresh = false)
+            launch {
+                if (!initialPrefs.preferManualLocation &&
+                    LocationCoordinator.hasForegroundLocationPermission(getApplication())
+                ) {
+                    refreshDeviceLocation(forceGps = false)
+                } else if (MapsMessageCodec.isMapsApiKeyConfigured() &&
+                    _mapsExplorerState.value.nearbyPlaces.isEmpty()
+                ) {
+                    loadNearbyPlacesForCurrentAnchor()
+                }
+            }
             launch { triggerStartupDailySummaryIfNeeded(initialPrefs) }
             launch {
                 syncRemoteConfigInternal(manual = false)
@@ -3141,6 +3203,8 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
         var wasCancelled = false
         var isError = false
         var detectedError = false
+        var groundingCitations: List<MapsGroundingCitation> = emptyList()
+        var groundingModelUsed: String? = null
         val currentPrefs = userPreferences.value
         val useTextContext = attachment?.useAsTextContext == true && !attachment.textContent.isNullOrBlank()
         val effectivePrompt = if (useTextContext) {
@@ -3170,38 +3234,64 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
                     _currentStreamingAiText.value = fullText
                 }
                 else -> {
-                    val streamFlow = if (!useTextContext && attachment?.base64Data != null) {
-                        aiRepository.generateMultimodalStreamingResponse(
-                            prompt = effectivePrompt,
-                            fileBase64 = attachment.base64Data,
-                            mimeType = attachment.mimeType,
-                            fileName = attachment.name,
-                            agent = activeAgent,
+                    val isMapsIntent = attachment == null && JarvisBrainEngine.isLocationOrMapsQuery(effectivePrompt)
+                    if (isMapsIntent) {
+                        _currentStreamingAiText.value = "Grounding with Google Maps (${AiRepository.GEMINI_MAPS_GROUNDING_MODEL})..."
+                        val loc = _locationContext.value
+                        val groundingRes = aiRepository.generateWithMapsGrounding(
+                            query = effectivePrompt,
+                            latitude = loc.latitude,
+                            longitude = loc.longitude,
+                            locationLabel = loc.label,
                             language = _selectedLanguage.value,
-                            telemetry = _telemetry.value,
-                            memories = allMemories,
                             history = historyBeforePrompt,
-                            enableWebSearch = currentPrefs.webSearchEnabled || activeAgent == JarvisAgent.VERONICA_RESEARCH,
-                            customSystemPromptOverride = customPromptOverride,
-                            retrievedConversationSnippets = retrievedPastSnippets
+                            enableWidget = true
                         )
+                        fullText = groundingRes.answerText
+                        _currentStreamingAiText.value = fullText
+                        if (groundingRes.citations.isNotEmpty()) {
+                            groundingCitations = groundingRes.citations
+                            _latestVoiceMapsCitations.value = groundingRes.citations
+                        }
+                        groundingModelUsed = groundingRes.modelUsed
+                        if (groundingRes.errorMessage != null && fullText.isBlank()) {
+                            isError = true
+                            fullText = groundingRes.errorMessage
+                        }
                     } else {
-                        aiRepository.generateStreamingResponse(
-                            prompt = effectivePrompt,
-                            agent = activeAgent,
-                            language = _selectedLanguage.value,
-                            telemetry = _telemetry.value,
-                            memories = allMemories,
-                            history = historyBeforePrompt,
-                            enableWebSearch = currentPrefs.webSearchEnabled || activeAgent == JarvisAgent.VERONICA_RESEARCH,
-                            customSystemPromptOverride = customPromptOverride,
-                            retrievedConversationSnippets = retrievedPastSnippets,
-                            analysisOverride = brainAnalysis
-                        )
-                    }
-                    streamFlow.collect { chunk ->
-                        _currentStreamingAiText.value = chunk
-                        fullText = chunk
+                        val streamFlow = if (!useTextContext && attachment?.base64Data != null) {
+                            aiRepository.generateMultimodalStreamingResponse(
+                                prompt = effectivePrompt,
+                                fileBase64 = attachment.base64Data,
+                                mimeType = attachment.mimeType,
+                                fileName = attachment.name,
+                                agent = activeAgent,
+                                language = _selectedLanguage.value,
+                                telemetry = _telemetry.value,
+                                memories = allMemories,
+                                history = historyBeforePrompt,
+                                enableWebSearch = currentPrefs.webSearchEnabled || activeAgent == JarvisAgent.VERONICA_RESEARCH,
+                                customSystemPromptOverride = customPromptOverride,
+                                retrievedConversationSnippets = retrievedPastSnippets
+                            )
+                        } else {
+                            aiRepository.generateStreamingResponse(
+                                prompt = effectivePrompt,
+                                agent = activeAgent,
+                                language = _selectedLanguage.value,
+                                telemetry = _telemetry.value,
+                                memories = allMemories,
+                                history = historyBeforePrompt,
+                                enableWebSearch = currentPrefs.webSearchEnabled || activeAgent == JarvisAgent.VERONICA_RESEARCH,
+                                customSystemPromptOverride = customPromptOverride,
+                                retrievedConversationSnippets = retrievedPastSnippets,
+                                analysisOverride = brainAnalysis
+                            )
+                        }
+                        streamFlow.collect { chunk ->
+                            _currentStreamingAiText.value = chunk
+                            fullText = chunk
+                        }
                     }
                     if (routingDecision.allowFallbackToLocal &&
                         (fullText.isBlank() || AiRepository.isErrorConversation(
@@ -3234,6 +3324,7 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
                             text = savedText
                         )
                     )
+                    val encodedCitations = MapsCitationCodec.encodeCitationsJson(groundingCitations)
                     conversationDao.insert(
                         ConversationEntity(
                             sessionId = sessionId,
@@ -3241,7 +3332,9 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
                             text = savedText,
                             agentName = speakerCodename,
                             isVoice = isVoice,
-                            isError = detectedError
+                            isError = detectedError,
+                            modelName = groundingModelUsed,
+                            groundingPlacesJson = encodedCitations
                         )
                     )
                     chatSessionDao.touch(sessionId, System.currentTimeMillis())
@@ -3992,6 +4085,390 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    fun onLocationPermissionResult(granted: Boolean) {
+        val current = _locationContext.value
+        if (granted) {
+            _locationContext.value = current.copy(hasGpsPermission = true, statusNote = null)
+            refreshDeviceLocation(forceGps = true)
+        } else {
+            viewModelScope.launch {
+                preferencesRepo.setPreferManualLocation(true)
+            }
+            val prefsData = _userPreferences.value
+            _locationContext.value = current.copy(
+                hasGpsPermission = false,
+                mode = LocationSourceMode.MANUAL_CITY,
+                latitude = prefsData.weatherLatitude,
+                longitude = prefsData.weatherLongitude,
+                label = prefsData.weatherCityName,
+                isFetchingGps = false,
+                statusNote = "GPS denied — anchored to manual city (${prefsData.weatherCityName})."
+            )
+            loadNearbyPlacesForCurrentAnchor()
+        }
+    }
+
+    fun refreshDeviceLocation(forceGps: Boolean = true) {
+        val context = getApplication<Application>()
+        val hasPerm = LocationCoordinator.hasForegroundLocationPermission(context)
+        if (!hasPerm) {
+            val prefsData = _userPreferences.value
+            _locationContext.value = _locationContext.value.copy(
+                hasGpsPermission = false,
+                mode = LocationSourceMode.MANUAL_CITY,
+                latitude = prefsData.weatherLatitude,
+                longitude = prefsData.weatherLongitude,
+                label = prefsData.weatherCityName,
+                isFetchingGps = false,
+                statusNote = "Location permission not granted; using manual city (${prefsData.weatherCityName})."
+            )
+            loadNearbyPlacesForCurrentAnchor()
+            return
+        }
+
+        viewModelScope.launch {
+            if (forceGps) {
+                preferencesRepo.setPreferManualLocation(false)
+            }
+            _locationContext.value = _locationContext.value.copy(
+                hasGpsPermission = true,
+                isFetchingGps = true,
+                statusNote = "Acquiring GPS telemetry..."
+            )
+            LocationCoordinator.fetchCurrentDeviceLocation(context)
+                .onSuccess { fix ->
+                    _locationContext.value = LocationContextState(
+                        latitude = fix.latitude,
+                        longitude = fix.longitude,
+                        label = fix.resolvedLabel,
+                        mode = LocationSourceMode.GPS,
+                        hasGpsPermission = true,
+                        isFetchingGps = false,
+                        accuracyMeters = fix.accuracyMeters,
+                        lastUpdatedMs = System.currentTimeMillis(),
+                        statusNote = null
+                    )
+                    loadNearbyPlacesForCurrentAnchor()
+                }
+                .onFailure { err ->
+                    val prefsData = _userPreferences.value
+                    _locationContext.value = _locationContext.value.copy(
+                        hasGpsPermission = true,
+                        mode = LocationSourceMode.MANUAL_CITY,
+                        latitude = prefsData.weatherLatitude,
+                        longitude = prefsData.weatherLongitude,
+                        label = prefsData.weatherCityName,
+                        isFetchingGps = false,
+                        statusNote = err.localizedMessage ?: "GPS fix unavailable; using ${prefsData.weatherCityName}."
+                    )
+                    loadNearbyPlacesForCurrentAnchor()
+                }
+        }
+    }
+
+    fun selectManualCityLocation(city: WeatherCityResult) {
+        viewModelScope.launch {
+            preferencesRepo.setPreferManualLocation(true)
+            preferencesRepo.setWeatherLocation(city.displayLabel, city.latitude, city.longitude)
+            _weatherCitySearchResults.value = emptyList()
+            _locationContext.value = _locationContext.value.copy(
+                latitude = city.latitude,
+                longitude = city.longitude,
+                label = city.displayLabel,
+                mode = LocationSourceMode.MANUAL_CITY,
+                isFetchingGps = false,
+                lastUpdatedMs = System.currentTimeMillis(),
+                statusNote = "Manual city anchor set to ${city.displayLabel}"
+            )
+            refreshDailyBriefingInternal(forceRefresh = true)
+            loadNearbyPlacesForCurrentAnchor()
+        }
+    }
+
+    fun loadNearbyPlacesForCurrentAnchor() {
+        val anchor = _locationContext.value
+        if (!MapsMessageCodec.isMapsApiKeyConfigured()) {
+            _mapsExplorerState.value = _mapsExplorerState.value.copy(
+                statusBanner = "Configure MAPS_API_KEY in AI Studio Secrets for live Google Maps & nearby Places."
+            )
+            return
+        }
+        viewModelScope.launch {
+            _mapsExplorerState.value = _mapsExplorerState.value.copy(isSearching = true, errorMessage = null)
+            mapsClient.searchNearby(
+                latitude = anchor.latitude,
+                longitude = anchor.longitude,
+                maxResults = 10
+            ).onSuccess { places ->
+                val savedList = savedPlaces.value
+                val hydrated = places.map { item ->
+                    val matched = savedList.any { saved ->
+                        (item.placeId.isNotBlank() && saved.placeId == item.placeId) ||
+                            (item.latitude != null && item.longitude != null &&
+                                kotlin.math.abs(saved.latitude - item.latitude) < 0.0002 &&
+                                kotlin.math.abs(saved.longitude - item.longitude) < 0.0002)
+                    }
+                    item.copy(isSaved = matched)
+                }
+                _mapsExplorerState.value = _mapsExplorerState.value.copy(
+                    isSearching = false,
+                    nearbyPlaces = hydrated,
+                    statusBanner = if (hydrated.isEmpty()) "No nearby Places returned for ${anchor.label}." else null
+                )
+            }.onFailure { err ->
+                _mapsExplorerState.value = _mapsExplorerState.value.copy(
+                    isSearching = false,
+                    errorMessage = if (err is MapsApiKeyMissingException) err.message else (err.localizedMessage ?: "Failed to load nearby places.")
+                )
+            }
+        }
+    }
+
+    fun searchAmMaps(query: String) {
+        val clean = query.trim()
+        if (clean.isBlank()) {
+            loadNearbyPlacesForCurrentAnchor()
+            return
+        }
+        val anchor = _locationContext.value
+        viewModelScope.launch {
+            _mapsExplorerState.value = _mapsExplorerState.value.copy(
+                searchQuery = clean,
+                isSearching = true,
+                isGrounding = true,
+                errorMessage = null,
+                statusBanner = null
+            )
+            coroutineScope {
+                val placesDeferred = async {
+                    mapsClient.searchText(
+                        query = clean,
+                        latitude = anchor.latitude,
+                        longitude = anchor.longitude,
+                        maxResults = 12
+                    )
+                }
+                val groundingDeferred = async {
+                    aiRepository.generateWithMapsGrounding(
+                        query = clean,
+                        latitude = anchor.latitude,
+                        longitude = anchor.longitude,
+                        locationLabel = anchor.label,
+                        language = _selectedLanguage.value,
+                        history = emptyList(),
+                        enableWidget = true
+                    )
+                }
+
+                val placesRes = placesDeferred.await()
+                val groundingRes = groundingDeferred.await()
+
+                val savedList = savedPlaces.value
+                val directPlaces = placesRes.getOrNull().orEmpty().map { item ->
+                    val matched = savedList.any { saved ->
+                        (item.placeId.isNotBlank() && saved.placeId == item.placeId) ||
+                            (item.latitude != null && item.longitude != null &&
+                                kotlin.math.abs(saved.latitude - item.latitude) < 0.0002 &&
+                                kotlin.math.abs(saved.longitude - item.longitude) < 0.0002)
+                    }
+                    item.copy(isSaved = matched)
+                }
+                val citationPlaces = if (directPlaces.isEmpty()) {
+                    groundingRes.citations.mapIndexed { idx, cit ->
+                        MapsPlaceItem(
+                            id = cit.placeId.ifBlank { "cit_${idx}_${cit.title.hashCode()}" },
+                            placeId = cit.placeId,
+                            title = cit.title,
+                            address = cit.textSnippet.ifBlank { anchor.label },
+                            category = "Maps Grounded",
+                            latitude = cit.latitude,
+                            longitude = cit.longitude,
+                            googleMapsUri = cit.uri,
+                            snippet = cit.textSnippet,
+                            isGroundedCitation = true,
+                            isSaved = savedList.any { it.placeId.isNotBlank() && it.placeId == cit.placeId }
+                        )
+                    }
+                } else {
+                    directPlaces
+                }
+
+                val placesErr = placesRes.exceptionOrNull()
+                val combinedErr = when {
+                    placesErr != null && !groundingRes.usedMapsTool && groundingRes.errorMessage != null ->
+                        placesErr.localizedMessage ?: groundingRes.errorMessage
+                    placesErr is MapsApiKeyMissingException && groundingRes.citations.isEmpty() ->
+                        placesErr.message
+                    else -> null
+                }
+
+                _mapsExplorerState.value = _mapsExplorerState.value.copy(
+                    isSearching = false,
+                    isGrounding = false,
+                    groundedSummary = groundingRes.answerText.takeIf { it.isNotBlank() },
+                    groundedCitations = groundingRes.citations,
+                    searchPlaces = citationPlaces,
+                    selectedPlace = citationPlaces.firstOrNull { it.latitude != null && it.longitude != null }
+                        ?: citationPlaces.firstOrNull()
+                        ?: _mapsExplorerState.value.selectedPlace,
+                    widgetContextToken = groundingRes.widgetContextToken,
+                    activeModelLabel = groundingRes.modelUsed,
+                    errorMessage = combinedErr
+                )
+            }
+        }
+    }
+
+    fun selectMapPlace(place: MapsPlaceItem?) {
+        _mapsExplorerState.value = _mapsExplorerState.value.copy(selectedPlace = place)
+    }
+
+    fun setMapsStyleMode(mode: AmMapsStyleMode) {
+        _mapsExplorerState.value = _mapsExplorerState.value.copy(styleMode = mode)
+    }
+
+    fun toggleSavedPlacesFilter() {
+        _mapsExplorerState.value = _mapsExplorerState.value.copy(
+            showSavedOnly = !_mapsExplorerState.value.showSavedOnly
+        )
+    }
+
+    fun toggleSavePlace(place: MapsPlaceItem) {
+        val anchor = _locationContext.value
+        val lat = place.latitude ?: anchor.latitude
+        val lng = place.longitude ?: anchor.longitude
+        viewModelScope.launch {
+            val existing = savedPlaceDao.findActiveMatch(
+                placeId = place.placeId,
+                lat = lat,
+                lng = lng,
+                title = place.title
+            )
+            val now = System.currentTimeMillis()
+            if (existing != null) {
+                savedPlaceDao.softDelete(existing.id, now)
+                pushSavedPlaceToCloudIfSignedIn(
+                    existing.copy(
+                        isDeleted = true,
+                        updatedAt = now,
+                        syncStatus = SavedPlaceSyncStatus.PENDING_DELETE
+                    )
+                )
+                updatePlaceSavedFlag(place, saved = false)
+            } else {
+                val entity = SavedPlaceEntity(
+                    syncId = generateSavedPlaceSyncId(),
+                    placeId = place.placeId,
+                    title = place.title.ifBlank { "Saved Place" },
+                    address = place.address,
+                    category = place.category.ifBlank { "Place" },
+                    latitude = lat,
+                    longitude = lng,
+                    googleMapsUri = place.googleMapsUri.ifBlank {
+                        MapsMessageCodec.buildGoogleMapsPlaceUrl(place.title, lat, lng, place.placeId)
+                    },
+                    rating = place.rating,
+                    notes = place.snippet,
+                    createdAt = now,
+                    updatedAt = now,
+                    isDeleted = false,
+                    syncStatus = SavedPlaceSyncStatus.PENDING_UPSERT
+                )
+                val insertedId = savedPlaceDao.insert(entity)
+                pushSavedPlaceToCloudIfSignedIn(entity.copy(id = insertedId))
+                updatePlaceSavedFlag(place, saved = true)
+            }
+        }
+    }
+
+    private fun updatePlaceSavedFlag(target: MapsPlaceItem, saved: Boolean) {
+        fun match(item: MapsPlaceItem): Boolean =
+            item.id == target.id ||
+                (target.placeId.isNotBlank() && item.placeId == target.placeId) ||
+                (target.latitude != null && target.longitude != null &&
+                    item.latitude != null && item.longitude != null &&
+                    kotlin.math.abs(item.latitude - target.latitude) < 0.0002 &&
+                    kotlin.math.abs(item.longitude - target.longitude) < 0.0002 &&
+                    item.title.equals(target.title, ignoreCase = true))
+
+        val cur = _mapsExplorerState.value
+        _mapsExplorerState.value = cur.copy(
+            searchPlaces = cur.searchPlaces.map { if (match(it)) it.copy(isSaved = saved) else it },
+            nearbyPlaces = cur.nearbyPlaces.map { if (match(it)) it.copy(isSaved = saved) else it },
+            selectedPlace = cur.selectedPlace?.let { if (match(it)) it.copy(isSaved = saved) else it }
+        )
+    }
+
+    fun openPlaceInAmMaps(place: MapsPlaceItem) {
+        _mapsExplorerState.value = _mapsExplorerState.value.copy(
+            selectedPlace = place,
+            showSavedOnly = false
+        )
+        navigateTo(ScreenDestination.MAPS_EXPLORER)
+    }
+
+    fun openCitationInAmMaps(citation: MapsGroundingCitation) {
+        val anchor = _locationContext.value
+        val candidate = MapsPlaceItem(
+            id = citation.placeId.ifBlank { "cit_${citation.title.hashCode()}" },
+            placeId = citation.placeId,
+            title = citation.title,
+            address = citation.textSnippet.ifBlank { anchor.label },
+            category = "Maps Grounded",
+            latitude = citation.latitude,
+            longitude = citation.longitude,
+            googleMapsUri = citation.uri,
+            snippet = citation.textSnippet,
+            isGroundedCitation = true
+        )
+        _mapsExplorerState.value = _mapsExplorerState.value.copy(
+            selectedPlace = candidate,
+            showSavedOnly = false
+        )
+        navigateTo(ScreenDestination.MAPS_EXPLORER)
+        if (citation.latitude == null || citation.longitude == null) {
+            searchAmMaps(citation.title)
+        }
+    }
+
+    fun openCoordinatesInAmMaps(
+        title: String,
+        latitude: Double?,
+        longitude: Double?,
+        placeId: String = "",
+        googleMapsUri: String = "",
+        address: String = ""
+    ) {
+        val item = MapsPlaceItem(
+            id = placeId.ifBlank { "shared_${title.hashCode()}" },
+            placeId = placeId,
+            title = title.ifBlank { "Shared Location" },
+            address = address,
+            category = "Shared Place",
+            latitude = latitude,
+            longitude = longitude,
+            googleMapsUri = googleMapsUri.ifBlank {
+                MapsMessageCodec.buildGoogleMapsPlaceUrl(title, latitude, longitude, placeId)
+            }
+        )
+        openPlaceInAmMaps(item)
+        if (latitude == null || longitude == null) {
+            searchAmMaps(title)
+        }
+    }
+
+    fun stagePlaceForMessagesShare(place: MapsPlaceItem) {
+        _pendingSharePlaceToMessages.value = place
+    }
+
+    fun consumePendingSharePlaceToMessages() {
+        _pendingSharePlaceToMessages.value = null
+    }
+
+    fun dismissVoiceMapsCitations() {
+        _latestVoiceMapsCitations.value = emptyList()
+    }
+
     fun selectYouTubeQueueIndex(index: Int) {
         val list = _youTubeState.value.queue
         if (index in list.indices) {
@@ -4395,6 +4872,11 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
                 _lastVoiceCommandFeedback.value = "LOCAL CMD: $title"
                 showVoiceModeToast(VoiceModeType.REDUCED_MOTION, nextEnabled, title, summary)
                 speakCommandAck(spoken)
+            }
+            LocalVoiceCommand.OPEN_MAPS -> {
+                _lastVoiceCommandFeedback.value = "LOCAL CMD: Opening AM Maps Explorer"
+                navigateTo(ScreenDestination.MAPS_EXPLORER)
+                speakCommandAck("Opening AM Maps Explorer, Sir.")
             }
         }
     }
@@ -5374,13 +5856,15 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
             val notesRes = firestoreCloudSyncRepo.fetchAllNotes(uid)
             val memoriesRes = firestoreCloudSyncRepo.fetchAllMemories(uid)
             val macrosRes = firestoreCloudSyncRepo.fetchAllMacros(uid)
+            val savedPlacesRes = firestoreCloudSyncRepo.fetchAllSavedPlaces(uid)
 
             tasksRes.getOrNull()?.let { mergeRemoteTasksIntoRoom(uid, it) }
             notesRes.getOrNull()?.let { mergeRemoteNotesIntoRoom(it) }
             memoriesRes.getOrNull()?.let { mergeRemoteMemoriesIntoRoom(it) }
             macrosRes.getOrNull()?.let { mergeRemoteMacrosIntoRepo(it) }
+            savedPlacesRes.getOrNull()?.let { mergeRemoteSavedPlacesIntoRoom(it) }
 
-            val firstError = listOf(tasksRes, notesRes, memoriesRes, macrosRes)
+            val firstError = listOf(tasksRes, notesRes, memoriesRes, macrosRes, savedPlacesRes)
                 .firstNotNullOfOrNull { it.exceptionOrNull()?.localizedMessage }
             if (firstError != null) {
                 _cloudSyncState.value = _cloudSyncState.value.copy(
@@ -5480,6 +5964,22 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
                     )
                 }
             }
+
+            launch {
+                try {
+                    firestoreCloudSyncRepo.observeSavedPlacesFlow(uid).collect { remotePlaces ->
+                        mergeRemoteSavedPlacesIntoRoom(remotePlaces)
+                        markCloudSyncSucceeded(uid)
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    _cloudSyncState.value = _cloudSyncState.value.copy(
+                        status = CloudSyncStatus.ERROR,
+                        errorMessage = FirestoreErrorHandler.toUserFriendlyMessage(e)
+                    )
+                }
+            }
         }
     }
 
@@ -5527,6 +6027,13 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
         if (macrosChanged) {
             _macros.value = updatedMacros
             macroRepository.saveCachedMacros(updatedMacros)
+        }
+
+        val pendingPlaces = savedPlaceDao.getPendingSync()
+        for (place in pendingPlaces) {
+            if (firestoreCloudSyncRepo.upsertSavedPlace(uid, place).isSuccess) {
+                savedPlaceDao.markSynced(place.id)
+            }
         }
     }
 
@@ -5667,6 +6174,46 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
         if (merged != _macros.value) {
             _macros.value = merged
             macroRepository.saveCachedMacros(merged)
+        }
+    }
+
+    private suspend fun pushSavedPlaceToCloudIfSignedIn(place: SavedPlaceEntity) {
+        val uid = authRepository.currentFirebaseUid() ?: return
+        val res = firestoreCloudSyncRepo.upsertSavedPlace(uid, place)
+        if (res.isSuccess) {
+            if (place.id > 0L) {
+                savedPlaceDao.markSynced(place.id)
+            }
+            markCloudSyncSucceeded(uid)
+        } else {
+            _cloudSyncState.value = _cloudSyncState.value.copy(
+                status = CloudSyncStatus.PENDING,
+                errorMessage = res.exceptionOrNull()?.localizedMessage
+            )
+        }
+    }
+
+    private suspend fun mergeRemoteSavedPlacesIntoRoom(remotePlaces: List<SavedPlaceEntity>) {
+        for (remote in remotePlaces) {
+            val existing = savedPlaceDao.getBySyncId(remote.syncId)
+            if (existing == null) {
+                if (!remote.isDeleted) {
+                    savedPlaceDao.insert(remote.copy(syncStatus = SavedPlaceSyncStatus.SYNCED))
+                }
+            } else {
+                val shouldApply = remote.updatedAt > existing.updatedAt ||
+                    (remote.isDeleted && !existing.isDeleted) ||
+                    (remote.updatedAt == existing.updatedAt && existing.syncStatus != SavedPlaceSyncStatus.SYNCED)
+                if (shouldApply) {
+                    val merged = remote.copy(
+                        id = existing.id,
+                        syncStatus = SavedPlaceSyncStatus.SYNCED
+                    )
+                    if (merged != existing) {
+                        savedPlaceDao.update(merged)
+                    }
+                }
+            }
         }
     }
 

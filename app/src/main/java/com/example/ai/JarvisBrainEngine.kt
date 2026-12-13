@@ -245,6 +245,23 @@ object JarvisBrainEngine {
         RegexOption.IGNORE_CASE
     )
 
+    private val LOCATION_MAPS_REGEX = Regex(
+        "\\b(near\\s+me|nearby|closest|nearest|around\\s+here|directions?\\s+to|route\\s+to|how\\s+far|how\\s+to\\s+get\\s+to|restaurants?|cafes?|coffee\\s+shops?|hospitals?|pharmacies|pharmacy|hotels?|atms?|gas\\s+stations?|ev\\s+chargers?|parks?|museums?|airports?|metro|train\\s+station|bus\\s+stop|places\\s+to\\s+(eat|visit|see|stay)|best\\s+.+\\s+in\\s+[a-z]{3,}|google\\s+maps|map\\s+of|paas\\s+mein|aas\\s+paas|nazdeek)\\b",
+        RegexOption.IGNORE_CASE
+    )
+
+    private val NON_MAPS_EXCLUSION_REGEX = Regex(
+        "\\b(write\\s+code|kotlin|python|javascript|sql|regex|compile|gradle|bug|stack\\s+trace|unit\\s+test)\\b",
+        RegexOption.IGNORE_CASE
+    )
+
+    fun isLocationOrMapsQuery(prompt: String): Boolean {
+        val cleaned = prompt.trim()
+        if (cleaned.length < 4) return false
+        if (NON_MAPS_EXCLUSION_REGEX.containsMatchIn(cleaned)) return false
+        return LOCATION_MAPS_REGEX.containsMatchIn(cleaned)
+    }
+
     fun computeTemperature(intent: BrainIntent, prompt: String): Double {
         if (CREATIVE_PROMPT_REGEX.containsMatchIn(prompt)) return 0.65
         return when (intent) {

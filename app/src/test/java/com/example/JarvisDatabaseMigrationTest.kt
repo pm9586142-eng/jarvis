@@ -12,6 +12,7 @@ import com.example.data.db.JarvisDatabase
 import com.example.data.db.LocalModelEntity
 import com.example.data.db.MemoryEntity
 import com.example.data.db.NoteEntity
+import com.example.data.db.SavedPlaceEntity
 import com.example.data.db.TaskEntity
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -163,7 +164,8 @@ class JarvisDatabaseMigrationTest {
                 JarvisDatabase.MIGRATION_7_8,
                 JarvisDatabase.MIGRATION_8_9,
                 JarvisDatabase.MIGRATION_9_10,
-                JarvisDatabase.MIGRATION_10_11
+                JarvisDatabase.MIGRATION_10_11,
+                JarvisDatabase.MIGRATION_11_12
             )
             .allowMainThreadQueries()
             .build()
@@ -225,5 +227,32 @@ class JarvisDatabaseMigrationTest {
             )
         )
         assertEquals(1, migratedDb.mediaItemDao().getFavorites().first().size)
+
+        migratedDb.conversationDao().insert(
+            ConversationEntity(
+                sessionId = "default_session",
+                role = "jarvis",
+                text = "Grounded cafe list",
+                groundingPlacesJson = "[{\"title\":\"Cosmic Espresso\",\"uri\":\"https://maps.google.com/?q=1\"}]"
+            )
+        )
+        assertTrue(
+            migratedDb.conversationDao().getAll().first().any {
+                !it.groundingPlacesJson.isNullOrBlank()
+            }
+        )
+
+        val placeId = migratedDb.savedPlaceDao().insert(
+            SavedPlaceEntity(
+                placeId = "places/test_1",
+                title = "Surat Science Centre",
+                address = "City Light Road, Surat",
+                category = "Museum",
+                latitude = 21.1591,
+                longitude = 72.7905
+            )
+        )
+        assertTrue(placeId > 0L)
+        assertEquals(1, migratedDb.savedPlaceDao().getAllActive().first().size)
     }
 }

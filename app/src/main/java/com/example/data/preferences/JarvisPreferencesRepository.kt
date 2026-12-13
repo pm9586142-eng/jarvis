@@ -195,6 +195,7 @@ data class JarvisUserPreferences(
     val weatherCityName: String = JarvisPreferencesRepository.DEFAULT_WEATHER_CITY,
     val weatherLatitude: Double = JarvisPreferencesRepository.DEFAULT_WEATHER_LAT,
     val weatherLongitude: Double = JarvisPreferencesRepository.DEFAULT_WEATHER_LON,
+    val preferManualLocation: Boolean = false,
     val powerSaving: Boolean = false,
     val reducedMotion: Boolean = false,
     val quickActions: List<QuickCommandAction> = JarvisPreferencesRepository.DEFAULT_QUICK_ACTIONS
@@ -248,6 +249,7 @@ class JarvisPreferencesRepository(context: Context) {
                 weatherCityName = prefs[KEY_WEATHER_CITY_NAME]?.takeIf { it.isNotBlank() } ?: DEFAULT_WEATHER_CITY,
                 weatherLatitude = prefs[KEY_WEATHER_LAT] ?: DEFAULT_WEATHER_LAT,
                 weatherLongitude = prefs[KEY_WEATHER_LON] ?: DEFAULT_WEATHER_LON,
+                preferManualLocation = prefs[KEY_PREFER_MANUAL_LOCATION] ?: false,
                 powerSaving = prefs[KEY_POWER_SAVING] ?: false,
                 reducedMotion = prefs[KEY_REDUCED_MOTION] ?: false,
                 quickActions = parseQuickActionsJson(prefs[KEY_QUICK_ACTIONS_JSON])
@@ -358,6 +360,10 @@ class JarvisPreferencesRepository(context: Context) {
         }
     }
 
+    suspend fun setPreferManualLocation(preferManual: Boolean) {
+        dataStore.edit { it[KEY_PREFER_MANUAL_LOCATION] = preferManual }
+    }
+
     suspend fun setPowerSaving(enabled: Boolean) {
         dataStore.edit { it[KEY_POWER_SAVING] = enabled }
     }
@@ -422,6 +428,13 @@ class JarvisPreferencesRepository(context: Context) {
                 type = QuickActionType.NAVIGATE,
                 value = "RESEARCH_STUDIO",
                 iconKey = "search"
+            ),
+            QuickCommandAction(
+                id = "qa_maps",
+                label = "AM Maps",
+                type = QuickActionType.NAVIGATE,
+                value = "MAPS_EXPLORER",
+                iconKey = "map"
             )
         )
 
@@ -494,6 +507,7 @@ class JarvisPreferencesRepository(context: Context) {
         private val KEY_WEATHER_CITY_NAME = stringPreferencesKey("weather_city_name")
         private val KEY_WEATHER_LAT = doublePreferencesKey("weather_lat")
         private val KEY_WEATHER_LON = doublePreferencesKey("weather_lon")
+        private val KEY_PREFER_MANUAL_LOCATION = booleanPreferencesKey("prefer_manual_location")
         private val KEY_POWER_SAVING = booleanPreferencesKey("power_saving")
         private val KEY_REDUCED_MOTION = booleanPreferencesKey("reduced_motion")
         private val KEY_QUICK_ACTIONS_JSON = stringPreferencesKey("custom_quick_actions_json")

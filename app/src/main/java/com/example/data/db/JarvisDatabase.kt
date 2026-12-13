@@ -18,9 +18,10 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         NoteEntity::class,
         LocalModelEntity::class,
         CommandHistoryEntity::class,
-        MediaItemEntity::class
+        MediaItemEntity::class,
+        SavedPlaceEntity::class
     ],
-    version = 11,
+    version = 12,
     exportSchema = false
 )
 abstract class JarvisDatabase : RoomDatabase() {
@@ -34,6 +35,7 @@ abstract class JarvisDatabase : RoomDatabase() {
     abstract fun localModelDao(): LocalModelDao
     abstract fun commandHistoryDao(): CommandHistoryDao
     abstract fun mediaItemDao(): MediaItemDao
+    abstract fun savedPlaceDao(): SavedPlaceDao
 
     companion object {
         @Volatile
@@ -237,6 +239,38 @@ abstract class JarvisDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_11_12 = object : Migration(11, 12) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `saved_places` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `syncId` TEXT NOT NULL,
+                        `placeId` TEXT NOT NULL,
+                        `title` TEXT NOT NULL,
+                        `address` TEXT NOT NULL,
+                        `category` TEXT NOT NULL,
+                        `latitude` REAL NOT NULL,
+                        `longitude` REAL NOT NULL,
+                        `googleMapsUri` TEXT NOT NULL,
+                        `rating` REAL,
+                        `notes` TEXT NOT NULL,
+                        `createdAt` INTEGER NOT NULL,
+                        `updatedAt` INTEGER NOT NULL,
+                        `isDeleted` INTEGER NOT NULL,
+                        `syncStatus` TEXT NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS `index_saved_places_syncId` ON `saved_places` (`syncId`)"
+                )
+                db.execSQL(
+                    "ALTER TABLE `conversations` ADD COLUMN `groundingPlacesJson` TEXT"
+                )
+            }
+        }
+
         fun getDatabase(context: Context): JarvisDatabase {
             return INSTANCE ?: synchronized(this) {
                 val instance = Room.databaseBuilder(
@@ -254,7 +288,8 @@ abstract class JarvisDatabase : RoomDatabase() {
                         MIGRATION_7_8,
                         MIGRATION_8_9,
                         MIGRATION_9_10,
-                        MIGRATION_10_11
+                        MIGRATION_10_11,
+                        MIGRATION_11_12
                     )
                     .build()
                 INSTANCE = instance

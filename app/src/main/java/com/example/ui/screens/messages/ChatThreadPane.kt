@@ -13,6 +13,7 @@ import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -20,6 +21,8 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -38,7 +41,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -50,16 +52,21 @@ import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.AudioFile
 import androidx.compose.material.icons.filled.Block
+import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Directions
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.EmojiEmotions
+import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Map
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.MyLocation
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.PlayArrow
@@ -121,6 +128,13 @@ import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import coil.compose.AsyncImage
 import com.example.R
+import com.example.data.db.SavedPlaceEntity
+import com.example.maps.LocationContextState
+import com.example.maps.LocationSourceMode
+import com.example.maps.MapsIntentHelper
+import com.example.maps.MapsMessageCodec
+import com.example.maps.MapsPlaceItem
+import com.example.maps.SharedLocationCardData
 import com.example.messaging.BlockedUserEntry
 import com.example.messaging.CallType
 import com.example.messaging.MessagingChatMessage
@@ -132,6 +146,7 @@ import com.example.messaging.RecordedVoiceDraft
 import com.example.messaging.StagedAttachment
 import com.example.messaging.TypingState
 import java.io.File
+import java.util.Locale
 
 private val QUICK_EMOJIS = listOf("👍", "❤️", "😂", "😊", "🔥", "👏", "🎉", "🙏", "😎", "✨")
 private val REACTION_EMOJIS = listOf("👍", "❤️", "😂", "🔥", "👏")
@@ -195,7 +210,13 @@ fun ChatThreadPane(
     onToggleVoicePreviewPlayback: () -> Unit = {},
     onSeekVoicePreview: (Float) -> Unit = {},
     onDiscardVoiceDraft: () -> Unit = {},
-    onSendRecordedVoiceDraft: (MessagingChatMessage?) -> Unit = { onStopAndSendVoiceRecord(it) }
+    onSendRecordedVoiceDraft: (MessagingChatMessage?) -> Unit = { onStopAndSendVoiceRecord(it) },
+    locationContext: LocationContextState = LocationContextState(),
+    savedPlaces: List<SavedPlaceEntity> = emptyList(),
+    nearbyPlaces: List<MapsPlaceItem> = emptyList(),
+    onSendSharedLocation: (title: String, address: String, lat: Double?, lng: Double?, placeId: String, uri: String) -> Unit = { _, _, _, _, _, _ -> },
+    onOpenLocationInAmMaps: (SharedLocationCardData) -> Unit = {},
+    onRequestGpsOrRefresh: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val palette = LocalMessagesPalette.current
@@ -220,6 +241,7 @@ fun ChatThreadPane(
     var showEmojiBar by remember { mutableStateOf(false) }
     var showAttachMenu by remember { mutableStateOf(false) }
     var showOverflowMenu by remember { mutableStateOf(false) }
+    var showShareLocationDialog by remember { mutableStateOf(false) }
     var showInChatSearch by remember(conversation.id) { mutableStateOf(false) }
     val animatedMessageIds = remember(conversation.id) { HashSet<String>() }
 
@@ -977,7 +999,35 @@ fun ChatThreadPane(
                                                 else -> {}
                                             }
 
-                                            if (msg.text.isNotBlank()) {
+                                            val sharedLocation = remember(
+                                                msg.id,
+                                                msg.mediaMimeType,
+                                                msg.mediaStoragePath,
+                                                msg.mediaFileName,
+                                                msg.mediaUrl,
+                                                msg.text
+                                            ) {
+                                                MapsMessageCodec.decodeLocationMessage(msg)
+                                            }
+
+                                            if (sharedLocation != null) {
+                                                SharedLocationBubbleCard(
+                                                    sharedLocation = sharedLocation,
+                                                    messageId = msg.id,
+                                                    textPrimaryColor = textPrimaryColor,
+                                                    textMutedColor = textMutedColor,
+                                                    onOpenInAmMaps = { onOpenLocationInAmMaps(sharedLocation) },
+                                                    onDirections = {
+                                                        MapsIntentHelper.openTurnByTurnDirections(
+                                                            context = context,
+                                                            latitude = sharedLocation.latitude,
+                                                            longitude = sharedLocation.longitude,
+                                                            label = sharedLocation.title,
+                                                            fallbackUri = sharedLocation.googleMapsUri
+                                                        )
+                                                    }
+                                                )
+                                            } else if (msg.text.isNotBlank()) {
                                                 Text(
                                                     text = msg.text,
                                                     color = textPrimaryColor,
@@ -1385,6 +1435,15 @@ fun ChatThreadPane(
                                     audioPicker.launch(arrayOf("audio/*"))
                                 }
                             )
+                            DropdownMenuItem(
+                                text = { Text("Share Place / Location") },
+                                leadingIcon = { Icon(Icons.Default.LocationOn, contentDescription = null, tint = palette.emeraldBright) },
+                                modifier = Modifier.testTag("composer_share_location_item"),
+                                onClick = {
+                                    showAttachMenu = false
+                                    showShareLocationDialog = true
+                                }
+                            )
                         }
                     }
 
@@ -1528,6 +1587,356 @@ fun ChatThreadPane(
             }
         )
     }
+
+    if (showShareLocationDialog) {
+        SharePlacePickerDialog(
+            locationContext = locationContext,
+            savedPlaces = savedPlaces,
+            nearbyPlaces = nearbyPlaces,
+            onRequestGpsOrRefresh = onRequestGpsOrRefresh,
+            onSendPlace = { title, address, lat, lng, placeId, uri ->
+                onSendSharedLocation(title, address, lat, lng, placeId, uri)
+                showShareLocationDialog = false
+            },
+            onDismiss = { showShareLocationDialog = false }
+        )
+    }
+}
+
+@Composable
+fun SharedLocationBubbleCard(
+    sharedLocation: SharedLocationCardData,
+    messageId: String,
+    textPrimaryColor: Color,
+    textMutedColor: Color,
+    onOpenInAmMaps: () -> Unit,
+    onDirections: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val palette = LocalMessagesPalette.current
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(Color.Black.copy(alpha = if (palette.isDark) 0.28f else 0.06f))
+            .border(1.dp, palette.emeraldBright.copy(alpha = 0.45f), RoundedCornerShape(12.dp))
+            .padding(10.dp)
+            .testTag("message_location_card_$messageId"),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(CircleShape)
+                    .background(palette.emeraldPrimary.copy(alpha = 0.2f))
+                    .border(1.dp, palette.emeraldBright.copy(alpha = 0.4f), CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Default.LocationOn,
+                    contentDescription = "Shared Place",
+                    tint = palette.emeraldBright,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = sharedLocation.title,
+                    color = textPrimaryColor,
+                    fontSize = 13.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = sharedLocation.addressOrSummary,
+                    color = textMutedColor,
+                    fontSize = 11.sp,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+
+        if (sharedLocation.latitude != null && sharedLocation.longitude != null) {
+            Text(
+                text = String.format(
+                    Locale.US,
+                    "Pin: %.5f, %.5f",
+                    sharedLocation.latitude,
+                    sharedLocation.longitude
+                ),
+                color = palette.emeraldBright,
+                fontSize = 10.5.sp,
+                fontFamily = FontFamily.Monospace
+            )
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            OutlinedButton(
+                onClick = onOpenInAmMaps,
+                shape = RoundedCornerShape(10.dp),
+                border = BorderStroke(1.dp, palette.emeraldBright.copy(alpha = 0.55f)),
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                modifier = Modifier
+                    .weight(1f)
+                    .defaultMinSize(minHeight = 40.dp)
+                    .testTag("message_location_open_maps_$messageId")
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Map,
+                    contentDescription = "View in AM Maps",
+                    tint = palette.emeraldBright,
+                    modifier = Modifier.size(14.dp)
+                )
+                Spacer(Modifier.width(5.dp))
+                Text("AM Maps", color = palette.emeraldBright, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
+            }
+
+            Button(
+                onClick = onDirections,
+                shape = RoundedCornerShape(10.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = palette.emeraldPrimary),
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                modifier = Modifier
+                    .weight(1f)
+                    .defaultMinSize(minHeight = 40.dp)
+                    .testTag("message_location_directions_$messageId")
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Directions,
+                    contentDescription = "Open Turn-by-Turn Directions",
+                    tint = Color.White,
+                    modifier = Modifier.size(14.dp)
+                )
+                Spacer(Modifier.width(5.dp))
+                Text("Directions", color = Color.White, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
+            }
+        }
+    }
+}
+
+@Composable
+private fun SharePlacePickerDialog(
+    locationContext: LocationContextState,
+    savedPlaces: List<SavedPlaceEntity>,
+    nearbyPlaces: List<MapsPlaceItem>,
+    onRequestGpsOrRefresh: () -> Unit,
+    onSendPlace: (title: String, address: String, lat: Double?, lng: Double?, placeId: String, uri: String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val palette = LocalMessagesPalette.current
+    var customTitle by remember { mutableStateOf("") }
+    var customAddress by remember { mutableStateOf("") }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = palette.surfaceBg,
+        title = {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(Icons.Default.LocationOn, contentDescription = null, tint = palette.emeraldBright)
+                Text("Share Place or Location", color = palette.textPrimary, fontWeight = FontWeight.Bold, fontSize = 17.sp)
+            }
+        },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                // Current Location Anchor Card
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(palette.emeraldSoftBg)
+                        .border(1.dp, palette.emeraldBright.copy(alpha = 0.45f), RoundedCornerShape(12.dp))
+                        .padding(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = if (locationContext.mode == LocationSourceMode.GPS) {
+                            "Current GPS Location"
+                        } else {
+                            "Active City Anchor"
+                        },
+                        color = palette.emeraldBright,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = locationContext.label,
+                        color = palette.textPrimary,
+                        fontSize = 13.5.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
+                        text = String.format(Locale.US, "%.5f, %.5f", locationContext.latitude, locationContext.longitude),
+                        color = palette.textMuted,
+                        fontSize = 11.sp,
+                        fontFamily = FontFamily.Monospace
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(
+                            onClick = onRequestGpsOrRefresh,
+                            modifier = Modifier
+                                .weight(1f)
+                                .defaultMinSize(minHeight = 40.dp)
+                                .testTag("share_place_refresh_gps_btn")
+                        ) {
+                            Icon(Icons.Default.MyLocation, contentDescription = null, modifier = Modifier.size(14.dp), tint = palette.emeraldBright)
+                            Spacer(Modifier.width(4.dp))
+                            Text(if (locationContext.hasGpsPermission) "Refresh GPS" else "Use GPS", fontSize = 11.sp, color = palette.emeraldBright)
+                        }
+                        Button(
+                            onClick = {
+                                onSendPlace(
+                                    locationContext.label,
+                                    if (locationContext.mode == LocationSourceMode.GPS) "Shared live device position" else "Shared anchor city",
+                                    locationContext.latitude,
+                                    locationContext.longitude,
+                                    "",
+                                    ""
+                                )
+                            },
+                            colors = ButtonDefaults.buttonColors(containerColor = palette.emeraldPrimary),
+                            modifier = Modifier
+                                .weight(1f)
+                                .defaultMinSize(minHeight = 40.dp)
+                                .testTag("share_current_anchor_btn")
+                        ) {
+                            Text("Share Pin", fontSize = 11.5.sp, color = Color.White)
+                        }
+                    }
+                }
+
+                // Custom Pin Label
+                OutlinedTextField(
+                    value = customTitle,
+                    onValueChange = { customTitle = it },
+                    label = { Text("Custom place name (optional)") },
+                    singleLine = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("share_place_custom_title")
+                )
+                OutlinedTextField(
+                    value = customAddress,
+                    onValueChange = { customAddress = it },
+                    label = { Text("Address or meeting note") },
+                    singleLine = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("share_place_custom_address")
+                )
+                if (customTitle.isNotBlank()) {
+                    Button(
+                        onClick = {
+                            onSendPlace(
+                                customTitle.trim(),
+                                customAddress.trim().ifBlank { locationContext.label },
+                                locationContext.latitude,
+                                locationContext.longitude,
+                                "",
+                                ""
+                            )
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = palette.emeraldPrimary),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .defaultMinSize(minHeight = 42.dp)
+                            .testTag("share_place_custom_send_btn")
+                    ) {
+                        Text("Send \"${customTitle.trim()}\"", color = Color.White, fontSize = 12.sp)
+                    }
+                }
+
+                if (savedPlaces.isNotEmpty()) {
+                    Text("Saved Places", color = palette.emeraldBright, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                    savedPlaces.take(5).forEach { saved ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(palette.surfaceAltBg)
+                                .clickable {
+                                    onSendPlace(
+                                        saved.title,
+                                        saved.address,
+                                        saved.latitude,
+                                        saved.longitude,
+                                        saved.placeId,
+                                        saved.googleMapsUri
+                                    )
+                                }
+                                .padding(10.dp)
+                                .testTag("share_saved_place_${saved.syncId}"),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(Icons.Default.Bookmark, contentDescription = null, tint = palette.accentVioletBright, modifier = Modifier.size(16.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(saved.title, color = palette.textPrimary, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                if (saved.address.isNotBlank()) {
+                                    Text(saved.address, color = palette.textMuted, fontSize = 10.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if (nearbyPlaces.isNotEmpty()) {
+                    Text("Nearby Places", color = palette.emeraldBright, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                    nearbyPlaces.take(5).forEach { place ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(palette.surfaceAltBg)
+                                .clickable {
+                                    onSendPlace(
+                                        place.title,
+                                        place.address,
+                                        place.latitude,
+                                        place.longitude,
+                                        place.placeId,
+                                        place.googleMapsUri
+                                    )
+                                }
+                                .padding(10.dp)
+                                .testTag("share_nearby_place_${place.id}"),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(Icons.Default.LocationOn, contentDescription = null, tint = palette.emeraldBright, modifier = Modifier.size(16.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(place.title, color = palette.textPrimary, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                if (place.address.isNotBlank()) {
+                                    Text(place.address, color = palette.textMuted, fontSize = 10.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancel", color = palette.textMuted)
+            }
+        }
+    )
 }
 
 @Composable

@@ -25,5 +25,6 @@ data class ConversationEntity(
     val mediaTitle: String? = null,
     val mediaChannel: String? = null,
     val mediaThumbnailUrl: String? = null,
-    val mediaDurationText: String? = null
+    val mediaDurationText: String? = null,
+    val groundingPlacesJson: String? = null
 )

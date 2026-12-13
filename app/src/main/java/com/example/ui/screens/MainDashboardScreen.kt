@@ -104,8 +104,12 @@ import com.example.ui.components.HomeMinimalHeader
 import com.example.ui.components.JarvisHeader
 import com.example.ui.components.LiveIntelligenceFeedPanel
 import com.example.ui.components.LlmStatusAndroidPanel
+import com.example.data.db.SavedPlaceEntity
+import com.example.maps.LocationContextState
+import com.example.maps.MapsPlaceItem
 import com.example.ui.components.MemoryInsightsAndroidPanel
 import com.example.ui.components.MissionTimelinePanel
+import com.example.ui.components.NearbyPlacesDashboardCard
 import com.example.ui.components.NeuralGlassCard
 import com.example.ui.components.QuickCommandsPanel
 import com.example.ui.components.QuickNewTaskDialog
@@ -160,6 +164,9 @@ fun MainDashboardScreen(viewModel: JarvisViewModel) {
     val micPermissionDenied by viewModel.micPermissionDenied.collectAsState()
     val authState by viewModel.authState.collectAsState()
     val signedInUser = authState.user
+    val locationContext by viewModel.locationContext.collectAsState()
+    val mapsExplorerState by viewModel.mapsExplorerState.collectAsState()
+    val savedPlaces by viewModel.savedPlaces.collectAsState()
     val effectiveReducedMotion = userPrefs.reducedMotion || userPrefs.powerSaving
     val hasVoiceError = !voiceErrorMessage.isNullOrBlank() || micPermissionDenied
 
@@ -168,6 +175,27 @@ fun MainDashboardScreen(viewModel: JarvisViewModel) {
     var showSearchDialog by remember { mutableStateOf(false) }
     var showNotificationsDialog by remember { mutableStateOf(false) }
     var showProfileDialog by remember { mutableStateOf(false) }
+
+    val locationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions()
+    ) { grants ->
+        val granted = grants[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
+            grants[Manifest.permission.ACCESS_COARSE_LOCATION] == true
+        viewModel.onLocationPermissionResult(granted)
+    }
+
+    val handleRequestGpsOrRefresh: () -> Unit = {
+        if (locationContext.hasGpsPermission) {
+            viewModel.refreshDeviceLocation(forceGps = true)
+        } else {
+            locationPermissionLauncher.launch(
+                arrayOf(
+                    Manifest.permission.ACCESS_FINE_LOCATION,
+                    Manifest.permission.ACCESS_COARSE_LOCATION
+                )
+            )
+        }
+    }
 
     val micPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
@@ -354,7 +382,12 @@ fun MainDashboardScreen(viewModel: JarvisViewModel) {
                     onOpenSearch = { showSearchDialog = true },
                     onOpenNotifications = { showNotificationsDialog = true },
                     onOpenProfile = { showProfileDialog = true },
-                    onOpenNewTask = { showNewTaskDialog = true }
+                    onOpenNewTask = { showNewTaskDialog = true },
+                    locationContext = locationContext,
+                    nearbyPlaces = mapsExplorerState.nearbyPlaces,
+                    savedPlaces = savedPlaces,
+                    isMapsLoading = mapsExplorerState.isSearching,
+                    onRequestGpsOrRefresh = handleRequestGpsOrRefresh
                 )
             } else {
                 // HYBRID JARVIS + STARK INDUSTRIES + COSMIC INTELLIGENCE HOME DASHBOARD
@@ -560,6 +593,21 @@ fun MainDashboardScreen(viewModel: JarvisViewModel) {
                                 },
                                 onResetDefaults = {
                                     viewModel.resetQuickActions()
+                                }
+                            )
+
+                            // 5b. Nearby Places & AM Maps Quick Card
+                            NearbyPlacesDashboardCard(
+                                locationContext = locationContext,
+                                nearbyPlaces = mapsExplorerState.nearbyPlaces,
+                                savedPlaces = savedPlaces,
+                                isLoading = mapsExplorerState.isSearching,
+                                onExploreAmMaps = { viewModel.navigateTo(ScreenDestination.MAPS_EXPLORER) },
+                                onRequestGpsOrRefresh = handleRequestGpsOrRefresh,
+                                onSelectPlace = { place -> viewModel.openPlaceInAmMaps(place) },
+                                onSearchCategory = { query ->
+                                    viewModel.searchAmMaps(query)
+                                    viewModel.navigateTo(ScreenDestination.MAPS_EXPLORER)
                                 }
                             )
 
@@ -1126,7 +1174,12 @@ private fun ClassicDashboardLayout(
     onOpenSearch: () -> Unit,
     onOpenNotifications: () -> Unit,
     onOpenProfile: () -> Unit,
-    onOpenNewTask: () -> Unit
+    onOpenNewTask: () -> Unit,
+    locationContext: LocationContextState = LocationContextState(),
+    nearbyPlaces: List<MapsPlaceItem> = emptyList(),
+    savedPlaces: List<SavedPlaceEntity> = emptyList(),
+    isMapsLoading: Boolean = false,
+    onRequestGpsOrRefresh: () -> Unit = {}
 ) {
     Column(modifier = Modifier.fillMaxSize()) {
         JarvisHeader(
@@ -1256,6 +1309,19 @@ private fun ClassicDashboardLayout(
                                 onSaveActions = { updated -> viewModel.updateQuickActions(updated) },
                                 onResetDefaults = { viewModel.resetQuickActions() }
                             )
+                            NearbyPlacesDashboardCard(
+                                locationContext = locationContext,
+                                nearbyPlaces = nearbyPlaces,
+                                savedPlaces = savedPlaces,
+                                isLoading = isMapsLoading,
+                                onExploreAmMaps = { viewModel.navigateTo(ScreenDestination.MAPS_EXPLORER) },
+                                onRequestGpsOrRefresh = onRequestGpsOrRefresh,
+                                onSelectPlace = { place -> viewModel.openPlaceInAmMaps(place) },
+                                onSearchCategory = { query ->
+                                    viewModel.searchAmMaps(query)
+                                    viewModel.navigateTo(ScreenDestination.MAPS_EXPLORER)
+                                }
+                            )
                             LiveIntelligenceFeedPanel(
                                 conversations = conversations,
                                 securityLogs = securityLogs,
@@ -1310,6 +1376,19 @@ private fun ClassicDashboardLayout(
                         onExecuteAction = { action -> viewModel.executeQuickAction(action) },
                         onSaveActions = { updated -> viewModel.updateQuickActions(updated) },
                         onResetDefaults = { viewModel.resetQuickActions() }
+                    )
+                    NearbyPlacesDashboardCard(
+                        locationContext = locationContext,
+                        nearbyPlaces = nearbyPlaces,
+                        savedPlaces = savedPlaces,
+                        isLoading = isMapsLoading,
+                        onExploreAmMaps = { viewModel.navigateTo(ScreenDestination.MAPS_EXPLORER) },
+                        onRequestGpsOrRefresh = onRequestGpsOrRefresh,
+                        onSelectPlace = { place -> viewModel.openPlaceInAmMaps(place) },
+                        onSearchCategory = { query ->
+                            viewModel.searchAmMaps(query)
+                            viewModel.navigateTo(ScreenDestination.MAPS_EXPLORER)
+                        }
                     )
                     SystemMonitorAndroidPanel(
                         telemetry = telemetry,

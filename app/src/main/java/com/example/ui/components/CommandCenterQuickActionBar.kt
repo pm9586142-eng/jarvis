@@ -31,6 +31,7 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.PlayArrow
@@ -95,6 +96,7 @@ private val QUICK_ACTION_SCREEN_OPTIONS = listOf(
     QuickActionScreenOption(ScreenDestination.SECURITY, "Security", "shield"),
     QuickActionScreenOption(ScreenDestination.AUTOMATION_HUB, "Automation", "bolt"),
     QuickActionScreenOption(ScreenDestination.YOUTUBE_MEDIA, "AM Player", "play"),
+    QuickActionScreenOption(ScreenDestination.MAPS_EXPLORER, "AM Maps", "map"),
     QuickActionScreenOption(ScreenDestination.SETTINGS, "Settings", "settings")
 )
 
@@ -133,6 +135,20 @@ private val CURATED_QUICK_ACTION_PRESETS = listOf(
         type = QuickActionType.PROMPT,
         value = "Help me brainstorm 5 creative solutions and action steps for my next project goal.",
         iconKey = "spark"
+    ),
+    QuickCommandAction(
+        id = "preset_nearby_cafes",
+        label = "Nearby Cafes",
+        type = QuickActionType.PROMPT,
+        value = "Find the best rated cafes near me right now.",
+        iconKey = "map"
+    ),
+    QuickCommandAction(
+        id = "preset_open_am_maps",
+        label = "Open AM Maps",
+        type = QuickActionType.NAVIGATE,
+        value = ScreenDestination.MAPS_EXPLORER.name,
+        iconKey = "map"
     )
 )
 
@@ -147,6 +163,7 @@ private fun quickActionIconForKey(iconKey: String, type: QuickActionType): Image
         "memory" -> Icons.Default.Memory
         "play" -> Icons.Default.PlayArrow
         "settings" -> Icons.Default.Settings
+        "map" -> Icons.Default.LocationOn
         "compass" -> Icons.Default.Public
         else -> if (type == QuickActionType.NAVIGATE) Icons.Default.Public else Icons.Default.Bolt
     }
@@ -160,6 +177,7 @@ private fun quickActionTint(action: QuickCommandAction): Color {
         "shield" -> AlertCrimson
         "memory" -> AtmosphericVioletGlow
         "tasks" -> SentinelEmerald
+        "map" -> tokens.onlineGreen
         else -> if (action.type == QuickActionType.NAVIGATE) tokens.accentBright else tokens.accent
     }
 }

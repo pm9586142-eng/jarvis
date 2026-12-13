@@ -31,6 +31,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.People
 import androidx.compose.material.icons.filled.Settings
@@ -119,12 +120,38 @@ fun MessagesScreen(
     val voicePreviewDurationMs by messagingViewModel.voicePreviewDurationMs.collectAsState()
     val playingAudioMessageId by messagingViewModel.playingAudioMessageId.collectAsState()
 
+    val locationContext by jarvisViewModel.locationContext.collectAsState()
+    val mapsExplorerState by jarvisViewModel.mapsExplorerState.collectAsState()
+    val savedPlaces by jarvisViewModel.savedPlaces.collectAsState()
+    val pendingSharePlace by jarvisViewModel.pendingSharePlaceToMessages.collectAsState()
+
     var showPrivacyDialog by remember { mutableStateOf(false) }
     var reportTargetUid by remember { mutableStateOf<String?>(null) }
 
     val notifLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { _ -> }
+
+    val locationPermLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions()
+    ) { grants ->
+        val granted = grants[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
+            grants[Manifest.permission.ACCESS_COARSE_LOCATION] == true
+        jarvisViewModel.onLocationPermissionResult(granted)
+    }
+
+    val handleRequestGpsOrRefresh: () -> Unit = {
+        if (locationContext.hasGpsPermission) {
+            jarvisViewModel.refreshDeviceLocation(forceGps = true)
+        } else {
+            locationPermLauncher.launch(
+                arrayOf(
+                    Manifest.permission.ACCESS_FINE_LOCATION,
+                    Manifest.permission.ACCESS_COARSE_LOCATION
+                )
+            )
+        }
+    }
 
     LaunchedEffect(myUid) {
         if (myUid.isNotBlank() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -222,6 +249,65 @@ fun MessagesScreen(
                     Text(text = text, color = palette.textPrimary, fontSize = 12.sp, modifier = Modifier.weight(1f))
                     IconButton(onClick = { messagingViewModel.clearBanners() }, modifier = Modifier.size(32.dp)) {
                         Icon(Icons.Default.Close, contentDescription = "Dismiss banner", tint = palette.textPrimary, modifier = Modifier.size(16.dp))
+                    }
+                }
+            }
+
+            pendingSharePlace?.let { stagedPlace ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(palette.emeraldSoftBg)
+                        .border(1.dp, palette.emeraldBright.copy(alpha = 0.5f))
+                        .padding(horizontal = 12.dp, vertical = 8.dp)
+                        .testTag("messages_pending_place_banner"),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.LocationOn,
+                        contentDescription = null,
+                        tint = palette.emeraldBright,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Text(
+                        text = if (activeConversation == null) {
+                            "Select a chat to share: ${stagedPlace.title}"
+                        } else {
+                            "Ready to share place: ${stagedPlace.title}"
+                        },
+                        color = palette.textPrimary,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                        modifier = Modifier.weight(1f)
+                    )
+                    if (activeConversation != null) {
+                        Button(
+                            onClick = {
+                                messagingViewModel.sendSharedLocationMessage(
+                                    conversation = activeConversation,
+                                    title = stagedPlace.title,
+                                    address = stagedPlace.address,
+                                    latitude = stagedPlace.latitude,
+                                    longitude = stagedPlace.longitude,
+                                    placeId = stagedPlace.placeId,
+                                    googleMapsUri = stagedPlace.googleMapsUri
+                                )
+                                jarvisViewModel.consumePendingSharePlaceToMessages()
+                            },
+                            colors = ButtonDefaults.buttonColors(containerColor = palette.emeraldPrimary),
+                            modifier = Modifier
+                                .defaultMinSize(minHeight = 36.dp)
+                                .testTag("messages_send_staged_place_btn")
+                        ) {
+                            Text("Send Place", fontSize = 11.5.sp, color = Color.White)
+                        }
+                    }
+                    IconButton(
+                        onClick = { jarvisViewModel.consumePendingSharePlaceToMessages() },
+                        modifier = Modifier.size(36.dp)
+                    ) {
+                        Icon(Icons.Default.Close, contentDescription = "Cancel share place", tint = palette.textMuted, modifier = Modifier.size(16.dp))
                     }
                 }
             }
@@ -330,7 +416,32 @@ fun MessagesScreen(
                                     onToggleVoicePreviewPlayback = messagingViewModel::toggleRecordedVoicePreviewPlayback,
                                     onSeekVoicePreview = messagingViewModel::seekRecordedVoicePreview,
                                     onDiscardVoiceDraft = messagingViewModel::discardRecordedVoiceDraft,
-                                    onSendRecordedVoiceDraft = { reply -> messagingViewModel.sendRecordedVoiceDraft(activeConversation, reply) }
+                                    onSendRecordedVoiceDraft = { reply -> messagingViewModel.sendRecordedVoiceDraft(activeConversation, reply) },
+                                    locationContext = locationContext,
+                                    savedPlaces = savedPlaces,
+                                    nearbyPlaces = mapsExplorerState.nearbyPlaces,
+                                    onSendSharedLocation = { title, address, lat, lng, placeId, uri ->
+                                        messagingViewModel.sendSharedLocationMessage(
+                                            conversation = activeConversation,
+                                            title = title,
+                                            address = address,
+                                            latitude = lat,
+                                            longitude = lng,
+                                            placeId = placeId,
+                                            googleMapsUri = uri
+                                        )
+                                    },
+                                    onOpenLocationInAmMaps = { sharedLoc ->
+                                        jarvisViewModel.openCoordinatesInAmMaps(
+                                            title = sharedLoc.title,
+                                            latitude = sharedLoc.latitude,
+                                            longitude = sharedLoc.longitude,
+                                            placeId = sharedLoc.placeId,
+                                            googleMapsUri = sharedLoc.googleMapsUri,
+                                            address = sharedLoc.addressOrSummary
+                                        )
+                                    },
+                                    onRequestGpsOrRefresh = handleRequestGpsOrRefresh
                                 )
                             } else {
                                 EmptyConversationPlaceholder()
@@ -442,7 +553,32 @@ fun MessagesScreen(
                             onToggleVoicePreviewPlayback = messagingViewModel::toggleRecordedVoicePreviewPlayback,
                             onSeekVoicePreview = messagingViewModel::seekRecordedVoicePreview,
                             onDiscardVoiceDraft = messagingViewModel::discardRecordedVoiceDraft,
-                            onSendRecordedVoiceDraft = { reply -> messagingViewModel.sendRecordedVoiceDraft(activeConversation, reply) }
+                            onSendRecordedVoiceDraft = { reply -> messagingViewModel.sendRecordedVoiceDraft(activeConversation, reply) },
+                            locationContext = locationContext,
+                            savedPlaces = savedPlaces,
+                            nearbyPlaces = mapsExplorerState.nearbyPlaces,
+                            onSendSharedLocation = { title, address, lat, lng, placeId, uri ->
+                                messagingViewModel.sendSharedLocationMessage(
+                                    conversation = activeConversation,
+                                    title = title,
+                                    address = address,
+                                    latitude = lat,
+                                    longitude = lng,
+                                    placeId = placeId,
+                                    googleMapsUri = uri
+                                )
+                            },
+                            onOpenLocationInAmMaps = { sharedLoc ->
+                                jarvisViewModel.openCoordinatesInAmMaps(
+                                    title = sharedLoc.title,
+                                    latitude = sharedLoc.latitude,
+                                    longitude = sharedLoc.longitude,
+                                    placeId = sharedLoc.placeId,
+                                    googleMapsUri = sharedLoc.googleMapsUri,
+                                    address = sharedLoc.addressOrSummary
+                                )
+                            },
+                            onRequestGpsOrRefresh = handleRequestGpsOrRefresh
                         )
                     }
                 }

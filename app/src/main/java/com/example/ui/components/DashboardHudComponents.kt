@@ -36,14 +36,24 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.filled.Alarm
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Directions
+import androidx.compose.material.icons.filled.GpsFixed
 import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.LocationCity
+import androidx.compose.material.icons.filled.LocationOn
+import androidx.compose.material.icons.filled.Map
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.MyLocation
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PlayArrow
@@ -54,6 +64,8 @@ import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.TaskAlt
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -75,7 +87,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.data.db.SavedPlaceEntity
 import com.example.data.preferences.CoreVisualMode
+import com.example.maps.LocationContextState
+import com.example.maps.LocationSourceMode
+import com.example.maps.MapsPlaceItem
 import com.example.ui.ScreenDestination
 import com.example.ui.SharedAiState
 import com.example.ui.theme.AlertCrimson
@@ -927,6 +943,227 @@ fun HomeHudBottomNavBar(
                         letterSpacing = 0.6.sp,
                         maxLines = 1
                     )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun NearbyPlacesDashboardCard(
+    locationContext: LocationContextState,
+    nearbyPlaces: List<MapsPlaceItem>,
+    savedPlaces: List<SavedPlaceEntity>,
+    isLoading: Boolean,
+    onExploreAmMaps: () -> Unit,
+    onRequestGpsOrRefresh: () -> Unit,
+    onSelectPlace: (MapsPlaceItem) -> Unit,
+    onSearchCategory: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val tokens = LocalJarvisTokens.current
+    val quickPlaces = remember(nearbyPlaces, savedPlaces) {
+        if (nearbyPlaces.isNotEmpty()) {
+            nearbyPlaces.take(5)
+        } else {
+            savedPlaces.take(5).map { saved ->
+                MapsPlaceItem(
+                    id = "saved_${saved.syncId}",
+                    placeId = saved.placeId,
+                    title = saved.title,
+                    address = saved.address,
+                    category = saved.category,
+                    latitude = saved.latitude,
+                    longitude = saved.longitude,
+                    rating = saved.rating,
+                    googleMapsUri = saved.googleMapsUri,
+                    isSaved = true
+                )
+            }
+        }
+    }
+
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .widthIn(max = 680.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(tokens.glassBg.copy(alpha = 0.84f))
+            .border(1.dp, tokens.accent.copy(alpha = 0.42f), RoundedCornerShape(16.dp))
+            .padding(14.dp)
+            .testTag("dashboard_nearby_maps_card"),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(CircleShape)
+                    .background(tokens.accent.copy(alpha = 0.16f))
+                    .border(1.dp, tokens.accent.copy(alpha = 0.45f), CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Default.LocationOn,
+                    contentDescription = "Nearby Places",
+                    tint = tokens.accentBright,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "NEARBY PLACES & AM MAPS",
+                    color = tokens.textPrimary,
+                    fontFamily = JetBrainsMonoFontFamily,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 0.8.sp
+                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    Icon(
+                        imageVector = if (locationContext.mode == LocationSourceMode.GPS) {
+                            Icons.Default.GpsFixed
+                        } else {
+                            Icons.Default.LocationCity
+                        },
+                        contentDescription = null,
+                        tint = if (locationContext.mode == LocationSourceMode.GPS) tokens.onlineGreen else tokens.accent,
+                        modifier = Modifier.size(12.dp)
+                    )
+                    Text(
+                        text = "${locationContext.label} (${if (locationContext.mode == LocationSourceMode.GPS) "GPS" else "City Anchor"})",
+                        color = tokens.textMuted,
+                        fontSize = 11.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+
+            IconButton(
+                onClick = onRequestGpsOrRefresh,
+                modifier = Modifier
+                    .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                    .testTag("dashboard_maps_gps_btn")
+            ) {
+                Icon(
+                    imageVector = Icons.Default.MyLocation,
+                    contentDescription = "Use device GPS location",
+                    tint = if (locationContext.hasGpsPermission) tokens.onlineGreen else tokens.accent
+                )
+            }
+
+            Surface(
+                onClick = onExploreAmMaps,
+                modifier = Modifier
+                    .defaultMinSize(minHeight = 48.dp)
+                    .testTag("dashboard_explore_maps_btn"),
+                shape = RoundedCornerShape(999.dp),
+                color = tokens.accent.copy(alpha = 0.18f),
+                border = BorderStroke(1.dp, tokens.accent.copy(alpha = 0.6f))
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Map,
+                        contentDescription = "Explore AM Maps",
+                        tint = tokens.accentBright,
+                        modifier = Modifier.size(15.dp)
+                    )
+                    Text(
+                        text = "Explore",
+                        color = tokens.accentBright,
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+        }
+
+        if (quickPlaces.isNotEmpty()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                quickPlaces.forEach { place ->
+                    Surface(
+                        onClick = { onSelectPlace(place) },
+                        modifier = Modifier
+                            .defaultMinSize(minHeight = 48.dp)
+                            .testTag("dashboard_nearby_place_chip_${place.id}"),
+                        shape = RoundedCornerShape(12.dp),
+                        color = tokens.surfaceBg.copy(alpha = 0.9f),
+                        border = BorderStroke(1.dp, tokens.glassBorder)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(
+                                imageVector = if (place.isSaved) Icons.Default.Bookmark else Icons.Default.Directions,
+                                contentDescription = place.title,
+                                tint = if (place.isSaved) tokens.violetAccent else tokens.onlineGreen,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Column {
+                                Text(
+                                    text = place.title,
+                                    color = tokens.textPrimary,
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = place.category,
+                                    color = tokens.textMuted,
+                                    fontSize = 10.sp,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        } else {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                listOf("Cafes nearby", "Restaurants nearby", "Hospitals nearby", "EV charging").forEach { query ->
+                    Surface(
+                        onClick = { onSearchCategory(query) },
+                        modifier = Modifier
+                            .defaultMinSize(minHeight = 48.dp)
+                            .testTag("dashboard_maps_quick_${query.lowercase().replace(" ", "_")}"),
+                        shape = RoundedCornerShape(10.dp),
+                        color = tokens.surfaceBg.copy(alpha = 0.9f),
+                        border = BorderStroke(1.dp, tokens.glassBorder)
+                    ) {
+                        Text(
+                            text = if (isLoading) "Scanning..." else query,
+                            color = tokens.accentBright,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp)
+                        )
+                    }
                 }
             }
         }

@@ -86,6 +86,7 @@ import com.example.ui.screens.CloudWebWorkspaceScreen
 import com.example.ui.screens.EcosystemDiagnosticsScreen
 import com.example.ui.screens.InsightsScreen
 import com.example.ui.screens.MainDashboardScreen
+import com.example.ui.screens.MapsExplorerScreen
 import com.example.ui.screens.MemoryVaultScreen
 import com.example.ui.screens.MultiAgentScreen
 import com.example.ui.screens.MultiAiControlCenterScreen
@@ -372,6 +373,7 @@ class MainActivity : ComponentActivity() {
                                     ScreenDestination.SMART_HOME -> SmartHomeScreen(viewModel)
                                     ScreenDestination.VISION_SCANNER -> VisionScannerScreen(viewModel)
                                     ScreenDestination.YOUTUBE_MEDIA -> YouTubeMediaScreen(viewModel)
+                                    ScreenDestination.MAPS_EXPLORER -> MapsExplorerScreen(viewModel)
                                     ScreenDestination.INSIGHTS -> InsightsScreen(viewModel)
                                     ScreenDestination.SETTINGS -> SettingsScreen(viewModel)
                                     ScreenDestination.OPEN_JARVIS -> OpenJarvisScreen(viewModel)

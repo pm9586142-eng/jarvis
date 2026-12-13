@@ -90,6 +90,14 @@ secrets {
   ignoreList.add("FIREBASE_APPCHECK_DEBUG_TOKEN")
 }
 
+androidComponents {
+  onVariants { variant ->
+    variant.hostTests.values.forEach { hostTest ->
+      hostTest.manifestPlaceholders.put("MAPS_API_KEY", "MY_MAPS_API_KEY")
+    }
+  }
+}
+
 googleServices { missingGoogleServicesStrategy = MissingGoogleServicesStrategy.WARN }
 
 // Some unused dependencies are commented out below instead of being removed.
@@ -138,9 +146,11 @@ dependencies {
   implementation(libs.logging.interceptor)
   implementation(libs.moshi.kotlin)
   implementation(libs.okhttp)
-  // implementation(libs.play.services.location)
+  implementation(libs.play.services.location)
+  implementation(libs.maps.compose)
   implementation(libs.retrofit)
   implementation("com.google.ai.edge.litertlm:litertlm-android:0.16.1")
+  testImplementation(platform(libs.androidx.compose.bom))
   testImplementation(libs.androidx.compose.ui.test.junit4)
   testImplementation(libs.androidx.core)
   testImplementation(libs.androidx.junit)
