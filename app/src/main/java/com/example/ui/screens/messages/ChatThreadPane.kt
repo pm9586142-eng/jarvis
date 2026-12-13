@@ -128,6 +128,7 @@ import com.example.messaging.MessagingConversation
 import com.example.messaging.MessagingMessageType
 import com.example.messaging.MessagingPublicProfile
 import com.example.messaging.PhoneNumberUtils
+import com.example.messaging.RecordedVoiceDraft
 import com.example.messaging.StagedAttachment
 import com.example.messaging.TypingState
 import java.io.File
@@ -183,7 +184,18 @@ fun ChatThreadPane(
     onBlockUser: (String, String) -> Unit,
     onUnblockUser: (String) -> Unit,
     onReportUser: (String) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    recordingDurationMs: Long = 0L,
+    recordingAmplitudes: List<Float> = emptyList(),
+    recordedVoiceDraft: RecordedVoiceDraft? = null,
+    isPlayingVoicePreview: Boolean = false,
+    voicePreviewPositionMs: Long = 0L,
+    voicePreviewDurationMs: Long = 0L,
+    onStopVoiceForPreview: () -> Unit = {},
+    onToggleVoicePreviewPlayback: () -> Unit = {},
+    onSeekVoicePreview: (Float) -> Unit = {},
+    onDiscardVoiceDraft: () -> Unit = {},
+    onSendRecordedVoiceDraft: (MessagingChatMessage?) -> Unit = { onStopAndSendVoiceRecord(it) }
 ) {
     val context = LocalContext.current
     val palette = LocalMessagesPalette.current
@@ -1231,41 +1243,40 @@ fun ChatThreadPane(
                     Text("Unblock", color = palette.emeraldPrimary)
                 }
             }
-        } else if (isRecordingVoiceNote) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(palette.surfaceBg)
-                    .padding(horizontal = 14.dp, vertical = 10.dp)
-                    .testTag("voice_recording_bar"),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Text(
-                    text = "REC ${recordingDurationSec}s",
-                    color = palette.alertCrimson,
-                    fontWeight = FontWeight.Bold,
-                    fontFamily = FontFamily.Monospace,
-                    modifier = Modifier.weight(1f)
-                )
-                TextButton(onClick = onCancelVoiceRecord) {
-                    Text("Cancel", color = palette.textMuted)
+        } else if (isRecordingVoiceNote || recordedVoiceDraft != null) {
+            VoiceMessageRecorderWidget(
+                isRecordingVoiceNote = isRecordingVoiceNote,
+                recordingDurationMs = recordingDurationMs,
+                recordingDurationSec = recordingDurationSec,
+                recordingAmplitudes = recordingAmplitudes,
+                recordedVoiceDraft = recordedVoiceDraft,
+                isPlayingPreview = isPlayingVoicePreview,
+                previewPositionMs = voicePreviewPositionMs,
+                previewDurationMs = voicePreviewDurationMs,
+                onCancelRecording = onCancelVoiceRecord,
+                onStopForPreview = onStopVoiceForPreview,
+                onSendImmediateRecording = {
+                    val r = replyTarget
+                    replyTarget = null
+                    onStopAndSendVoiceRecord(r)
+                },
+                onTogglePreviewPlayback = onToggleVoicePreviewPlayback,
+                onSeekPreview = onSeekVoicePreview,
+                onDiscardDraft = onDiscardVoiceDraft,
+                onReRecord = {
+                    onDiscardVoiceDraft()
+                    val hasMic = ContextCompat.checkSelfPermission(
+                        context,
+                        Manifest.permission.RECORD_AUDIO
+                    ) == PackageManager.PERMISSION_GRANTED
+                    if (hasMic) onStartVoiceRecord() else micPermLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                },
+                onSendDraft = {
+                    val r = replyTarget
+                    replyTarget = null
+                    onSendRecordedVoiceDraft(r)
                 }
-                IconButton(
-                    onClick = {
-                        val r = replyTarget
-                        replyTarget = null
-                        onStopAndSendVoiceRecord(r)
-                    },
-                    modifier = Modifier
-                        .size(48.dp)
-                        .clip(CircleShape)
-                        .background(ctaGradientBrush(palette))
-                        .testTag("send_voice_note_btn")
-                ) {
-                    Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Send voice message", tint = Color.White)
-                }
-            }
+            )
         } else {
             // Cosmic Neon Capsule Composer + Gradient Send/Mic Circle matching Mockup
             Row(

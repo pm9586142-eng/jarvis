@@ -162,6 +162,13 @@
     <string name="messages_composer_placeholder">Type a message…</string>
     <string name="messages_attach_desc">Attach photo, video, or document</string>
     <string name="messages_voice_record_desc">Record voice message</string>
+    <string name="messages_voice_cancel_desc">Discard voice recording</string>
+    <string name="messages_voice_stop_preview_desc">Stop recording and preview audio</string>
+    <string name="messages_voice_play_preview_desc">Play voice recording preview</string>
+    <string name="messages_voice_pause_preview_desc">Pause voice recording preview</string>
+    <string name="messages_voice_rerecord_desc">Re-record voice message</string>
+    <string name="messages_voice_send_desc">Send voice message</string>
+    <string name="messages_voice_preview_hint">Tap waveform to scrub • Preview before sending</string>
     <string name="messages_send_desc">Send message</string>
     <string name="messages_voice_call_desc">Start voice call</string>
     <string name="messages_video_call_desc">Start video call</string>

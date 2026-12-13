@@ -18,6 +18,7 @@ import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.launch
 import java.io.File
 import java.util.Locale
+import kotlin.math.sqrt
 
 class MessagingViewModel @JvmOverloads constructor(
     application: Application,
@@ -113,6 +114,24 @@ class MessagingViewModel @JvmOverloads constructor(
     private val _recordingDurationSec = MutableStateFlow(0)
     val recordingDurationSec: StateFlow<Int> = _recordingDurationSec.asStateFlow()
 
+    private val _recordingDurationMs = MutableStateFlow(0L)
+    val recordingDurationMs: StateFlow<Long> = _recordingDurationMs.asStateFlow()
+
+    private val _recordingAmplitudes = MutableStateFlow<List<Float>>(emptyList())
+    val recordingAmplitudes: StateFlow<List<Float>> = _recordingAmplitudes.asStateFlow()
+
+    private val _recordedVoiceDraft = MutableStateFlow<RecordedVoiceDraft?>(null)
+    val recordedVoiceDraft: StateFlow<RecordedVoiceDraft?> = _recordedVoiceDraft.asStateFlow()
+
+    private val _isPlayingVoicePreview = MutableStateFlow(false)
+    val isPlayingVoicePreview: StateFlow<Boolean> = _isPlayingVoicePreview.asStateFlow()
+
+    private val _voicePreviewPositionMs = MutableStateFlow(0L)
+    val voicePreviewPositionMs: StateFlow<Long> = _voicePreviewPositionMs.asStateFlow()
+
+    private val _voicePreviewDurationMs = MutableStateFlow(0L)
+    val voicePreviewDurationMs: StateFlow<Long> = _voicePreviewDurationMs.asStateFlow()
+
     private val _playingAudioMessageId = MutableStateFlow<String?>(null)
     val playingAudioMessageId: StateFlow<String?> = _playingAudioMessageId.asStateFlow()
 
@@ -134,12 +153,16 @@ class MessagingViewModel @JvmOverloads constructor(
     private var heartbeatJob: Job? = null
     private var typingStopJob: Job? = null
     private var recordingTimerJob: Job? = null
+    private var previewProgressJob: Job? = null
     private var searchUsersJob: Job? = null
 
     private var mediaRecorder: MediaRecorder? = null
     private var voiceNoteFile: File? = null
     private var voiceRecordingStartedMs: Long = 0L
+    private val capturedRawPeaks = mutableListOf<Float>()
     private var mediaPlayer: MediaPlayer? = null
+    private var previewMediaPlayer: MediaPlayer? = null
+    private var isPreviewPrepared: Boolean = false
 
     fun syncSignedInUser(
         uid: String?,
@@ -277,6 +300,7 @@ class MessagingViewModel @JvmOverloads constructor(
         _totalUnreadCount.value = 0
         stopAudioPlayback()
         cancelVoiceNoteRecording()
+        discardRecordedVoiceDraft()
         webRtcManager.cleanupCallResources()
     }
 
@@ -334,6 +358,9 @@ class MessagingViewModel @JvmOverloads constructor(
         _stagedAttachment.value = null
         _typingUsers.value = emptyList()
         _activePeerProfile.value = null
+        stopAudioPlayback()
+        cancelVoiceNoteRecording()
+        discardRecordedVoiceDraft()
 
         if (conversationId.isNullOrBlank()) return
 
@@ -618,10 +645,12 @@ class MessagingViewModel @JvmOverloads constructor(
         }
     }
 
-    // --- Voice Note Recording & Playback ---
+    // --- Voice Note Recording, Live Waveform & Instant Preview Playback ---
 
     fun startVoiceNoteRecording() {
         if (_isRecordingVoiceNote.value) return
+        stopAudioPlayback()
+        discardRecordedVoiceDraft()
         runCatching {
             val outFile = File(getApplication<Application>().cacheDir, "am_voice_${System.currentTimeMillis()}.m4a")
             val recorder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -642,15 +671,24 @@ class MessagingViewModel @JvmOverloads constructor(
             mediaRecorder = recorder
             voiceNoteFile = outFile
             voiceRecordingStartedMs = System.currentTimeMillis()
+            capturedRawPeaks.clear()
             _recordingDurationSec.value = 0
+            _recordingDurationMs.value = 0L
+            _recordingAmplitudes.value = emptyList()
             _isRecordingVoiceNote.value = true
 
             recordingTimerJob?.cancel()
             recordingTimerJob = viewModelScope.launch {
                 while (_isRecordingVoiceNote.value) {
-                    _recordingDurationSec.value =
-                        ((System.currentTimeMillis() - voiceRecordingStartedMs) / 1000L).toInt()
-                    delay(500L)
+                    val elapsedMs = (System.currentTimeMillis() - voiceRecordingStartedMs).coerceAtLeast(0L)
+                    _recordingDurationMs.value = elapsedMs
+                    _recordingDurationSec.value = (elapsedMs / 1000L).toInt()
+
+                    val rawAmp = runCatching { mediaRecorder?.maxAmplitude ?: 0 }.getOrDefault(0)
+                    val normalized = normalizeVoiceAmplitude(rawAmp)
+                    capturedRawPeaks.add(normalized)
+                    _recordingAmplitudes.value = capturedRawPeaks.takeLast(LIVE_WAVEFORM_BAR_COUNT)
+                    delay(WAVEFORM_SAMPLE_INTERVAL_MS)
                 }
             }
         }.onFailure { err ->
@@ -659,8 +697,156 @@ class MessagingViewModel @JvmOverloads constructor(
         }
     }
 
-    fun stopAndSendVoiceNote(conversation: MessagingConversation, replyTo: MessagingChatMessage? = null) {
+    fun stopVoiceNoteForPreview() {
         if (!_isRecordingVoiceNote.value) return
+        recordingTimerJob?.cancel()
+        _isRecordingVoiceNote.value = false
+        val elapsedMs = (System.currentTimeMillis() - voiceRecordingStartedMs).coerceAtLeast(500L)
+        val recordedFile = voiceNoteFile
+        val snapshotPeaks = capturedRawPeaks.toList()
+
+        runCatching { mediaRecorder?.stop() }
+        runCatching { mediaRecorder?.release() }
+        mediaRecorder = null
+        voiceNoteFile = null
+        capturedRawPeaks.clear()
+        _recordingAmplitudes.value = emptyList()
+        _recordingDurationMs.value = 0L
+        _recordingDurationSec.value = 0
+
+        if (recordedFile == null || !recordedFile.exists()) {
+            _errorBanner.value = "Recorded audio file could not be saved."
+            return
+        }
+
+        val resampled = resampleWaveformPeaks(snapshotPeaks, PREVIEW_WAVEFORM_BAR_COUNT)
+        _voicePreviewPositionMs.value = 0L
+        _voicePreviewDurationMs.value = elapsedMs
+        _isPlayingVoicePreview.value = false
+        _recordedVoiceDraft.value = RecordedVoiceDraft(
+            filePath = recordedFile.absolutePath,
+            durationMs = elapsedMs,
+            waveformPeaks = resampled
+        )
+    }
+
+    fun toggleRecordedVoicePreviewPlayback() {
+        val draft = _recordedVoiceDraft.value ?: return
+        stopAudioPlayback()
+
+        if (_isPlayingVoicePreview.value) {
+            runCatching { previewMediaPlayer?.pause() }
+            previewProgressJob?.cancel()
+            _isPlayingVoicePreview.value = false
+            val currentPos = runCatching { previewMediaPlayer?.currentPosition?.toLong() }.getOrNull()
+            if (currentPos != null) {
+                val maxDur = _voicePreviewDurationMs.value.coerceAtLeast(draft.durationMs).coerceAtLeast(1L)
+                _voicePreviewPositionMs.value = currentPos.coerceIn(0L, maxDur)
+            }
+            return
+        }
+
+        val existingPlayer = previewMediaPlayer
+        if (existingPlayer != null && isPreviewPrepared) {
+            runCatching {
+                val targetMs = _voicePreviewPositionMs.value.toInt().coerceAtLeast(0)
+                existingPlayer.seekTo(targetMs)
+                existingPlayer.start()
+                _isPlayingVoicePreview.value = true
+                startPreviewProgressTicker()
+            }.onFailure {
+                stopRecordedVoicePreviewPlayer(resetPosition = true)
+                _errorBanner.value = "Unable to play voice recording preview."
+            }
+            return
+        }
+
+        val file = File(draft.filePath)
+        if (!file.exists()) {
+            _errorBanner.value = "Voice recording file is unavailable."
+            discardRecordedVoiceDraft()
+            return
+        }
+
+        stopRecordedVoicePreviewPlayer(resetPosition = false)
+        runCatching {
+            val player = MediaPlayer().apply {
+                setDataSource(file.absolutePath)
+                setOnPreparedListener { mp ->
+                    isPreviewPrepared = true
+                    val actualDur = mp.duration.takeIf { it > 0 }?.toLong() ?: draft.durationMs
+                    _voicePreviewDurationMs.value = actualDur
+                    val targetPos = _voicePreviewPositionMs.value.toInt().coerceIn(0, actualDur.toInt())
+                    if (targetPos > 0) {
+                        mp.seekTo(targetPos)
+                    }
+                    mp.start()
+                    _isPlayingVoicePreview.value = true
+                    startPreviewProgressTicker()
+                }
+                setOnCompletionListener {
+                    previewProgressJob?.cancel()
+                    _isPlayingVoicePreview.value = false
+                    _voicePreviewPositionMs.value = 0L
+                    runCatching { previewMediaPlayer?.seekTo(0) }
+                }
+                setOnErrorListener { _, _, _ ->
+                    stopRecordedVoicePreviewPlayer(resetPosition = true)
+                    _errorBanner.value = "Unable to play voice recording preview."
+                    true
+                }
+                prepareAsync()
+            }
+            previewMediaPlayer = player
+        }.onFailure {
+            stopRecordedVoicePreviewPlayer(resetPosition = true)
+            _errorBanner.value = "Unable to play voice recording preview."
+        }
+    }
+
+    fun seekRecordedVoicePreview(fraction: Float) {
+        val draft = _recordedVoiceDraft.value ?: return
+        val totalMs = _voicePreviewDurationMs.value.takeIf { it > 0L } ?: draft.durationMs
+        if (totalMs <= 0L) return
+        val clampedFraction = fraction.coerceIn(0f, 1f)
+        val targetMs = (totalMs * clampedFraction).toLong().coerceIn(0L, totalMs)
+        _voicePreviewPositionMs.value = targetMs
+        if (isPreviewPrepared) {
+            runCatching { previewMediaPlayer?.seekTo(targetMs.toInt()) }
+        }
+    }
+
+    fun discardRecordedVoiceDraft() {
+        val draft = _recordedVoiceDraft.value
+        stopRecordedVoicePreviewPlayer(resetPosition = true)
+        _recordedVoiceDraft.value = null
+        _voicePreviewDurationMs.value = 0L
+        if (draft != null) {
+            runCatching { File(draft.filePath).delete() }
+        }
+    }
+
+    fun sendRecordedVoiceDraft(conversation: MessagingConversation, replyTo: MessagingChatMessage? = null) {
+        val draft = _recordedVoiceDraft.value ?: return
+        val effectiveDurationMs = _voicePreviewDurationMs.value.takeIf { it > 0L } ?: draft.durationMs
+        stopRecordedVoicePreviewPlayer(resetPosition = true)
+        _recordedVoiceDraft.value = null
+        _voicePreviewDurationMs.value = 0L
+        uploadAndSendRecordedAudioFile(
+            conversation = conversation,
+            recordedFile = File(draft.filePath),
+            durationMs = effectiveDurationMs,
+            replyTo = replyTo
+        )
+    }
+
+    fun stopAndSendVoiceNote(conversation: MessagingConversation, replyTo: MessagingChatMessage? = null) {
+        if (!_isRecordingVoiceNote.value) {
+            if (_recordedVoiceDraft.value != null) {
+                sendRecordedVoiceDraft(conversation, replyTo)
+            }
+            return
+        }
         recordingTimerJob?.cancel()
         _isRecordingVoiceNote.value = false
         val durationMs = (System.currentTimeMillis() - voiceRecordingStartedMs).coerceAtLeast(500L)
@@ -670,8 +856,27 @@ class MessagingViewModel @JvmOverloads constructor(
         runCatching { mediaRecorder?.release() }
         mediaRecorder = null
         voiceNoteFile = null
+        capturedRawPeaks.clear()
+        _recordingAmplitudes.value = emptyList()
+        _recordingDurationMs.value = 0L
+        _recordingDurationSec.value = 0
 
         if (recordedFile == null || !recordedFile.exists()) return
+        uploadAndSendRecordedAudioFile(
+            conversation = conversation,
+            recordedFile = recordedFile,
+            durationMs = durationMs,
+            replyTo = replyTo
+        )
+    }
+
+    private fun uploadAndSendRecordedAudioFile(
+        conversation: MessagingConversation,
+        recordedFile: File,
+        durationMs: Long,
+        replyTo: MessagingChatMessage?
+    ) {
+        if (!recordedFile.exists()) return
         viewModelScope.launch {
             _uploadProgress.value = 1
             repository.uploadVoiceNoteFile(
@@ -704,11 +909,41 @@ class MessagingViewModel @JvmOverloads constructor(
         recordingTimerJob?.cancel()
         _isRecordingVoiceNote.value = false
         _recordingDurationSec.value = 0
+        _recordingDurationMs.value = 0L
+        _recordingAmplitudes.value = emptyList()
+        capturedRawPeaks.clear()
         runCatching { mediaRecorder?.stop() }
         runCatching { mediaRecorder?.release() }
         mediaRecorder = null
         voiceNoteFile?.let { runCatching { it.delete() } }
         voiceNoteFile = null
+    }
+
+    private fun startPreviewProgressTicker() {
+        previewProgressJob?.cancel()
+        previewProgressJob = viewModelScope.launch {
+            while (_isPlayingVoicePreview.value) {
+                val pos = runCatching { previewMediaPlayer?.currentPosition?.toLong() }.getOrNull()
+                if (pos != null) {
+                    val maxDur = _voicePreviewDurationMs.value.coerceAtLeast(1L)
+                    _voicePreviewPositionMs.value = pos.coerceIn(0L, maxDur)
+                }
+                delay(50L)
+            }
+        }
+    }
+
+    private fun stopRecordedVoicePreviewPlayer(resetPosition: Boolean) {
+        previewProgressJob?.cancel()
+        previewProgressJob = null
+        _isPlayingVoicePreview.value = false
+        isPreviewPrepared = false
+        if (resetPosition) {
+            _voicePreviewPositionMs.value = 0L
+        }
+        runCatching { previewMediaPlayer?.stop() }
+        runCatching { previewMediaPlayer?.release() }
+        previewMediaPlayer = null
     }
 
     fun toggleAudioPlayback(messageId: String, mediaUrl: String) {
@@ -717,6 +952,11 @@ class MessagingViewModel @JvmOverloads constructor(
             return
         }
         stopAudioPlayback()
+        if (_isPlayingVoicePreview.value) {
+            runCatching { previewMediaPlayer?.pause() }
+            previewProgressJob?.cancel()
+            _isPlayingVoicePreview.value = false
+        }
         runCatching {
             val player = MediaPlayer().apply {
                 setDataSource(mediaUrl)
@@ -1061,5 +1301,50 @@ class MessagingViewModel @JvmOverloads constructor(
 
     companion object {
         private const val LIVE_PAGE_SIZE = 50L
+        private const val WAVEFORM_SAMPLE_INTERVAL_MS = 75L
+        private const val LIVE_WAVEFORM_BAR_COUNT = 44
+        private const val PREVIEW_WAVEFORM_BAR_COUNT = 36
+
+        internal fun normalizeVoiceAmplitude(rawAmplitude: Int): Float {
+            if (rawAmplitude <= 0) return 0.10f
+            val linear = (rawAmplitude.toFloat() / 32767f).coerceIn(0f, 1f)
+            return if (linear > 0.01f) {
+                sqrt(linear.toDouble()).toFloat().coerceIn(0.14f, 1f)
+            } else {
+                0.10f
+            }
+        }
+
+        internal fun resampleWaveformPeaks(raw: List<Float>, targetCount: Int = PREVIEW_WAVEFORM_BAR_COUNT): List<Float> {
+            if (targetCount <= 0) return emptyList()
+            if (raw.isEmpty()) {
+                return List(targetCount) { idx ->
+                    val wave = kotlin.math.sin(idx * 0.55).toFloat()
+                    (0.26f + 0.14f * kotlin.math.abs(wave)).coerceIn(0.14f, 1f)
+                }
+            }
+            if (raw.size == targetCount) {
+                return raw.map { it.coerceIn(0.10f, 1f) }
+            }
+            if (raw.size < targetCount) {
+                return List(targetCount) { outIdx ->
+                    val srcPos = outIdx.toFloat() * (raw.size - 1).coerceAtLeast(0) / (targetCount - 1).coerceAtLeast(1)
+                    val lo = srcPos.toInt().coerceIn(0, raw.lastIndex)
+                    val hi = (lo + 1).coerceIn(0, raw.lastIndex)
+                    val frac = srcPos - lo
+                    (raw[lo] * (1f - frac) + raw[hi] * frac).coerceIn(0.10f, 1f)
+                }
+            }
+            return List(targetCount) { bucket ->
+                val start = (bucket * raw.size) / targetCount
+                val end = (((bucket + 1) * raw.size) / targetCount).coerceAtLeast(start + 1).coerceAtMost(raw.size)
+                var peak = 0.10f
+                for (i in start until end) {
+                    val v = raw[i]
+                    if (v > peak) peak = v
+                }
+                peak.coerceIn(0.10f, 1f)
+            }
+        }
     }
 }

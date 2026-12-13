@@ -262,6 +262,12 @@ data class PendingVoiceMessageDraft(
     val createdAtMillis: Long = System.currentTimeMillis()
 )
 
+data class RecordedVoiceDraft(
+    val filePath: String,
+    val durationMs: Long,
+    val waveformPeaks: List<Float>
+)
+
 sealed interface MessagingVoiceIntent {
     data object OpenMessages : MessagingVoiceIntent
     data object ReadUnreadMessages : MessagingVoiceIntent

@@ -111,6 +111,12 @@ fun MessagesScreen(
 
     val isRecordingVoiceNote by messagingViewModel.isRecordingVoiceNote.collectAsState()
     val recordingDurationSec by messagingViewModel.recordingDurationSec.collectAsState()
+    val recordingDurationMs by messagingViewModel.recordingDurationMs.collectAsState()
+    val recordingAmplitudes by messagingViewModel.recordingAmplitudes.collectAsState()
+    val recordedVoiceDraft by messagingViewModel.recordedVoiceDraft.collectAsState()
+    val isPlayingVoicePreview by messagingViewModel.isPlayingVoicePreview.collectAsState()
+    val voicePreviewPositionMs by messagingViewModel.voicePreviewPositionMs.collectAsState()
+    val voicePreviewDurationMs by messagingViewModel.voicePreviewDurationMs.collectAsState()
     val playingAudioMessageId by messagingViewModel.playingAudioMessageId.collectAsState()
 
     var showPrivacyDialog by remember { mutableStateOf(false) }
@@ -313,7 +319,18 @@ fun MessagesScreen(
                                     onStartCall = { type -> messagingViewModel.startCall(activeConversation, type) },
                                     onBlockUser = messagingViewModel::blockUser,
                                     onUnblockUser = messagingViewModel::unblockUser,
-                                    onReportUser = { uid -> reportTargetUid = uid }
+                                    onReportUser = { uid -> reportTargetUid = uid },
+                                    recordingDurationMs = recordingDurationMs,
+                                    recordingAmplitudes = recordingAmplitudes,
+                                    recordedVoiceDraft = recordedVoiceDraft,
+                                    isPlayingVoicePreview = isPlayingVoicePreview,
+                                    voicePreviewPositionMs = voicePreviewPositionMs,
+                                    voicePreviewDurationMs = voicePreviewDurationMs,
+                                    onStopVoiceForPreview = messagingViewModel::stopVoiceNoteForPreview,
+                                    onToggleVoicePreviewPlayback = messagingViewModel::toggleRecordedVoicePreviewPlayback,
+                                    onSeekVoicePreview = messagingViewModel::seekRecordedVoicePreview,
+                                    onDiscardVoiceDraft = messagingViewModel::discardRecordedVoiceDraft,
+                                    onSendRecordedVoiceDraft = { reply -> messagingViewModel.sendRecordedVoiceDraft(activeConversation, reply) }
                                 )
                             } else {
                                 EmptyConversationPlaceholder()
@@ -414,7 +431,18 @@ fun MessagesScreen(
                             onBlockUser = messagingViewModel::blockUser,
                             onUnblockUser = messagingViewModel::unblockUser,
                             onReportUser = { uid -> reportTargetUid = uid },
-                            modifier = Modifier.windowInsetsPadding(WindowInsets.navigationBars)
+                            modifier = Modifier.windowInsetsPadding(WindowInsets.navigationBars),
+                            recordingDurationMs = recordingDurationMs,
+                            recordingAmplitudes = recordingAmplitudes,
+                            recordedVoiceDraft = recordedVoiceDraft,
+                            isPlayingVoicePreview = isPlayingVoicePreview,
+                            voicePreviewPositionMs = voicePreviewPositionMs,
+                            voicePreviewDurationMs = voicePreviewDurationMs,
+                            onStopVoiceForPreview = messagingViewModel::stopVoiceNoteForPreview,
+                            onToggleVoicePreviewPlayback = messagingViewModel::toggleRecordedVoicePreviewPlayback,
+                            onSeekVoicePreview = messagingViewModel::seekRecordedVoicePreview,
+                            onDiscardVoiceDraft = messagingViewModel::discardRecordedVoiceDraft,
+                            onSendRecordedVoiceDraft = { reply -> messagingViewModel.sendRecordedVoiceDraft(activeConversation, reply) }
                         )
                     }
                 }
