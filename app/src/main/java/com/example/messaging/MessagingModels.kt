@@ -268,6 +268,12 @@ data class RecordedVoiceDraft(
     val waveformPeaks: List<Float>
 )
 
+data class RecordedVoiceDraft(
+    val filePath: String,
+    val durationMs: Long,
+    val waveformPeaks: List<Float>
+)
+
 sealed interface MessagingVoiceIntent {
     data object OpenMessages : MessagingVoiceIntent
     data object ReadUnreadMessages : MessagingVoiceIntent

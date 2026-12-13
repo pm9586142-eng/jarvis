@@ -19,6 +19,7 @@ import kotlinx.coroutines.launch
 import java.io.File
 import java.util.Locale
 import kotlin.math.sqrt
+import kotlin.math.sqrt
 
 class MessagingViewModel @JvmOverloads constructor(
     application: Application,
