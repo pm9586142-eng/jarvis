@@ -22,6 +22,9 @@ data class JarvisThemeTokens(
     val accent: Color = HudThemePreset.COSMIC_DEFAULT.primaryColor,
     val accentBright: Color = HudThemePreset.COSMIC_DEFAULT.brightColor,
     val accentGlow: Color = HudThemePreset.COSMIC_DEFAULT.glowColor,
+    val electricBlue: Color = CosmicElectricBlue,
+    val violetAccent: Color = CosmicVioletAccent,
+    val onlineGreen: Color = CosmicOnlineGreen,
     val textPrimary: Color = HudThemePreset.COSMIC_DEFAULT.textPrimary,
     val textMuted: Color = HudThemePreset.COSMIC_DEFAULT.textMuted
 )
@@ -51,6 +54,9 @@ fun JarvisTheme(
         accent = primaryColor,
         accentBright = brightColor,
         accentGlow = glowColor,
+        electricBlue = if (hudPreset.isLight) Color(0xFF1D4ED8) else glowColor,
+        violetAccent = if (hudPreset.isLight) Color(0xFF6D28D9) else CosmicVioletAccent,
+        onlineGreen = if (hudPreset.isLight) Color(0xFF059669) else CosmicOnlineGreen,
         textPrimary = hudPreset.textPrimary,
         textMuted = hudPreset.textMuted
     )

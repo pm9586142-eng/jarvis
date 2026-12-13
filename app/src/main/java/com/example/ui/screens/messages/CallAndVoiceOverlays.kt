@@ -4,6 +4,14 @@ import android.Manifest
 import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -50,13 +58,18 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import kotlin.math.PI
+import kotlin.math.sin
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -132,7 +145,20 @@ fun CallOverlayDialog(
     }
 
     val emeraldPrimary = Color(0xFF1D7AFC)
+    val neonCyan = Color(0xFF38BDF8)
+    val violetGlow = Color(0xFF7C3AED)
     val darkCallBg = Color(0xFF020718)
+
+    val incomingPulseTransition = rememberInfiniteTransition(label = "incoming_call_pulse")
+    val incomingPulseProgress by incomingPulseTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 2200, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "incoming_pulse_progress"
+    )
 
     Dialog(
         onDismissRequest = {},
@@ -206,24 +232,17 @@ fun CallOverlayDialog(
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.padding(top = 36.dp)
+                        modifier = Modifier.padding(top = if (isIncomingRinging) 24.dp else 36.dp)
                     ) {
                         if (isIncomingRinging || session.callType != CallType.VIDEO || !isVideoEnabled) {
-                            Box(
-                                modifier = Modifier
-                                    .size(88.dp)
-                                    .clip(CircleShape)
-                                    .background(emeraldPrimary.copy(alpha = 0.24f))
-                                    .border(2.dp, emeraldPrimary, CircleShape),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = peerName.take(2).uppercase().ifBlank { "AM" },
-                                    color = Color.White,
-                                    fontSize = 26.sp,
-                                    fontWeight = FontWeight.ExtraBold
-                                )
-                            }
+                            IncomingCallPulseAvatar(
+                                initials = peerName.take(2).uppercase().ifBlank { "AM" },
+                                isRinging = isIncomingRinging,
+                                pulseProgress = incomingPulseProgress,
+                                primaryColor = emeraldPrimary,
+                                cyanColor = neonCyan,
+                                violetColor = violetGlow
+                            )
                         }
                         Text(
                             text = peerName.ifBlank { "AM AI User" },
@@ -239,15 +258,22 @@ fun CallOverlayDialog(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
+                            val dotAlpha = if (isIncomingRinging) {
+                                0.45f + 0.55f * ((sin(incomingPulseProgress * 2f * PI.toFloat()) + 1f) * 0.5f)
+                            } else {
+                                1f
+                            }
                             Box(
                                 modifier = Modifier
                                     .size(8.dp)
+                                    .graphicsLayer { alpha = dotAlpha }
                                     .clip(CircleShape)
                                     .background(
-                                        when (connectionHealth) {
-                                            CallConnectionHealth.CONNECTED -> Color(0xFF10E87C)
-                                            CallConnectionHealth.RECONNECTING -> Color(0xFFF59E0B)
-                                            CallConnectionHealth.FAILED -> AlertCrimson
+                                        when {
+                                            isIncomingRinging -> neonCyan
+                                            connectionHealth == CallConnectionHealth.CONNECTED -> Color(0xFF10E87C)
+                                            connectionHealth == CallConnectionHealth.RECONNECTING -> Color(0xFFF59E0B)
+                                            connectionHealth == CallConnectionHealth.FAILED -> AlertCrimson
                                             else -> emeraldPrimary
                                         }
                                     )
@@ -269,40 +295,75 @@ fun CallOverlayDialog(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(bottom = 32.dp),
-                            horizontalArrangement = Arrangement.SpaceEvenly
+                                .padding(bottom = 28.dp),
+                            horizontalArrangement = Arrangement.SpaceEvenly,
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Button(
-                                onClick = onDeclineIncoming,
-                                colors = ButtonDefaults.buttonColors(containerColor = AlertCrimson),
-                                shape = CircleShape,
-                                modifier = Modifier
-                                    .size(72.dp)
-                                    .testTag("decline_call_btn")
+                            Box(
+                                modifier = Modifier.size(104.dp),
+                                contentAlignment = Alignment.Center
                             ) {
-                                Icon(Icons.Default.CallEnd, contentDescription = "Decline Call", tint = Color.White, modifier = Modifier.size(28.dp))
+                                Button(
+                                    onClick = onDeclineIncoming,
+                                    colors = ButtonDefaults.buttonColors(containerColor = AlertCrimson),
+                                    shape = CircleShape,
+                                    modifier = Modifier
+                                        .size(72.dp)
+                                        .testTag("decline_call_btn")
+                                ) {
+                                    Icon(Icons.Default.CallEnd, contentDescription = "Decline Call", tint = Color.White, modifier = Modifier.size(28.dp))
+                                }
                             }
-                            Button(
-                                onClick = {
-                                    val needsMic = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED
-                                    val needsCam = session.callType == CallType.VIDEO && ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED
-                                    if (needsMic || needsCam) {
-                                        val reqs = buildList {
-                                            if (needsMic) add(Manifest.permission.RECORD_AUDIO)
-                                            if (needsCam) add(Manifest.permission.CAMERA)
-                                        }.toTypedArray()
-                                        permissionLauncher.launch(reqs)
-                                    } else {
-                                        onAcceptIncoming()
-                                    }
-                                },
-                                colors = ButtonDefaults.buttonColors(containerColor = emeraldPrimary),
-                                shape = CircleShape,
-                                modifier = Modifier
-                                    .size(72.dp)
-                                    .testTag("accept_call_btn")
+                            Box(
+                                modifier = Modifier.size(104.dp),
+                                contentAlignment = Alignment.Center
                             ) {
-                                Icon(Icons.Default.Call, contentDescription = "Accept Call", tint = Color.White, modifier = Modifier.size(28.dp))
+                                Canvas(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .testTag("incoming_accept_pulse_ring")
+                                ) {
+                                    val baseRadius = 36.dp.toPx()
+                                    val maxRadius = size.minDimension * 0.5f
+                                    listOf(0f, 0.5f).forEachIndexed { idx, offset ->
+                                        val phase = (incomingPulseProgress + offset) % 1f
+                                        val eased = FastOutSlowInEasing.transform(phase)
+                                        val radius = baseRadius + (maxRadius - baseRadius) * eased
+                                        val alpha = (1f - phase).coerceIn(0f, 1f) * 0.55f
+                                        val color = if (idx == 0) neonCyan else emeraldPrimary
+                                        drawCircle(
+                                            color = color.copy(alpha = alpha * 0.22f),
+                                            radius = radius
+                                        )
+                                        drawCircle(
+                                            color = color.copy(alpha = alpha),
+                                            radius = radius,
+                                            style = Stroke(width = (2.2f - phase * 1.1f).dp.toPx())
+                                        )
+                                    }
+                                }
+                                Button(
+                                    onClick = {
+                                        val needsMic = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED
+                                        val needsCam = session.callType == CallType.VIDEO && ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED
+                                        if (needsMic || needsCam) {
+                                            val reqs = buildList {
+                                                if (needsMic) add(Manifest.permission.RECORD_AUDIO)
+                                                if (needsCam) add(Manifest.permission.CAMERA)
+                                            }.toTypedArray()
+                                            permissionLauncher.launch(reqs)
+                                        } else {
+                                            onAcceptIncoming()
+                                        }
+                                    },
+                                    colors = ButtonDefaults.buttonColors(containerColor = emeraldPrimary),
+                                    shape = CircleShape,
+                                    modifier = Modifier
+                                        .size(72.dp)
+                                        .testTag("accept_call_btn")
+                                ) {
+                                    Icon(Icons.Default.Call, contentDescription = "Accept Call", tint = Color.White, modifier = Modifier.size(28.dp))
+                                }
                             }
                         }
                     } else {
@@ -472,3 +533,95 @@ fun VoiceConfirmMessageBanner(
         }
     }
 }
+
+@Composable
+fun IncomingCallPulseAvatar(
+    initials: String,
+    isRinging: Boolean,
+    pulseProgress: Float,
+    primaryColor: Color = Color(0xFF1D7AFC),
+    cyanColor: Color = Color(0xFF38BDF8),
+    violetColor: Color = Color(0xFF7C3AED),
+    modifier: Modifier = Modifier
+) {
+    val avatarScale = if (isRinging) {
+        1f + 0.03f * sin(pulseProgress * 2f * PI.toFloat())
+    } else {
+        1f
+    }
+
+    Box(
+        modifier = modifier
+            .size(188.dp)
+            .testTag("incoming_call_pulse_waves"),
+        contentAlignment = Alignment.Center
+    ) {
+        if (isRinging) {
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val baseRadius = 46.dp.toPx()
+                val maxRadius = size.minDimension * 0.49f
+                val ringColors = listOf(cyanColor, primaryColor, violetColor)
+                val offsets = listOf(0f, 0.33f, 0.66f)
+
+                offsets.forEachIndexed { idx, offset ->
+                    val phase = (pulseProgress + offset) % 1f
+                    val eased = FastOutSlowInEasing.transform(phase)
+                    val radius = baseRadius + (maxRadius - baseRadius) * eased
+                    val alpha = (1f - phase).coerceIn(0f, 1f) * 0.68f
+                    val ringColor = ringColors[idx % ringColors.size]
+
+                    drawCircle(
+                        color = ringColor.copy(alpha = alpha * 0.14f),
+                        radius = radius
+                    )
+                    drawCircle(
+                        color = ringColor.copy(alpha = alpha),
+                        radius = radius,
+                        style = Stroke(width = (2.6f - phase * 1.4f).dp.toPx())
+                    )
+                }
+
+                val auraAlpha = 0.18f + 0.12f * ((sin(pulseProgress * 2f * PI.toFloat()) + 1f) * 0.5f)
+                drawCircle(
+                    color = cyanColor.copy(alpha = auraAlpha),
+                    radius = baseRadius + 6.dp.toPx(),
+                    style = Stroke(width = 1.5.dp.toPx())
+                )
+            }
+        }
+
+        Box(
+            modifier = Modifier
+                .size(92.dp)
+                .graphicsLayer {
+                    scaleX = avatarScale
+                    scaleY = avatarScale
+                }
+                .clip(CircleShape)
+                .background(
+                    Brush.radialGradient(
+                        colors = listOf(
+                            primaryColor.copy(alpha = 0.38f),
+                            Color(0xFF06112B)
+                        )
+                    )
+                )
+                .border(
+                    width = 2.5.dp,
+                    brush = Brush.linearGradient(
+                        colors = listOf(cyanColor, primaryColor, violetColor)
+                    ),
+                    shape = CircleShape
+                ),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = initials,
+                color = Color.White,
+                fontSize = 27.sp,
+                fontWeight = FontWeight.ExtraBold
+            )
+        }
+    }
+}
+

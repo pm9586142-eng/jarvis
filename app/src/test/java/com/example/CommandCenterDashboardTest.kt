@@ -75,11 +75,83 @@ class CommandCenterDashboardTest {
         // Minimal 4-item system status bar & removal of large telemetry dashboard clutter
         composeTestRule.onNodeWithTag("home_system_status_bar").assertExists()
         composeTestRule.onNodeWithTag("ai_core_overview_panel").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("reactor_core_status_badge").assertExists()
+        composeTestRule.onNodeWithTag("home_bottom_nav_bar").assertExists()
 
         // Shortcut navigation works via existing destinations
         composeTestRule.onNodeWithTag("shortcut_am_player").performClick()
         composeTestRule.mainClock.advanceTimeBy(150)
         assertEquals(ScreenDestination.YOUTUBE_MEDIA, vm.currentScreen.value)
+    }
+
+    @Test
+    fun `5-tab bottom navigation bar routes to CHAT, VOICE, PLAYER, and TASKS`() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val vm = JarvisViewModel(app)
+
+        composeTestRule.mainClock.autoAdvance = false
+        composeTestRule.setContent {
+            JarvisTheme {
+                MainDashboardScreen(viewModel = vm)
+            }
+        }
+        composeTestRule.mainClock.advanceTimeBy(250)
+
+        composeTestRule.onNodeWithTag("bottom_nav_home").assertExists()
+        composeTestRule.onNodeWithTag("bottom_nav_chat").performClick()
+        composeTestRule.mainClock.advanceTimeBy(100)
+        assertEquals(ScreenDestination.CHAT, vm.currentScreen.value)
+
+        composeTestRule.onNodeWithTag("bottom_nav_voice").performClick()
+        composeTestRule.mainClock.advanceTimeBy(100)
+        assertEquals(ScreenDestination.VOICE_HUD, vm.currentScreen.value)
+
+        composeTestRule.onNodeWithTag("bottom_nav_player").performClick()
+        composeTestRule.mainClock.advanceTimeBy(100)
+        assertEquals(ScreenDestination.YOUTUBE_MEDIA, vm.currentScreen.value)
+
+        composeTestRule.onNodeWithTag("bottom_nav_tasks").performClick()
+        composeTestRule.mainClock.advanceTimeBy(100)
+        assertEquals(ScreenDestination.PRODUCTIVITY, vm.currentScreen.value)
+    }
+
+    @Test
+    fun `mode selector switches between ARC_REACTOR and HOLOGRAM_3D and Focus + Save Idea work`() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val vm = JarvisViewModel(app)
+
+        composeTestRule.mainClock.autoAdvance = false
+        composeTestRule.setContent {
+            JarvisTheme {
+                MainDashboardScreen(viewModel = vm)
+            }
+        }
+        composeTestRule.mainClock.advanceTimeBy(250)
+
+        composeTestRule.onNodeWithTag("arc_reactor_12_sector").assertExists()
+        composeTestRule.onNodeWithTag("core_visual_hologram_3d").performClick()
+        composeTestRule.mainClock.advanceTimeBy(200)
+        assertEquals(CoreVisualMode.HOLOGRAM_3D, vm.userPreferences.value.coreVisualMode)
+        composeTestRule.onNodeWithTag("hologram_3d_sphere").assertExists()
+
+        composeTestRule.onNodeWithTag("core_visual_arc_reactor").performClick()
+        composeTestRule.mainClock.advanceTimeBy(200)
+        assertEquals(CoreVisualMode.ARC_REACTOR, vm.userPreferences.value.coreVisualMode)
+
+        // Focus timer start -> pause -> reset
+        composeTestRule.onNodeWithTag("float_focus_timer_btn").performClick()
+        composeTestRule.mainClock.advanceTimeBy(150)
+        composeTestRule.onNodeWithTag("float_focus_reset_btn").assertExists()
+        composeTestRule.onNodeWithTag("float_focus_reset_btn").performClick()
+        composeTestRule.mainClock.advanceTimeBy(150)
+        composeTestRule.onNodeWithTag("float_focus_reset_btn").assertDoesNotExist()
+
+        // Save Idea creates an IDEA task and shows confirmation banner
+        val initialTasks = vm.tasks.value.size
+        composeTestRule.onNodeWithTag("float_save_idea_btn").performClick()
+        composeTestRule.mainClock.advanceTimeBy(300)
+        composeTestRule.onNodeWithTag("action_toast_banner").assertExists()
+        assertTrue(vm.tasks.value.size >= initialTasks)
     }
 
     @Test

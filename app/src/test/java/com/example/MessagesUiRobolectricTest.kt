@@ -1,9 +1,12 @@
 package com.example
 
+import android.content.Context
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.test.core.app.ApplicationProvider
 import com.example.messaging.CallHistoryEntry
+import com.example.messaging.CallSignalingSession
 import com.example.messaging.CallStatus
 import com.example.messaging.CallType
 import com.example.messaging.MessagesTab
@@ -11,10 +14,13 @@ import com.example.messaging.MessagingChatMessage
 import com.example.messaging.MessagingConversation
 import com.example.messaging.MessagingMessageType
 import com.example.messaging.MessagingPublicProfile
+import com.example.messaging.MessagingRepository
 import com.example.messaging.MessagingThemePreference
+import com.example.messaging.MessagingWebRtcManager
 import com.example.messaging.ParticipantSummary
 import com.example.messaging.PrivateMessagingConfig
 import com.example.messaging.UserDirectoryResult
+import com.example.ui.screens.messages.CallOverlayDialog
 import com.example.ui.screens.messages.ChatThreadPane
 import com.example.ui.screens.messages.ConversationListPane
 import com.example.ui.screens.messages.MessagesSettingsPane
@@ -355,5 +361,52 @@ class MessagesUiRobolectricTest {
         composeTestRule.onNodeWithTag("settings_row_storage").assertExists()
         composeTestRule.onNodeWithTag("settings_row_permissions").assertExists()
         composeTestRule.onNodeWithTag("settings_row_about").assertExists()
+    }
+
+    @Test
+    fun `CallOverlayDialog renders incoming call pulse wave rings around avatar and accept button`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val repo = MessagingRepository(context) { "https://example.com" }
+        val webRtcManager = MessagingWebRtcManager(context, repo)
+        val incoming = CallSignalingSession(
+            id = "call_in_1",
+            conversationId = "dm_me_peer1",
+            callerUid = "peer1",
+            callerName = "Priya Verma",
+            calleeUid = "me",
+            calleeName = "Rahul Sharma",
+            callType = CallType.VIDEO,
+            status = CallStatus.RINGING,
+            startedAtMillis = 1_700_000_000_000L
+        )
+
+        composeTestRule.mainClock.autoAdvance = false
+        composeTestRule.setContent {
+            MessagesThemeProvider(preference = MessagingThemePreference.DARK) {
+                CallOverlayDialog(
+                    incomingCall = incoming,
+                    activeCall = null,
+                    myUid = "me",
+                    webRtcManager = webRtcManager,
+                    isMuted = false,
+                    isVideoEnabled = true,
+                    isSpeakerOn = true,
+                    callError = null,
+                    onAcceptIncoming = {},
+                    onDeclineIncoming = {},
+                    onEndActiveCall = {}
+                )
+            }
+        }
+        composeTestRule.mainClock.advanceTimeBy(300)
+        composeTestRule.mainClock.advanceTimeBy(450)
+
+        composeTestRule.onNodeWithTag("call_overlay_dialog").assertExists()
+        composeTestRule.onNodeWithTag("incoming_call_pulse_waves").assertExists()
+        composeTestRule.onNodeWithTag("incoming_accept_pulse_ring").assertExists()
+        composeTestRule.onNodeWithTag("decline_call_btn").assertExists()
+        composeTestRule.onNodeWithTag("accept_call_btn").assertExists()
+        composeTestRule.onNodeWithText("Priya Verma").assertExists()
+        composeTestRule.onNodeWithText("Incoming AM AI Video Call").assertExists()
     }
 }

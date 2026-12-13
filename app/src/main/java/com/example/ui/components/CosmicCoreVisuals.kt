@@ -400,6 +400,7 @@ fun HologramSphere3DCanvas(
     sharedAiState: SharedAiState,
     audioPulse: Float,
     modifier: Modifier = Modifier,
+    reducedMotion: Boolean = false,
     onCoreTap: () -> Unit = {}
 ) {
     val tokens = LocalJarvisTokens.current
@@ -415,22 +416,23 @@ fun HologramSphere3DCanvas(
     }
 
     val stateColor = when (sharedAiState) {
-        SharedAiState.LISTENING -> SentinelEmerald
+        SharedAiState.LISTENING -> tokens.onlineGreen
         SharedAiState.THINKING -> QuantumGold
-        SharedAiState.SPEAKING -> AtmosphericVioletGlow
+        SharedAiState.SPEAKING -> tokens.violetAccent
         SharedAiState.OFFLINE -> AlertCrimson
-        SharedAiState.IDLE -> tokens.accentBright
+        SharedAiState.IDLE -> tokens.accent
     }
 
-    val speedDuration = when (sharedAiState) {
-        SharedAiState.THINKING -> 5500
-        SharedAiState.SPEAKING -> 7000
-        SharedAiState.LISTENING -> 8500
+    val speedDuration = when {
+        reducedMotion -> 60000
+        sharedAiState == SharedAiState.THINKING -> 5500
+        sharedAiState == SharedAiState.SPEAKING -> 7000
+        sharedAiState == SharedAiState.LISTENING -> 8500
         else -> 14000
     }
 
     val infinite = rememberInfiniteTransition(label = "hologram_3d_sphere")
-    val autoAngle by infinite.animateFloat(
+    val rawAngle by infinite.animateFloat(
         initialValue = 0f,
         targetValue = (2f * PI).toFloat(),
         animationSpec = infiniteRepeatable(
@@ -439,15 +441,17 @@ fun HologramSphere3DCanvas(
         ),
         label = "sphere_spin"
     )
-    val pulseScale by infinite.animateFloat(
+    val rawPulse by infinite.animateFloat(
         initialValue = 0.96f,
-        targetValue = 1.05f,
+        targetValue = 1.04f,
         animationSpec = infiniteRepeatable(
             animation = tween(1600, easing = LinearEasing),
             repeatMode = RepeatMode.Reverse
         ),
         label = "sphere_pulse"
     )
+    val autoAngle = if (reducedMotion) 0f else rawAngle
+    val pulseScale = if (reducedMotion) 1f else rawPulse
 
     val timeStr = remember(nowMillis) {
         SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(nowMillis))
@@ -477,29 +481,31 @@ fun HologramSphere3DCanvas(
             val radius = (minOf(size.width, size.height) * 0.39f) *
                 (pulseScale + (audioPulse.coerceIn(0f, 1f) * 0.08f))
 
-            // Ambient backdrop glow
             drawCircle(
                 brush = Brush.radialGradient(
-                    colors = listOf(stateColor.copy(alpha = 0.22f), stateColor.copy(alpha = 0.05f), Color.Transparent),
+                    colors = listOf(
+                        stateColor.copy(alpha = 0.24f),
+                        tokens.electricBlue.copy(alpha = 0.08f),
+                        Color.Transparent
+                    ),
                     center = Offset(cx, cy),
-                    radius = radius * 1.45f
+                    radius = radius * 1.48f
                 )
             )
 
-            // Outer orbital reticle rings
             drawCircle(
                 color = stateColor.copy(alpha = 0.35f),
-                radius = radius * 1.14f,
+                radius = radius * 1.16f,
                 center = Offset(cx, cy),
-                style = Stroke(width = 1.6f)
+                style = Stroke(width = 1.5f)
             )
             drawArc(
-                color = stateColor.copy(alpha = 0.8f),
+                color = stateColor.copy(alpha = 0.85f),
                 startAngle = Math.toDegrees(autoAngle.toDouble()).toFloat(),
-                sweepAngle = 72f,
+                sweepAngle = 78f,
                 useCenter = false,
-                topLeft = Offset(cx - radius * 1.2f, cy - radius * 1.2f),
-                size = Size(radius * 2.4f, radius * 2.4f),
+                topLeft = Offset(cx - radius * 1.22f, cy - radius * 1.22f),
+                size = Size(radius * 2.44f, radius * 2.44f),
                 style = Stroke(width = 3f, cap = StrokeCap.Round)
             )
 
@@ -519,7 +525,6 @@ fun HologramSphere3DCanvas(
                 return Offset(cx + x1 * depthScale, cy + y2 * depthScale) to z2
             }
 
-            // Latitude wireframe rings
             val latSteps = listOf(-0.68f, -0.35f, 0f, 0.35f, 0.68f)
             latSteps.forEach { latFrac ->
                 val phi = latFrac * (PI.toFloat() / 2f)
@@ -531,7 +536,7 @@ fun HologramSphere3DCanvas(
                     val theta = (i.toFloat() / segs) * 2f * PI.toFloat()
                     val curr = project(ringR * cos(theta), ringY, ringR * sin(theta))
                     prev?.let { p ->
-                        val frontAlpha = if ((p.second + curr.second) * 0.5f > 0f) 0.55f else 0.16f
+                        val frontAlpha = if ((p.second + curr.second) * 0.5f > 0f) 0.58f else 0.16f
                         drawLine(
                             color = stateColor.copy(alpha = frontAlpha),
                             start = p.first,
@@ -543,7 +548,6 @@ fun HologramSphere3DCanvas(
                 }
             }
 
-            // Longitude wireframe meridians + luminous geodesic nodes
             val meridians = 8
             for (m in 0 until meridians) {
                 val theta = (m.toFloat() / meridians) * PI.toFloat()
@@ -556,9 +560,9 @@ fun HologramSphere3DCanvas(
                     val z = radius * cos(phi) * sin(theta)
                     val curr = project(x, y, z)
                     prev?.let { p ->
-                        val frontAlpha = if ((p.second + curr.second) * 0.5f > 0f) 0.50f else 0.14f
+                        val frontAlpha = if ((p.second + curr.second) * 0.5f > 0f) 0.52f else 0.14f
                         drawLine(
-                            color = stateColor.copy(alpha = frontAlpha),
+                            color = tokens.electricBlue.copy(alpha = frontAlpha),
                             start = p.first,
                             end = curr.first,
                             strokeWidth = if (frontAlpha > 0.4f) 1.4f else 0.8f
@@ -566,7 +570,7 @@ fun HologramSphere3DCanvas(
                     }
                     if (i % 4 == 0 && curr.second > 0f) {
                         drawCircle(
-                            color = stateColor.copy(alpha = 0.85f),
+                            color = stateColor.copy(alpha = 0.88f),
                             radius = 2.6f,
                             center = curr.first
                         )
@@ -580,22 +584,22 @@ fun HologramSphere3DCanvas(
             Text(
                 text = timeStr,
                 color = tokens.textPrimary,
-                fontSize = 24.sp,
+                fontSize = 23.sp,
                 fontWeight = FontWeight.ExtraBold,
-                fontFamily = FontFamily.Monospace
+                fontFamily = com.example.ui.theme.OrbitronFontFamily
             )
             Text(
                 text = dateStr,
                 color = stateColor,
                 fontSize = 9.5.sp,
                 fontWeight = FontWeight.Bold,
-                fontFamily = FontFamily.Monospace
+                fontFamily = com.example.ui.theme.JetBrainsMonoFontFamily
             )
             Text(
-                text = "STATE: ${sharedAiState.name}",
+                text = "HOLO • ${sharedAiState.name}",
                 color = tokens.textMuted,
-                fontSize = 9.sp,
-                fontFamily = FontFamily.Monospace
+                fontSize = 8.5.sp,
+                fontFamily = com.example.ui.theme.JetBrainsMonoFontFamily
             )
         }
     }
@@ -606,28 +610,36 @@ fun AmReactor12SectorCanvas(
     sharedAiState: SharedAiState,
     audioPulse: Float,
     modifier: Modifier = Modifier,
+    reducedMotion: Boolean = false,
+    hasError: Boolean = false,
     onSectorSelected: (ScreenDestination, String) -> Unit,
     onCoreTap: () -> Unit
 ) {
     val tokens = LocalJarvisTokens.current
-    val stateColor = when (sharedAiState) {
-        SharedAiState.LISTENING -> SentinelEmerald
-        SharedAiState.THINKING -> QuantumGold
-        SharedAiState.SPEAKING -> AtmosphericVioletGlow
-        SharedAiState.OFFLINE -> AlertCrimson
-        SharedAiState.IDLE -> tokens.accentBright
+    val stateColor = when {
+        hasError || sharedAiState == SharedAiState.OFFLINE -> AlertCrimson
+        sharedAiState == SharedAiState.LISTENING -> tokens.onlineGreen
+        sharedAiState == SharedAiState.THINKING -> QuantumGold
+        sharedAiState == SharedAiState.SPEAKING -> tokens.violetAccent
+        else -> tokens.accent
+    }
+    val secondaryArcColor = when {
+        hasError || sharedAiState == SharedAiState.OFFLINE -> AlertCrimson.copy(alpha = 0.65f)
+        sharedAiState == SharedAiState.SPEAKING -> tokens.violetAccent
+        else -> tokens.electricBlue
     }
 
-    val cycleDuration = when (sharedAiState) {
-        SharedAiState.THINKING -> 8500
-        SharedAiState.SPEAKING -> 10000
-        SharedAiState.LISTENING -> 12000
-        SharedAiState.OFFLINE -> 28000
-        SharedAiState.IDLE -> 18000
+    val cycleDuration = when {
+        reducedMotion -> 60000
+        sharedAiState == SharedAiState.THINKING -> 7500
+        sharedAiState == SharedAiState.SPEAKING -> 9000
+        sharedAiState == SharedAiState.LISTENING -> 11000
+        sharedAiState == SharedAiState.OFFLINE -> 28000
+        else -> 16000
     }
 
     val infinite = rememberInfiniteTransition(label = "arc_reactor")
-    val ringRotation by infinite.animateFloat(
+    val rawRotation by infinite.animateFloat(
         initialValue = 0f,
         targetValue = 360f,
         animationSpec = infiniteRepeatable(
@@ -636,15 +648,17 @@ fun AmReactor12SectorCanvas(
         ),
         label = "reactor_rot"
     )
-    val breathePulse by infinite.animateFloat(
-        initialValue = 0.96f,
-        targetValue = 1.04f,
+    val rawBreathe by infinite.animateFloat(
+        initialValue = 0.975f,
+        targetValue = 1.025f,
         animationSpec = infiniteRepeatable(
-            animation = tween(2600, easing = LinearEasing),
+            animation = tween(2400, easing = LinearEasing),
             repeatMode = RepeatMode.Reverse
         ),
         label = "reactor_breathe"
     )
+    val ringRotation = if (reducedMotion) 0f else rawRotation
+    val breathePulse = if (reducedMotion) 1f else rawBreathe
 
     Box(
         modifier = modifier
@@ -655,10 +669,10 @@ fun AmReactor12SectorCanvas(
                     val dx = offset.x - cx
                     val dy = offset.y - cy
                     val dist = hypot(dx, dy)
-                    val maxR = minOf(size.width, size.height) * 0.45f
-                    if (dist <= maxR * 0.36f) {
+                    val maxR = minOf(size.width, size.height) * 0.46f
+                    if (dist <= maxR * 0.38f) {
                         onCoreTap()
-                    } else if (dist <= maxR * 1.1f) {
+                    } else if (dist <= maxR * 1.12f) {
                         var deg = Math.toDegrees(atan2(dy.toDouble(), dx.toDouble())).toFloat()
                         if (deg < 0f) deg += 360f
                         val idx = ((deg / 30f).toInt()).coerceIn(0, REACTOR_SECTORS.lastIndex)
@@ -673,143 +687,222 @@ fun AmReactor12SectorCanvas(
         Canvas(modifier = Modifier.fillMaxSize()) {
             val cx = size.width / 2f
             val cy = size.height / 2f
-            val pulseBoost = 1f + (audioPulse.coerceIn(0f, 1f) * 0.08f)
-            val outerR = minOf(size.width, size.height) * 0.38f * breathePulse * pulseBoost
-            val innerR = outerR * 0.45f
+            val pulseBoost = 1f + (audioPulse.coerceIn(0f, 1f) * 0.07f)
+            val baseR = minOf(size.width, size.height) * 0.42f * breathePulse * pulseBoost
+            val outerTickR = baseR * 1.08f
+            val collimatorR = baseR * 0.91f
+            val hexR = baseR * 0.68f
+            val coreR = baseR * 0.42f
             val pivot = Offset(cx, cy)
 
-            // Soft holographic backdrop aura
+            // Holographic radial atmosphere glow
             drawCircle(
                 brush = Brush.radialGradient(
                     colors = listOf(
-                        stateColor.copy(alpha = if (sharedAiState == SharedAiState.OFFLINE) 0.14f else 0.32f),
-                        tokens.accent.copy(alpha = 0.10f),
+                        stateColor.copy(alpha = if (sharedAiState == SharedAiState.OFFLINE) 0.16f else 0.30f),
+                        secondaryArcColor.copy(alpha = 0.10f),
                         Color.Transparent
                     ),
                     center = pivot,
-                    radius = outerR * 1.55f
+                    radius = outerTickR * 1.38f
                 )
             )
 
-            // Tilted orbital elliptical planes (reference cosmic hologram signature)
-            rotate(degrees = -16f + (ringRotation * 0.12f), pivot = pivot) {
-                drawOval(
-                    color = stateColor.copy(alpha = 0.30f),
-                    topLeft = Offset(cx - outerR * 1.24f, cy - outerR * 0.44f),
-                    size = Size(outerR * 2.48f, outerR * 0.88f),
-                    style = Stroke(width = 1.6f)
-                )
-            }
-            rotate(degrees = 19f - (ringRotation * 0.10f), pivot = pivot) {
-                drawOval(
-                    color = AtmosphericVioletGlow.copy(alpha = 0.28f),
-                    topLeft = Offset(cx - outerR * 1.18f, cy - outerR * 0.40f),
-                    size = Size(outerR * 2.36f, outerR * 0.80f),
-                    style = Stroke(width = 1.4f)
-                )
-            }
-
-            // Outer 12-sector holographic collimator ring
-            for (i in 0 until 12) {
-                val startAngle = i * 30f + 3f + (ringRotation * 0.15f)
-                drawArc(
-                    color = stateColor.copy(alpha = if (i % 2 == 0) 0.72f else 0.36f),
-                    startAngle = startAngle,
-                    sweepAngle = 22f,
-                    useCenter = false,
-                    topLeft = Offset(cx - outerR, cy - outerR),
-                    size = Size(outerR * 2f, outerR * 2f),
-                    style = Stroke(width = 11f, cap = StrokeCap.Butt)
-                )
-            }
-
-            // Fine hairline outer reticle + orbiting particle nodes
+            // LAYER 1: Outer perimeter ring + 60 radial measurement ticks + orbital nodes
             drawCircle(
-                color = stateColor.copy(alpha = 0.26f),
-                radius = outerR * 1.13f,
+                color = stateColor.copy(alpha = 0.42f),
+                radius = outerTickR,
                 center = pivot,
-                style = Stroke(width = 1.2f)
+                style = Stroke(width = 1.6f)
             )
-            for (p in 0 until 6) {
-                val angleRad = Math.toRadians((ringRotation + p * 60f).toDouble())
-                val px = cx + (outerR * 1.13f) * cos(angleRad).toFloat()
-                val py = cy + (outerR * 1.13f) * sin(angleRad).toFloat()
+            for (t in 0 until 60) {
+                val isMajor = t % 5 == 0
+                val deg = t * 6f + (ringRotation * 0.08f)
+                val rad = Math.toRadians(deg.toDouble())
+                val innerTick = outerTickR - if (isMajor) 10f else 5f
+                drawLine(
+                    color = if (isMajor) tokens.accentBright.copy(alpha = 0.80f) else stateColor.copy(alpha = 0.34f),
+                    start = Offset(
+                        cx + innerTick * cos(rad).toFloat(),
+                        cy + innerTick * sin(rad).toFloat()
+                    ),
+                    end = Offset(
+                        cx + outerTickR * cos(rad).toFloat(),
+                        cy + outerTickR * sin(rad).toFloat()
+                    ),
+                    strokeWidth = if (isMajor) 2.2f else 1.1f,
+                    cap = StrokeCap.Round
+                )
+            }
+            // Outer sweeping scanner arc + moving perimeter energy nodes
+            drawArc(
+                color = tokens.accentBright.copy(alpha = 0.88f),
+                startAngle = ringRotation * 1.2f,
+                sweepAngle = 54f,
+                useCenter = false,
+                topLeft = Offset(cx - outerTickR * 1.04f, cy - outerTickR * 1.04f),
+                size = Size(outerTickR * 2.08f, outerTickR * 2.08f),
+                style = Stroke(width = 2.6f, cap = StrokeCap.Round)
+            )
+            for (p in 0 until 4) {
+                val angleRad = Math.toRadians((ringRotation * 1.15f + p * 90f).toDouble())
+                val orbitR = outerTickR * 1.04f
+                val px = cx + orbitR * cos(angleRad).toFloat()
+                val py = cy + orbitR * sin(angleRad).toFloat()
                 drawCircle(
-                    color = if (p % 2 == 0) stateColor.copy(alpha = 0.88f) else Color.White.copy(alpha = 0.78f),
-                    radius = if (p % 2 == 0) 3.2f else 2.0f,
+                    color = stateColor.copy(alpha = 0.32f),
+                    radius = 7f,
+                    center = Offset(px, py)
+                )
+                drawCircle(
+                    color = if (p % 2 == 0) tokens.accentBright else Color.White,
+                    radius = if (p % 2 == 0) 3.4f else 2.4f,
                     center = Offset(px, py)
                 )
             }
 
-            // Rotating mid energy arcs
+            // LAYER 2: Segmented circular rings, counter-rotating energy arcs & nodes
+            for (i in 0 until 12) {
+                val startAngle = i * 30f + 3.5f + (ringRotation * 0.22f)
+                drawArc(
+                    color = if (i % 2 == 0) stateColor.copy(alpha = 0.78f) else secondaryArcColor.copy(alpha = 0.42f),
+                    startAngle = startAngle,
+                    sweepAngle = 21f,
+                    useCenter = false,
+                    topLeft = Offset(cx - collimatorR, cy - collimatorR),
+                    size = Size(collimatorR * 2f, collimatorR * 2f),
+                    style = Stroke(width = 9f, cap = StrokeCap.Butt)
+                )
+            }
             drawArc(
                 color = stateColor.copy(alpha = 0.86f),
-                startAngle = ringRotation,
-                sweepAngle = 92f,
+                startAngle = -ringRotation,
+                sweepAngle = 105f,
                 useCenter = false,
-                topLeft = Offset(cx - outerR * 0.76f, cy - outerR * 0.76f),
-                size = Size(outerR * 1.52f, outerR * 1.52f),
-                style = Stroke(width = 3.5f, cap = StrokeCap.Round)
+                topLeft = Offset(cx - collimatorR * 0.86f, cy - collimatorR * 0.86f),
+                size = Size(collimatorR * 1.72f, collimatorR * 1.72f),
+                style = Stroke(width = 3.2f, cap = StrokeCap.Round)
             )
             drawArc(
-                color = AtmosphericVioletGlow.copy(alpha = 0.65f),
-                startAngle = ringRotation + 180f,
-                sweepAngle = 70f,
+                color = secondaryArcColor.copy(alpha = 0.72f),
+                startAngle = -ringRotation + 180f,
+                sweepAngle = 82f,
                 useCenter = false,
-                topLeft = Offset(cx - outerR * 0.76f, cy - outerR * 0.76f),
-                size = Size(outerR * 1.52f, outerR * 1.52f),
+                topLeft = Offset(cx - collimatorR * 0.86f, cy - collimatorR * 0.86f),
+                size = Size(collimatorR * 1.72f, collimatorR * 1.72f),
                 style = Stroke(width = 2.6f, cap = StrokeCap.Round)
             )
 
-            // Inner glowing core circle
-            drawCircle(
-                color = stateColor.copy(alpha = 0.45f),
-                radius = innerR * 1.12f,
-                center = pivot,
-                style = Stroke(width = 2.2f)
+            // LAYER 3: Rotating geometric hexagonal structure + scanning effects
+            val hexPath = androidx.compose.ui.graphics.Path()
+            val innerHexPath = androidx.compose.ui.graphics.Path()
+            val hexAngleOffset = Math.toRadians((ringRotation * 0.35f).toDouble())
+            val innerHexAngleOffset = Math.toRadians((-ringRotation * 0.45f + 30f).toDouble())
+            for (k in 0 until 6) {
+                val a1 = hexAngleOffset + k * (PI / 3.0)
+                val hx1 = cx + hexR * cos(a1).toFloat()
+                val hy1 = cy + hexR * sin(a1).toFloat()
+                if (k == 0) hexPath.moveTo(hx1, hy1) else hexPath.lineTo(hx1, hy1)
+
+                // Radial strut linking hex vertex toward core ring
+                val sx = cx + (coreR * 1.18f) * cos(a1).toFloat()
+                val sy = cy + (coreR * 1.18f) * sin(a1).toFloat()
+                drawLine(
+                    color = stateColor.copy(alpha = 0.34f),
+                    start = Offset(sx, sy),
+                    end = Offset(hx1, hy1),
+                    strokeWidth = 1.2f
+                )
+                drawCircle(
+                    color = tokens.accentBright.copy(alpha = 0.85f),
+                    radius = 2.8f,
+                    center = Offset(hx1, hy1)
+                )
+
+                val a2 = innerHexAngleOffset + k * (PI / 3.0)
+                val hx2 = cx + (hexR * 0.82f) * cos(a2).toFloat()
+                val hy2 = cy + (hexR * 0.82f) * sin(a2).toFloat()
+                if (k == 0) innerHexPath.moveTo(hx2, hy2) else innerHexPath.lineTo(hx2, hy2)
+            }
+            hexPath.close()
+            innerHexPath.close()
+            drawPath(
+                path = hexPath,
+                color = tokens.accentBright.copy(alpha = 0.62f),
+                style = Stroke(width = 1.8f)
             )
+            drawPath(
+                path = innerHexPath,
+                color = secondaryArcColor.copy(alpha = 0.42f),
+                style = Stroke(width = 1.2f)
+            )
+
+            // Holographic sweep scanner sector
             drawArc(
-                color = stateColor.copy(alpha = 0.90f),
-                startAngle = -ringRotation * 1.5f,
-                sweepAngle = 120f,
-                useCenter = false,
-                topLeft = Offset(cx - innerR * 1.12f, cy - innerR * 1.12f),
-                size = Size(innerR * 2.24f, innerR * 2.24f),
-                style = Stroke(width = 3.6f, cap = StrokeCap.Round)
+                brush = Brush.sweepGradient(
+                    colors = listOf(
+                        Color.Transparent,
+                        stateColor.copy(alpha = 0.22f),
+                        Color.Transparent
+                    ),
+                    center = pivot
+                ),
+                startAngle = ringRotation * 1.4f,
+                sweepAngle = 70f,
+                useCenter = true,
+                topLeft = Offset(cx - hexR, cy - hexR),
+                size = Size(hexR * 2f, hexR * 2f)
             )
+
+            // LAYER 4: Inner dark core disc + glowing cyan rim + inner spinning arc
             drawCircle(
                 brush = Brush.radialGradient(
-                    colors = listOf(stateColor.copy(alpha = 0.48f), stateColor.copy(alpha = 0.14f), Color.Transparent),
+                    colors = listOf(
+                        tokens.surfaceBg,
+                        tokens.screenBg
+                    ),
                     center = pivot,
-                    radius = innerR * 1.15f
-                )
+                    radius = coreR
+                ),
+                radius = coreR,
+                center = pivot
+            )
+            drawCircle(
+                color = stateColor.copy(alpha = 0.82f),
+                radius = coreR,
+                center = pivot,
+                style = Stroke(width = 2.4f)
+            )
+            drawArc(
+                color = tokens.accentBright,
+                startAngle = -ringRotation * 1.8f,
+                sweepAngle = 115f,
+                useCenter = false,
+                topLeft = Offset(cx - coreR * 1.16f, cy - coreR * 1.16f),
+                size = Size(coreR * 2.32f, coreR * 2.32f),
+                style = Stroke(width = 3.0f, cap = StrokeCap.Round)
             )
         }
 
+        // Stacked glowing AM / AI lettering in core disc
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Text(
                 text = "AM",
-                color = Color.White,
-                fontSize = 20.sp,
+                color = tokens.textPrimary,
+                fontFamily = com.example.ui.theme.OrbitronFontFamily,
+                fontSize = 19.sp,
                 fontWeight = FontWeight.Black,
-                letterSpacing = 2.sp,
-                lineHeight = 20.sp
+                letterSpacing = 2.5.sp,
+                lineHeight = 19.sp
             )
             Text(
                 text = "AI",
                 color = stateColor,
-                fontSize = 18.sp,
+                fontFamily = com.example.ui.theme.OrbitronFontFamily,
+                fontSize = 17.sp,
                 fontWeight = FontWeight.Black,
                 letterSpacing = 3.sp,
                 lineHeight = 18.sp
-            )
-            Text(
-                text = sharedAiState.name,
-                color = tokens.textMuted,
-                fontSize = 8.5.sp,
-                fontWeight = FontWeight.SemiBold,
-                fontFamily = FontFamily.Monospace,
-                letterSpacing = 1.sp
             )
         }
     }

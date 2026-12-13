@@ -5,14 +5,7 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -23,18 +16,15 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -42,48 +32,28 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.AutoAwesome
-import androidx.compose.material.icons.automirrored.filled.Chat
-import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.CloudSync
-import androidx.compose.material.icons.filled.Extension
-import androidx.compose.material.icons.filled.FolderShared
-import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.Hub
-import androidx.compose.material.icons.filled.Insights
-import androidx.compose.material.icons.filled.LibraryMusic
-import androidx.compose.material.icons.filled.ManageSearch
 import androidx.compose.material.icons.filled.Memory
-import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Mic
-import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.RocketLaunch
-import androidx.compose.material.icons.filled.Security
-import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.Smartphone
-import androidx.compose.material.icons.filled.SportsEsports
-import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.TaskAlt
-import androidx.compose.material.icons.filled.Terminal
-import androidx.compose.material.icons.filled.ViewInAr
-import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.Text
-import androidx.compose.material.icons.filled.Alarm
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
@@ -95,24 +65,18 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
@@ -134,6 +98,9 @@ import com.example.ui.components.CommandNotificationsDialog
 import com.example.ui.components.CommandSearchDialog
 import com.example.ui.components.CosmicHudThemeAndLayoutBar
 import com.example.ui.components.HologramSphere3DCanvas
+import com.example.ui.components.HomeGreetingPanel
+import com.example.ui.components.HomeHudBottomNavBar
+import com.example.ui.components.HomeMinimalHeader
 import com.example.ui.components.JarvisHeader
 import com.example.ui.components.LiveIntelligenceFeedPanel
 import com.example.ui.components.LlmStatusAndroidPanel
@@ -142,18 +109,22 @@ import com.example.ui.components.MissionTimelinePanel
 import com.example.ui.components.NeuralGlassCard
 import com.example.ui.components.QuickCommandsPanel
 import com.example.ui.components.QuickNewTaskDialog
+import com.example.ui.components.ReactorCoreModeSelector
+import com.example.ui.components.ReactorStatusBadge
 import com.example.ui.components.StartupDailySummaryCard
 import com.example.ui.components.SystemMonitorAndroidPanel
+import com.example.ui.components.TechnicalHudGridBackground
+import com.example.ui.components.VoiceActivationAndFocusCluster
 import com.example.ui.theme.AlertCrimson
 import com.example.ui.theme.AtmosphericVioletGlow
+import com.example.ui.theme.Exo2FontFamily
+import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.LocalJarvisTokens
 import com.example.ui.theme.QuantumGold
 import com.example.ui.theme.SentinelEmerald
-import com.example.ui.theme.SynapticSpark
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.util.Calendar
-import kotlin.math.sin
-import kotlin.random.Random
 
 @Composable
 fun MainDashboardScreen(viewModel: JarvisViewModel) {
@@ -185,8 +156,12 @@ fun MainDashboardScreen(viewModel: JarvisViewModel) {
     val pendingAttachment by viewModel.pendingAttachment.collectAsState()
     val attachmentError by viewModel.attachmentError.collectAsState()
     val youTubeState by viewModel.youTubeState.collectAsState()
+    val voiceErrorMessage by viewModel.voiceErrorMessage.collectAsState()
+    val micPermissionDenied by viewModel.micPermissionDenied.collectAsState()
     val authState by viewModel.authState.collectAsState()
     val signedInUser = authState.user
+    val effectiveReducedMotion = userPrefs.reducedMotion || userPrefs.powerSaving
+    val hasVoiceError = !voiceErrorMessage.isNullOrBlank() || micPermissionDenied
 
     var chatDraft by remember { mutableStateOf("") }
     var showNewTaskDialog by remember { mutableStateOf(false) }
@@ -253,18 +228,21 @@ fun MainDashboardScreen(viewModel: JarvisViewModel) {
     }
 
     var focusActive by remember { mutableStateOf(false) }
+    var focusPaused by remember { mutableStateOf(false) }
     var focusSecondsLeft by remember { mutableIntStateOf(600) }
     var actionToast by remember { mutableStateOf<String?>(null) }
 
-    LaunchedEffect(focusActive) {
-        if (!focusActive) return@LaunchedEffect
-        while (focusActive && focusSecondsLeft > 0) {
+    LaunchedEffect(focusActive, focusPaused) {
+        if (!focusActive || focusPaused) return@LaunchedEffect
+        while (focusActive && !focusPaused && focusSecondsLeft > 0) {
             delay(1000L)
             focusSecondsLeft -= 1
         }
-        if (focusSecondsLeft <= 0) {
+        if (focusActive && focusSecondsLeft <= 0) {
             focusActive = false
+            focusPaused = false
             focusSecondsLeft = 600
+            actionToast = "10-Minute Focus Session Complete!"
         }
     }
 
@@ -275,17 +253,37 @@ fun MainDashboardScreen(viewModel: JarvisViewModel) {
         }
     }
 
-    val triggerFocusTimer: () -> Unit = {
-        focusActive = true
+    val toggleFocusTimer: () -> Unit = {
+        if (!focusActive) {
+            focusActive = true
+            focusPaused = false
+            focusSecondsLeft = 600
+            viewModel.speakOpenJarvisText("10-Minute Focus Mode initiated, Sir.")
+            actionToast = "10-Minute Focus Mode Active — Locked in"
+        } else {
+            focusPaused = !focusPaused
+            actionToast = if (focusPaused) "Focus Timer Paused" else "Focus Timer Resumed"
+        }
+    }
+
+    val resetFocusTimer: () -> Unit = {
+        focusActive = false
+        focusPaused = false
         focusSecondsLeft = 600
-        viewModel.speakOpenJarvisText("10-Minute Focus Mode initiated, Sir.")
-        actionToast = "10-Minute Focus Mode Active — Locked in"
+        actionToast = "Focus Timer Reset"
     }
 
     val triggerSaveIdea: () -> Unit = {
+        val draftIdea = chatDraft.trim()
         val timeStr = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault()).format(java.util.Date())
+        val ideaTitle = if (draftIdea.isNotBlank()) {
+            chatDraft = ""
+            "Idea: $draftIdea"
+        } else {
+            "Idea: AM AI Cosmic Brainwave Idea ($timeStr)"
+        }
         viewModel.addTask(
-            title = "Idea: AM AI Cosmic Brainwave Idea ($timeStr)",
+            title = ideaTitle,
             description = "Captured via AM AI Quick Idea Trigger",
             dueTime = "Today",
             priority = "HIGH",
@@ -304,21 +302,6 @@ fun MainDashboardScreen(viewModel: JarvisViewModel) {
     }
     val statusHealthy = securityReport.defconLevel != 1 && telemetry.isConnected
 
-    val stars = remember {
-        val rng = Random(88)
-        List(64) { Triple(rng.nextFloat(), rng.nextFloat(), 0.8f + rng.nextFloat() * 1.8f) }
-    }
-    val infiniteTransition = rememberInfiniteTransition(label = "cosmic_bg")
-    val starTwinkle by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 6.28f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(5500, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "twinkle"
-    )
-
     ModalNavigationDrawer(
         drawerState = drawerState,
         drawerContent = {
@@ -334,44 +317,12 @@ fun MainDashboardScreen(viewModel: JarvisViewModel) {
                 .fillMaxSize()
                 .background(tokens.screenBg)
         ) {
-            // Subtle deep midnight cosmic atmosphere & starfield
-            Canvas(modifier = Modifier.fillMaxSize()) {
-                val w = size.width
-                val h = size.height
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(
-                            tokens.accentBright.copy(alpha = if (tokens.isLight) 0.08f else 0.14f),
-                            Color.Transparent
-                        ),
-                        center = Offset(w * 0.5f, h * 0.34f),
-                        radius = w * 0.80f
-                    )
-                )
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(
-                            AtmosphericVioletGlow.copy(alpha = if (tokens.isLight) 0.05f else 0.12f),
-                            Color.Transparent
-                        ),
-                        center = Offset(w * 0.16f, h * 0.72f),
-                        radius = w * 0.62f
-                    )
-                )
-                if (!tokens.isLight) {
-                    for ((idx, s) in stars.withIndex()) {
-                        val alpha = (0.22f + 0.48f * sin(starTwinkle + idx)).coerceIn(0.1f, 0.82f)
-                        drawCircle(
-                            color = if (idx % 2 == 0) tokens.accentBright.copy(alpha = alpha) else SynapticSpark.copy(alpha = alpha),
-                            radius = s.third,
-                            center = Offset(s.first * w, s.second * h)
-                        )
-                    }
-                }
-            }
+            TechnicalHudGridBackground(
+                reducedMotion = effectiveReducedMotion,
+                powerSaving = userPrefs.powerSaving
+            )
 
             if (userPrefs.dashboardLayoutMode == DashboardLayoutMode.CLASSIC) {
-                // Classic layout option preserved when user selects CLASSIC layout mode
                 ClassicDashboardLayout(
                     viewModel = viewModel,
                     telemetry = telemetry,
@@ -406,17 +357,16 @@ fun MainDashboardScreen(viewModel: JarvisViewModel) {
                     onOpenNewTask = { showNewTaskDialog = true }
                 )
             } else {
-                // NEW CENTER-FOCUSED COSMIC INTELLIGENCE DASHBOARD
+                // HYBRID JARVIS + STARK INDUSTRIES + COSMIC INTELLIGENCE HOME DASHBOARD
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
                         .imePadding()
-                        .windowInsetsPadding(WindowInsets.navigationBars)
                 ) {
-                    // A. Minimal Cinematic Header (Home Only)
                     HomeMinimalHeader(
                         isConnected = telemetry.isConnected,
                         isAiReady = viewModel.isGeminiReady,
+                        hasVoiceError = hasVoiceError,
                         userInitials = signedInUser?.initials() ?: "AM",
                         onOpenDrawer = { scope.launch { drawerState.open() } },
                         onOpenPhoneBridge = { viewModel.openPhoneBridgeDialog() },
@@ -439,50 +389,19 @@ fun MainDashboardScreen(viewModel: JarvisViewModel) {
                                 .verticalScroll(scrollState)
                                 .padding(horizontal = 16.dp, vertical = 10.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(18.dp)
+                            verticalArrangement = Arrangement.spacedBy(14.dp)
                         ) {
-                            Spacer(modifier = Modifier.height(2.dp))
+                            // 1. Arc Reactor / 3D Hologram Mode Selector
+                            ReactorCoreModeSelector(
+                                selectedMode = userPrefs.coreVisualMode,
+                                onSelectMode = { viewModel.updateCoreVisualMode(it) }
+                            )
 
-                            // Core Visual Mode Pill Toggle (Arc Reactor / 3D Hologram)
-                            Row(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(999.dp))
-                                    .background(tokens.glassBg.copy(alpha = 0.72f))
-                                    .border(1.dp, tokens.glassBorder, RoundedCornerShape(999.dp))
-                                    .padding(4.dp),
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                CoreVisualMode.entries.forEach { mode ->
-                                    val selected = userPrefs.coreVisualMode == mode
-                                    Box(
-                                        modifier = Modifier
-                                            .defaultMinSize(minHeight = 36.dp)
-                                            .clip(RoundedCornerShape(999.dp))
-                                            .background(
-                                                if (selected) tokens.accent.copy(alpha = 0.22f) else Color.Transparent
-                                            )
-                                            .clickable { viewModel.updateCoreVisualMode(mode) }
-                                            .padding(horizontal = 14.dp, vertical = 7.dp)
-                                            .testTag("core_visual_${mode.key}"),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Text(
-                                            text = mode.label,
-                                            color = if (selected) tokens.accentBright else tokens.textMuted,
-                                            fontSize = 10.5.sp,
-                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                            fontFamily = FontFamily.Monospace,
-                                            letterSpacing = 1.sp
-                                        )
-                                    }
-                                }
-                            }
-
-                            // B & C. Central Holographic Core + Dynamic Greeting Callout
+                            // 2. Central Holographic Core + Status Badge + Greeting + Voice/Focus Cluster
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .widthIn(max = 920.dp)
+                                    .widthIn(max = 940.dp)
                                     .testTag("hero_command_core_card"),
                                 contentAlignment = Alignment.Center
                             ) {
@@ -490,25 +409,61 @@ fun MainDashboardScreen(viewModel: JarvisViewModel) {
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
                                         verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.Center
+                                        horizontalArrangement = Arrangement.spacedBy(24.dp, Alignment.CenterHorizontally)
                                     ) {
-                                        Box(
-                                            modifier = Modifier.size(260.dp),
-                                            contentAlignment = Alignment.Center
+                                        Column(
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                            verticalArrangement = Arrangement.spacedBy(10.dp)
                                         ) {
-                                            CentralReactorView(
-                                                coreVisualMode = userPrefs.coreVisualMode,
+                                            Box(
+                                                modifier = Modifier.size(256.dp),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                CentralReactorView(
+                                                    coreVisualMode = userPrefs.coreVisualMode,
+                                                    sharedAiState = sharedAiState,
+                                                    audioLevel = audioLevel,
+                                                    reducedMotion = effectiveReducedMotion,
+                                                    hasError = hasVoiceError,
+                                                    onCoreTap = handleVoiceActivation,
+                                                    onSectorSelected = { dest -> viewModel.navigateTo(dest) }
+                                                )
+                                            }
+                                            ReactorStatusBadge(
+                                                isConnected = telemetry.isConnected,
+                                                isAiReady = viewModel.isGeminiReady,
+                                                hasVoiceError = hasVoiceError,
                                                 sharedAiState = sharedAiState,
-                                                audioLevel = audioLevel,
-                                                onCoreTap = handleVoiceActivation,
-                                                onSectorSelected = { dest -> viewModel.navigateTo(dest) }
+                                                reducedMotion = effectiveReducedMotion
                                             )
                                         }
-                                        Spacer(modifier = Modifier.width(24.dp))
-                                        HomeGreetingCallout(
-                                            greetingLine = sirGreeting,
-                                            modifier = Modifier.widthIn(max = 300.dp)
-                                        )
+
+                                        Column(
+                                            modifier = Modifier.widthIn(max = 420.dp),
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                            verticalArrangement = Arrangement.spacedBy(14.dp)
+                                        ) {
+                                            HomeGreetingPanel(
+                                                greetingLine = sirGreeting,
+                                                userDisplayName = signedInUser?.displayName
+                                            )
+                                            VoiceActivationAndFocusCluster(
+                                                isListening = isListening,
+                                                isSpeaking = isSpeaking,
+                                                sharedAiState = sharedAiState,
+                                                audioLevel = audioLevel,
+                                                voiceErrorMessage = voiceErrorMessage,
+                                                micPermissionDenied = micPermissionDenied,
+                                                reducedMotion = effectiveReducedMotion,
+                                                focusActive = focusActive,
+                                                focusPaused = focusPaused,
+                                                focusSecondsLeft = focusSecondsLeft,
+                                                onActivateOrStop = handleVoiceActivation,
+                                                onToggleFocusTimer = toggleFocusTimer,
+                                                onResetFocusTimer = resetFocusTimer,
+                                                onSaveIdea = triggerSaveIdea
+                                            )
+                                        }
                                     }
                                 } else {
                                     Column(
@@ -516,37 +471,51 @@ fun MainDashboardScreen(viewModel: JarvisViewModel) {
                                         verticalArrangement = Arrangement.spacedBy(12.dp)
                                     ) {
                                         Box(
-                                            modifier = Modifier.size(228.dp),
+                                            modifier = Modifier.size(226.dp),
                                             contentAlignment = Alignment.Center
                                         ) {
                                             CentralReactorView(
                                                 coreVisualMode = userPrefs.coreVisualMode,
                                                 sharedAiState = sharedAiState,
                                                 audioLevel = audioLevel,
+                                                reducedMotion = effectiveReducedMotion,
+                                                hasError = hasVoiceError,
                                                 onCoreTap = handleVoiceActivation,
                                                 onSectorSelected = { dest -> viewModel.navigateTo(dest) }
                                             )
                                         }
-                                        HomeGreetingCallout(
+                                        ReactorStatusBadge(
+                                            isConnected = telemetry.isConnected,
+                                            isAiReady = viewModel.isGeminiReady,
+                                            hasVoiceError = hasVoiceError,
+                                            sharedAiState = sharedAiState,
+                                            reducedMotion = effectiveReducedMotion
+                                        )
+                                        HomeGreetingPanel(
                                             greetingLine = sirGreeting,
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .widthIn(max = 360.dp)
+                                            userDisplayName = signedInUser?.displayName
+                                        )
+                                        VoiceActivationAndFocusCluster(
+                                            isListening = isListening,
+                                            isSpeaking = isSpeaking,
+                                            sharedAiState = sharedAiState,
+                                            audioLevel = audioLevel,
+                                            voiceErrorMessage = voiceErrorMessage,
+                                            micPermissionDenied = micPermissionDenied,
+                                            reducedMotion = effectiveReducedMotion,
+                                            focusActive = focusActive,
+                                            focusPaused = focusPaused,
+                                            focusSecondsLeft = focusSecondsLeft,
+                                            onActivateOrStop = handleVoiceActivation,
+                                            onToggleFocusTimer = toggleFocusTimer,
+                                            onResetFocusTimer = resetFocusTimer,
+                                            onSaveIdea = triggerSaveIdea
                                         )
                                     }
                                 }
                             }
 
-                            // D. Prominent Voice Activation Control with Flanking Equalizer
-                            VoiceActivationPillRow(
-                                isListening = isListening,
-                                isSpeaking = isSpeaking,
-                                sharedAiState = sharedAiState,
-                                audioLevel = audioLevel,
-                                onActivateOrStop = handleVoiceActivation
-                            )
-
-                            // E. Central Premium Chat Input Bar
+                            // 3. Central Chat Input Composer (Routes cleanly into AiChatScreen)
                             CentralHomeChatComposer(
                                 draft = chatDraft,
                                 onDraftChange = { chatDraft = it },
@@ -571,7 +540,7 @@ fun MainDashboardScreen(viewModel: JarvisViewModel) {
                                 onSendClick = submitCenterPrompt
                             )
 
-                            // 4. Compact Quick Access Shortcuts (exact 4 items)
+                            // 4. Compact Subsystem Quick Shortcuts (AM Player, Browser, Memory, Tasks & Notes)
                             HomeQuickAccessShortcuts(
                                 isWide = isWide || isShortcutsWide,
                                 onOpenAmPlayer = { viewModel.navigateTo(ScreenDestination.YOUTUBE_MEDIA) },
@@ -580,7 +549,7 @@ fun MainDashboardScreen(viewModel: JarvisViewModel) {
                                 onOpenTasks = { viewModel.navigateTo(ScreenDestination.PRODUCTIVITY) }
                             )
 
-                            // 4b. Customizable Quick Commands Bar
+                            // 5. Customizable Quick Commands Bar
                             CommandCenterQuickActionBar(
                                 actions = userPrefs.quickActions,
                                 onExecuteAction = { action ->
@@ -594,9 +563,7 @@ fun MainDashboardScreen(viewModel: JarvisViewModel) {
                                 }
                             )
 
-                            Spacer(modifier = Modifier.weight(1f, fill = false))
-
-                            // 5. Minimal System Status Strip (Real State Only)
+                            // 6. Slim Live Telemetry Strip
                             HomeSystemStatusStrip(
                                 isConnected = telemetry.isConnected,
                                 isAiReady = viewModel.isGeminiReady,
@@ -607,93 +574,15 @@ fun MainDashboardScreen(viewModel: JarvisViewModel) {
                             )
                         }
 
-                        // Floating Quick Action Buttons: Focus Mode & Save Idea
-                        Column(
-                            modifier = Modifier
-                                .align(Alignment.BottomEnd)
-                                .padding(end = 16.dp, bottom = 48.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                            horizontalAlignment = Alignment.End
-                        ) {
-                            // 10-Minute Focus Mode Floating Button
-                            Row(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(
-                                        if (focusActive) QuantumGold.copy(alpha = 0.25f)
-                                        else tokens.surfaceBg.copy(alpha = 0.92f)
-                                    )
-                                    .border(
-                                        1.dp,
-                                        if (focusActive) QuantumGold else tokens.accent.copy(alpha = 0.45f),
-                                        RoundedCornerShape(12.dp)
-                                    )
-                                    .clickable { triggerFocusTimer() }
-                                    .padding(horizontal = 12.dp, vertical = 8.dp)
-                                    .testTag("float_focus_timer_btn"),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Alarm,
-                                    contentDescription = "Focus Mode Timer",
-                                    tint = if (focusActive) QuantumGold else tokens.accentBright,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Text(
-                                    text = if (focusActive) {
-                                        val m = focusSecondsLeft / 60
-                                        val s = focusSecondsLeft % 60
-                                        "FOCUS: $m:${if (s < 10) "0" else ""}$s"
-                                    } else "10m Focus",
-                                    color = if (focusActive) QuantumGold else tokens.accentBright,
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    fontFamily = FontFamily.Monospace
-                                )
-                            }
-
-                            // Save Current Idea Floating Button
-                            Row(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(tokens.surfaceBg.copy(alpha = 0.92f))
-                                    .border(
-                                        1.dp,
-                                        SynapticSpark.copy(alpha = 0.45f),
-                                        RoundedCornerShape(12.dp)
-                                    )
-                                    .clickable { triggerSaveIdea() }
-                                    .padding(horizontal = 12.dp, vertical = 8.dp)
-                                    .testTag("float_save_idea_btn"),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.AutoAwesome,
-                                    contentDescription = "Save Idea",
-                                    tint = SynapticSpark,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Text(
-                                    text = "Save Idea",
-                                    color = SynapticSpark,
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    fontFamily = FontFamily.Monospace
-                                )
-                            }
-                        }
-
                         // Floating Action Toast Banner
                         if (actionToast != null) {
                             Box(
                                 modifier = Modifier
                                     .align(Alignment.TopCenter)
-                                    .padding(top = 8.dp)
+                                    .padding(top = 8.dp, start = 16.dp, end = 16.dp)
                                     .clip(RoundedCornerShape(10.dp))
-                                    .background(tokens.glassBg.copy(alpha = 0.95f))
-                                    .border(1.dp, tokens.accent.copy(alpha = 0.6f), RoundedCornerShape(10.dp))
+                                    .background(tokens.glassBg.copy(alpha = 0.96f))
+                                    .border(1.dp, tokens.accent.copy(alpha = 0.65f), RoundedCornerShape(10.dp))
                                     .padding(horizontal = 14.dp, vertical = 8.dp)
                                     .testTag("action_toast_banner")
                             ) {
@@ -712,12 +601,18 @@ fun MainDashboardScreen(viewModel: JarvisViewModel) {
                                         color = tokens.textPrimary,
                                         fontSize = 11.5.sp,
                                         fontWeight = FontWeight.Medium,
-                                        fontFamily = FontFamily.Monospace
+                                        fontFamily = JetBrainsMonoFontFamily
                                     )
                                 }
                             }
                         }
                     }
+
+                    // 7. Fixed 5-Tab Bottom Navigation Bar (HOME | CHAT | VOICE | PLAYER | TASKS)
+                    HomeHudBottomNavBar(
+                        currentScreen = ScreenDestination.DASHBOARD,
+                        onNavigate = { dest -> viewModel.navigateTo(dest) }
+                    )
                 }
             }
         }
@@ -854,172 +749,12 @@ fun MainDashboardScreen(viewModel: JarvisViewModel) {
 }
 
 @Composable
-private fun HomeMinimalHeader(
-    isConnected: Boolean,
-    isAiReady: Boolean,
-    userInitials: String = "AM",
-    onOpenDrawer: () -> Unit,
-    onOpenPhoneBridge: () -> Unit,
-    onOpenSettings: () -> Unit,
-    onOpenProfile: () -> Unit
-) {
-    val tokens = LocalJarvisTokens.current
-    val dotColor = when {
-        !isConnected -> AlertCrimson
-        isAiReady -> SentinelEmerald
-        else -> QuantumGold
-    }
-    val statusText = when {
-        !isConnected -> "Offline"
-        isAiReady -> "System Online"
-        else -> "Standby"
-    }
-
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 10.dp)
-            .testTag("home_minimal_header"),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween
-    ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            IconButton(
-                onClick = onOpenDrawer,
-                modifier = Modifier
-                    .size(48.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(tokens.glassBg.copy(alpha = 0.7f))
-                    .border(1.dp, tokens.glassBorder, RoundedCornerShape(12.dp))
-                    .testTag("header_menu_button")
-            ) {
-                Icon(
-                    imageVector = Icons.Default.Menu,
-                    contentDescription = "Open navigation menu",
-                    tint = tokens.accentBright
-                )
-            }
-
-            Row(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(999.dp))
-                    .background(dotColor.copy(alpha = 0.12f))
-                    .border(1.dp, dotColor.copy(alpha = 0.45f), RoundedCornerShape(999.dp))
-                    .padding(horizontal = 10.dp, vertical = 6.dp)
-                    .testTag("home_connection_pill"),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(7.dp)
-                        .background(dotColor, CircleShape)
-                )
-                Text(
-                    text = statusText,
-                    color = dotColor,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-        }
-
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(
-                text = buildAnnotatedString {
-                    withStyle(SpanStyle(color = tokens.textPrimary)) { append("AM ") }
-                    withStyle(SpanStyle(color = tokens.accentBright)) { append("AI") }
-                },
-                fontSize = 20.sp,
-                fontWeight = FontWeight.Black,
-                letterSpacing = 2.5.sp
-            )
-            Text(
-                text = "COSMIC INTELLIGENCE",
-                color = tokens.textMuted,
-                fontSize = 8.5.sp,
-                fontWeight = FontWeight.Bold,
-                fontFamily = FontFamily.Monospace,
-                letterSpacing = 1.6.sp
-            )
-        }
-
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            IconButton(
-                onClick = onOpenPhoneBridge,
-                modifier = Modifier
-                    .size(48.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(tokens.glassBg.copy(alpha = 0.7f))
-                    .border(1.dp, tokens.glassBorder, RoundedCornerShape(12.dp))
-                    .testTag("home_phone_bridge_shortcut")
-            ) {
-                Icon(
-                    imageVector = Icons.Default.Smartphone,
-                    contentDescription = "Connect Phone",
-                    tint = tokens.accentBright,
-                    modifier = Modifier.size(20.dp)
-                )
-            }
-            IconButton(
-                onClick = onOpenSettings,
-                modifier = Modifier
-                    .size(48.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(tokens.glassBg.copy(alpha = 0.7f))
-                    .border(1.dp, tokens.glassBorder, RoundedCornerShape(12.dp))
-                    .testTag("home_settings_shortcut")
-            ) {
-                Icon(
-                    imageVector = Icons.Default.Settings,
-                    contentDescription = "Settings",
-                    tint = tokens.textPrimary,
-                    modifier = Modifier.size(20.dp)
-                )
-            }
-            IconButton(
-                onClick = onOpenProfile,
-                modifier = Modifier
-                    .size(48.dp)
-                    .clip(CircleShape)
-                    .background(tokens.accent.copy(alpha = 0.16f))
-                    .border(1.dp, tokens.accentBright.copy(alpha = 0.45f), CircleShape)
-                    .testTag("home_profile_btn")
-            ) {
-                if (userInitials != "AM") {
-                    Text(
-                        text = userInitials,
-                        color = tokens.accentBright,
-                        fontFamily = FontFamily.Monospace,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 12.sp
-                    )
-                } else {
-                    Icon(
-                        imageVector = Icons.Default.Person,
-                        contentDescription = "User Info",
-                        tint = tokens.accentBright,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
 private fun CentralReactorView(
     coreVisualMode: CoreVisualMode,
     sharedAiState: SharedAiState,
     audioLevel: Float,
+    reducedMotion: Boolean,
+    hasError: Boolean,
     onCoreTap: () -> Unit,
     onSectorSelected: (ScreenDestination) -> Unit
 ) {
@@ -1028,6 +763,7 @@ private fun CentralReactorView(
             sharedAiState = sharedAiState,
             audioPulse = audioLevel,
             modifier = Modifier.fillMaxSize(),
+            reducedMotion = reducedMotion,
             onCoreTap = onCoreTap
         )
     } else {
@@ -1035,142 +771,11 @@ private fun CentralReactorView(
             sharedAiState = sharedAiState,
             audioPulse = audioLevel,
             modifier = Modifier.fillMaxSize(),
+            reducedMotion = reducedMotion,
+            hasError = hasError,
             onSectorSelected = { dest, _ -> onSectorSelected(dest) },
             onCoreTap = onCoreTap
         )
-    }
-}
-
-@Composable
-private fun HomeGreetingCallout(
-    greetingLine: String,
-    modifier: Modifier = Modifier
-) {
-    val tokens = LocalJarvisTokens.current
-    Column(
-        modifier = modifier
-            .clip(RoundedCornerShape(18.dp))
-            .background(tokens.glassBg.copy(alpha = 0.84f))
-            .border(1.dp, tokens.accentBright.copy(alpha = 0.42f), RoundedCornerShape(18.dp))
-            .padding(horizontal = 18.dp, vertical = 14.dp)
-            .testTag("home_greeting_card"),
-        verticalArrangement = Arrangement.spacedBy(4.dp)
-    ) {
-        Text(
-            text = buildAnnotatedString {
-                withStyle(SpanStyle(color = tokens.textPrimary)) { append("$greetingLine ") }
-                withStyle(SpanStyle(color = tokens.accentBright)) { append("Sir.") }
-            },
-            fontSize = 21.sp,
-            fontWeight = FontWeight.Bold
-        )
-        Text(
-            text = "I am AM AI.\nHow can I help you today?",
-            color = tokens.textPrimary.copy(alpha = 0.88f),
-            fontSize = 13.5.sp,
-            lineHeight = 19.sp
-        )
-    }
-}
-
-@Composable
-private fun VoiceActivationPillRow(
-    isListening: Boolean,
-    isSpeaking: Boolean,
-    sharedAiState: SharedAiState,
-    audioLevel: Float,
-    onActivateOrStop: () -> Unit
-) {
-    val tokens = LocalJarvisTokens.current
-    val activeTint = when {
-        isListening -> SentinelEmerald
-        isSpeaking -> AtmosphericVioletGlow
-        sharedAiState == SharedAiState.THINKING -> QuantumGold
-        else -> tokens.accentBright
-    }
-    val label = when {
-        isListening -> "Listening... Tap to Stop"
-        isSpeaking -> "Speaking... Tap to Stop"
-        sharedAiState == SharedAiState.THINKING -> "Processing..."
-        else -> "Activate Voice"
-    }
-
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .widthIn(max = 520.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.Center
-    ) {
-        EqualizerBars(
-            active = isListening || isSpeaking,
-            audioLevel = audioLevel,
-            tint = activeTint
-        )
-
-        Spacer(modifier = Modifier.width(10.dp))
-
-        Row(
-            modifier = Modifier
-                .defaultMinSize(minHeight = 48.dp)
-                .clip(RoundedCornerShape(999.dp))
-                .background(activeTint.copy(alpha = if (isListening || isSpeaking) 0.24f else 0.14f))
-                .border(1.2.dp, activeTint.copy(alpha = 0.72f), RoundedCornerShape(999.dp))
-                .clickable { onActivateOrStop() }
-                .padding(horizontal = 20.dp, vertical = 12.dp)
-                .testTag("talk_to_jarvis_button"),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Icon(
-                imageVector = if (isListening || isSpeaking) Icons.Default.Stop else Icons.Default.Mic,
-                contentDescription = label,
-                tint = activeTint,
-                modifier = Modifier.size(18.dp)
-            )
-            Text(
-                text = label,
-                color = tokens.textPrimary,
-                fontSize = 13.5.sp,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-
-        Spacer(modifier = Modifier.width(10.dp))
-
-        EqualizerBars(
-            active = isListening || isSpeaking,
-            audioLevel = audioLevel,
-            tint = activeTint
-        )
-    }
-}
-
-@Composable
-private fun EqualizerBars(
-    active: Boolean,
-    audioLevel: Float,
-    tint: Color
-) {
-    val heights = remember(active, audioLevel) {
-        val base = listOf(0.28f, 0.52f, 0.85f, 0.62f, 0.36f)
-        if (!active) base else base.map { (it * (0.55f + audioLevel.coerceIn(0f, 1f) * 0.9f)).coerceIn(0.25f, 1f) }
-    }
-    Row(
-        horizontalArrangement = Arrangement.spacedBy(3.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        heights.forEach { frac ->
-            Box(
-                modifier = Modifier
-                    .width(2.5.dp)
-                    .height((22 * frac).dp)
-                    .clip(RoundedCornerShape(99.dp))
-                    .background(tint.copy(alpha = if (active) 0.9f else 0.42f))
-            )
-        }
     }
 }
 
@@ -1339,7 +944,7 @@ private fun CentralHomeChatComposer(
                     .size(48.dp)
                     .clip(CircleShape)
                     .background(
-                        if (canSend) tokens.accentBright else tokens.accent.copy(alpha = 0.2f)
+                        if (canSend) tokens.accent else tokens.accent.copy(alpha = 0.2f)
                     )
                     .testTag("home_chat_send_btn")
             ) {
@@ -1374,8 +979,8 @@ private fun HomeQuickAccessShortcuts(
     val items = listOf(
         HomeShortcutEntry("AM Player", Icons.Default.PlayArrow, Color(0xFFEF4444), "shortcut_am_player", onOpenAmPlayer),
         HomeShortcutEntry("Browser", Icons.Default.Public, tokens.accentBright, "shortcut_browser", onOpenBrowser),
-        HomeShortcutEntry("Memory", Icons.Default.Memory, AtmosphericVioletGlow, "shortcut_memory", onOpenMemory),
-        HomeShortcutEntry("Tasks & Notes", Icons.Default.TaskAlt, SentinelEmerald, "shortcut_tasks_notes", onOpenTasks)
+        HomeShortcutEntry("Memory", Icons.Default.Memory, tokens.violetAccent, "shortcut_memory", onOpenMemory),
+        HomeShortcutEntry("Tasks & Notes", Icons.Default.TaskAlt, tokens.onlineGreen, "shortcut_tasks_notes", onOpenTasks)
     )
 
     Column(
@@ -1397,7 +1002,7 @@ private fun HomeQuickAccessShortcuts(
                             .weight(1f)
                             .defaultMinSize(minHeight = 68.dp)
                             .clip(RoundedCornerShape(14.dp))
-                            .background(tokens.glassBg.copy(alpha = 0.78f))
+                            .background(tokens.glassBg.copy(alpha = 0.82f))
                             .border(1.dp, tokens.glassBorder, RoundedCornerShape(14.dp))
                             .clickable { entry.onClick() }
                             .padding(horizontal = 10.dp, vertical = 12.dp)
@@ -1414,8 +1019,9 @@ private fun HomeQuickAccessShortcuts(
                         Text(
                             text = entry.label,
                             color = tokens.textPrimary,
+                            fontFamily = Exo2FontFamily,
                             fontSize = 12.sp,
-                            fontWeight = FontWeight.Medium,
+                            fontWeight = FontWeight.SemiBold,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )

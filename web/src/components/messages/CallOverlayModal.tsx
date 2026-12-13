@@ -86,42 +86,78 @@ export const CallOverlayModal: React.FC<CallOverlayModalProps> = ({
 
   // Incoming call notification banner
   if (!activeCall && incomingCall) {
+    const callerInitials =
+      (incomingCall.callerName || 'AM').trim().slice(0, 2).toUpperCase() || 'AM';
+
     return (
       <div
         data-testid="incoming-call-banner"
-        className="fixed top-4 right-4 z-[70] w-[calc(100%-2rem)] max-w-sm rounded-2xl bg-[#06112B]/95 border border-[#38BDF8]/65 shadow-[0_10px_40px_rgba(29,122,252,0.35)] p-4 flex items-center justify-between gap-3 backdrop-blur-xl"
+        className="fixed top-4 right-4 z-[70] w-[calc(100%-2rem)] max-w-sm rounded-2xl bg-[#06112B]/95 border border-[#38BDF8]/65 am-call-ring-glow p-4 flex items-center justify-between gap-3 backdrop-blur-xl overflow-visible"
       >
-        <div className="min-w-0">
-          <p className="text-[10px] font-bold uppercase tracking-widest text-[#38BDF8]">
-            Incoming AM AI {incomingCall.callType === 'VIDEO' ? 'Video' : 'Voice'} Call
-          </p>
-          <p className="text-sm font-bold text-white truncate mt-0.5">
-            {incomingCall.callerName}
-          </p>
+        <div className="flex items-center gap-3.5 min-w-0">
+          <div
+            data-testid="incoming-call-pulse-waves"
+            className="relative w-12 h-12 shrink-0 flex items-center justify-center"
+            aria-hidden="true"
+          >
+            <span className="am-call-pulse-wave pointer-events-none absolute inset-0 rounded-full border-2 border-[#38BDF8]/75 bg-[#38BDF8]/15" />
+            <span className="am-call-pulse-wave-delay-1 pointer-events-none absolute inset-0 rounded-full border border-[#1D7AFC]/70 bg-[#1D7AFC]/10" />
+            <span className="am-call-pulse-wave-delay-2 pointer-events-none absolute inset-0 rounded-full border border-[#7C3AED]/65 bg-[#7C3AED]/10" />
+            <div className="relative z-10 w-12 h-12 rounded-full p-[2px] bg-gradient-to-tr from-[#38BDF8] via-[#1D7AFC] to-[#7C3AED] shadow-[0_0_18px_rgba(56,189,248,0.45)]">
+              <div className="w-full h-full rounded-full bg-[#06112B] flex items-center justify-center text-sm font-extrabold text-slate-50">
+                {callerInitials}
+              </div>
+            </div>
+          </div>
+          <div className="min-w-0">
+            <div className="flex items-center gap-1.5">
+              <span className="w-2 h-2 rounded-full bg-[#38BDF8] animate-pulse shrink-0" />
+              <p className="text-[10px] font-bold uppercase tracking-widest text-[#38BDF8] truncate">
+                Incoming AM AI {incomingCall.callType === 'VIDEO' ? 'Video' : 'Voice'} Call
+              </p>
+            </div>
+            <p className="text-sm font-bold text-slate-50 truncate mt-0.5">
+              {incomingCall.callerName}
+            </p>
+            <p className="text-[11px] text-slate-300 font-mono-hud mt-0.5">
+              Ringing...
+            </p>
+          </div>
         </div>
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex items-center gap-2.5 shrink-0">
           <button
             type="button"
             data-testid="decline-call-btn"
             onClick={() => onDeclineIncoming(incomingCall)}
-            className="w-11 h-11 rounded-full bg-rose-500 hover:bg-rose-400 text-white flex items-center justify-center cursor-pointer"
+            className="w-11 h-11 rounded-full bg-rose-500 hover:bg-rose-400 text-slate-50 flex items-center justify-center cursor-pointer transition-transform active:scale-95"
             aria-label="Decline call"
           >
             <PhoneOff className="w-5 h-5" />
           </button>
-          <button
-            type="button"
-            data-testid="accept-call-btn"
-            onClick={() => onAcceptIncoming(incomingCall)}
-            className="w-11 h-11 rounded-full bg-gradient-to-r from-[#0099FF] to-[#7C3AED] hover:opacity-95 text-white flex items-center justify-center cursor-pointer animate-pulse shadow-[0_0_20px_rgba(56,189,248,0.5)]"
-            aria-label="Accept call"
-          >
-            {incomingCall.callType === 'VIDEO' ? (
-              <Video className="w-5 h-5" />
-            ) : (
-              <Phone className="w-5 h-5" />
-            )}
-          </button>
+          <div className="relative flex items-center justify-center">
+            <span
+              data-testid="incoming-accept-pulse-ring"
+              aria-hidden="true"
+              className="am-call-pulse-wave pointer-events-none absolute inset-0 rounded-full border-2 border-[#38BDF8]/70 bg-[#1D7AFC]/20"
+            />
+            <span
+              aria-hidden="true"
+              className="am-call-pulse-wave-delay-1 pointer-events-none absolute inset-0 rounded-full border border-[#7C3AED]/60"
+            />
+            <button
+              type="button"
+              data-testid="accept-call-btn"
+              onClick={() => onAcceptIncoming(incomingCall)}
+              className="relative z-10 w-11 h-11 rounded-full bg-gradient-to-r from-[#0099FF] to-[#7C3AED] hover:opacity-95 text-slate-50 flex items-center justify-center cursor-pointer shadow-[0_0_20px_rgba(56,189,248,0.5)] transition-transform active:scale-95"
+              aria-label="Accept call"
+            >
+              {incomingCall.callType === 'VIDEO' ? (
+                <Video className="w-5 h-5" />
+              ) : (
+                <Phone className="w-5 h-5" />
+              )}
+            </button>
+          </div>
         </div>
       </div>
     );

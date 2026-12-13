@@ -133,3 +133,25 @@ test('Web ChatThreadPane configures subtle directional Framer Motion spring entr
   assert.match(src, /transformOrigin:\s*isMine\s*\?\s*'bottom right'\s*:\s*'bottom left'/);
   assert.match(src, /x:\s*isMine\s*\?\s*12\s*:\s*-12/);
 });
+
+test('Web CallOverlayModal and index.css define incoming WebRTC call pulse wave animations and respect reduced motion', () => {
+  const webRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+  const modalSrc = fs.readFileSync(path.resolve(webRoot, 'src/components/messages/CallOverlayModal.tsx'), 'utf8');
+  const cssSrc = fs.readFileSync(path.resolve(webRoot, 'src/styles/index.css'), 'utf8');
+
+  assert.match(modalSrc, /data-testid="incoming-call-banner"/);
+  assert.match(modalSrc, /data-testid="incoming-call-pulse-waves"/);
+  assert.match(modalSrc, /data-testid="incoming-accept-pulse-ring"/);
+  assert.match(modalSrc, /am-call-pulse-wave/);
+  assert.match(modalSrc, /am-call-pulse-wave-delay-1/);
+  assert.match(modalSrc, /am-call-pulse-wave-delay-2/);
+  assert.match(modalSrc, /am-call-ring-glow/);
+
+  assert.match(cssSrc, /@keyframes am-call-pulse-wave/);
+  assert.match(cssSrc, /@keyframes am-call-ring-glow/);
+  assert.match(cssSrc, /\.reduced-motion\s+\.am-call-pulse-wave/);
+  assert.match(cssSrc, /\.power-saving\s+\.am-call-pulse-wave/);
+  assert.match(cssSrc, /\[data-reduced-motion='true'\]\s+\.am-call-pulse-wave/);
+  assert.match(cssSrc, /\[data-power-saving='true'\]\s+\.am-call-pulse-wave/);
+});
+

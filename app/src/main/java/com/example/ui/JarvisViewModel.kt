@@ -261,6 +261,7 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
 
     private val _pendingPowerSaving = MutableStateFlow<Boolean?>(null)
     private val _pendingReducedMotion = MutableStateFlow<Boolean?>(null)
+    private val _pendingCoreVisualMode = MutableStateFlow<CoreVisualMode?>(null)
     private val _pendingQuickActions = MutableStateFlow<List<QuickCommandAction>?>(null)
 
     private val _userPreferences = MutableStateFlow(JarvisUserPreferences())
@@ -283,6 +284,7 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
                 _userPreferences.value = stored.copy(
                     powerSaving = _pendingPowerSaving.value ?: stored.powerSaving,
                     reducedMotion = _pendingReducedMotion.value ?: stored.reducedMotion,
+                    coreVisualMode = _pendingCoreVisualMode.value ?: stored.coreVisualMode,
                     quickActions = _pendingQuickActions.value ?: stored.quickActions
                 )
             }
@@ -1512,7 +1514,14 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun updateCoreVisualMode(mode: CoreVisualMode) {
-        viewModelScope.launch { preferencesRepo.setCoreVisualMode(mode) }
+        _pendingCoreVisualMode.value = mode
+        _userPreferences.value = _userPreferences.value.copy(coreVisualMode = mode)
+        viewModelScope.launch {
+            preferencesRepo.setCoreVisualMode(mode)
+            if (_pendingCoreVisualMode.value == mode) {
+                _pendingCoreVisualMode.value = null
+            }
+        }
     }
 
     fun updatePowerSaving(enabled: Boolean) {
