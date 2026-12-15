@@ -131,6 +131,7 @@ interface SubsystemNavItem {
 }
 
 const SUBSYSTEM_ITEMS: SubsystemNavItem[] = [
+  { id: 'decision_center', label: 'Decision Center', icon: CheckSquare },
   { id: 'phone_bridge', label: 'Connect Phone', icon: Smartphone },
   { id: 'openjarvis', label: 'OpenJarvis Core', icon: Cpu },
   { id: 'brain_center', label: 'Multi-AI Brain', icon: Database },

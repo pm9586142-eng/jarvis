@@ -242,6 +242,7 @@ import { PhoneConnectView } from './views/PhoneConnectView';
 import { PluginsView } from './views/PluginsView';
 import { ProductivityView } from './views/ProductivityView';
 import { ProfileView } from './views/ProfileView';
+import { DecisionCenterView } from './views/DecisionCenterView';
 const ResearchStudioView = React.lazy(() =>
   import('./views/ResearchStudioView').then((m) => ({ default: m.ResearchStudioView }))
 );
@@ -309,6 +310,10 @@ const SCREEN_META: Record<Exclude<ScreenId, 'opening'>, { title: string; subtitl
     title: 'AM AI MESSAGES',
     subtitle: 'Real-Time Internet Messaging • Voice Notes, Groups & Live Calls',
   },
+  decision_center: {
+    title: 'DECISION CENTER',
+    subtitle: 'Gemini Decision 1 — Fast Calibrated Yes/No Checks, Categorization & Rubric Scoring',
+  },
   profile: {
     title: 'USER INFO • PROFILE',
     subtitle: 'Display Name, Email, Joined Date, Linked Accounts & Security',
@@ -340,6 +345,7 @@ const VALID_SCREENS = new Set<ScreenId>([
   'openjarvis',
   'phone_bridge',
   'messages',
+  'decision_center',
   'profile',
   'settings',
 ]);
@@ -6475,6 +6481,14 @@ export const App: React.FC = () => {
                 }}
               />
             </Suspense>
+          )}
+
+          {activeScreen === 'decision_center' && (
+            <DecisionCenterView
+              onOpenMobileMenu={() => setMobileMenuOpen(true)}
+              accentColor="#00E5FF"
+              accentBright="#70F5FF"
+            />
           )}
 
           {activeScreen === 'profile' && (

@@ -3774,6 +3774,55 @@ expressApp.get('/api/video/interactions/:id', async (req, res) => {
     })
   );
 
+  // Gemini Decision 1 Decisions API Evaluation Endpoint
+  expressApp.post('/api/decisions/evaluate', async (req, res) => {
+    const { input, questions } = req.body || {};
+    if (!input) {
+      return res.status(400).json({ code: 'INVALID_REQUEST', error: 'Input context is required.' });
+    }
+    if (!questions || typeof questions !== 'object' || Object.keys(questions).length === 0) {
+      return res.status(400).json({ code: 'INVALID_REQUEST', error: 'At least one decision question is required.' });
+    }
+
+    const apiKey = (process.env.GEMINI_API_KEY || '').trim();
+    if (!apiKey || apiKey === 'MY_GEMINI_API_KEY' || apiKey === 'your_api_key_here') {
+      return res.status(424).json({
+        code: 'MISSING_API_KEY',
+        error: 'GEMINI_API_KEY is not configured on the server. Add GEMINI_API_KEY to use Gemini Decision 1.',
+      });
+    }
+
+    try {
+      const ai = new GoogleGenAI({
+        apiKey,
+        apiVersion: 'v1beta',
+        httpOptions: {
+          headers: {
+            'User-Agent': 'aistudio-build',
+          },
+        },
+      });
+
+      const response = await ai.decisions.create({
+        model: 'gemini-decision-1',
+        input,
+        questions,
+      });
+
+      return res.status(200).json({
+        ok: true,
+        decisions: response,
+        timestamp: new Date().toISOString(),
+      });
+    } catch (err) {
+      console.error('Gemini Decisions API Error:', err);
+      return res.status(500).json({
+        code: 'DECISIONS_API_ERROR',
+        error: err?.message || 'Failed to evaluate decisions via Gemini Decision 1.',
+      });
+    }
+  });
+
   // Shared Memory Backup Export & Validated Import convenience routes (/api/memories/export|import)
   expressApp.get('/api/memories/export', (req, res) => {
     const namespace = resolveRequestNamespace(req);
