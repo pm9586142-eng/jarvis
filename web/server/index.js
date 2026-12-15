@@ -75,7 +75,7 @@ import { createLocalMdnsAdvertiser, getLocalNetworkInfo } from './localDiscovery
 import { createApkDistributionService } from './apkDistribution.js';
 import { createAuthService } from './authService.js';
 import { createMessagingRouter } from './messagingRoutes.js';
-import { createMapsRouter } from './mapsRoutes.js';
+import { setupGeminiLiveProxy } from './geminiLiveProxy.js';
 import {
   getSanitizedConfig,
   listConfigHistory,
@@ -4809,13 +4809,7 @@ expressApp.get('/api/video/interactions/:id', async (req, res) => {
     })
   );
 
-  expressApp.use(
-    '/api/maps',
-    createMapsRouter({
-      env: process.env,
-      fetchImpl: options.fetchImpl || fetch,
-    })
-  );
+
 
   // Avoid 404 console noise for browser default /favicon.ico requests
   expressApp.get('/favicon.ico', (_req, res) => {
@@ -4924,6 +4918,8 @@ function startServerOnce() {
       `JARVIS Cosmic Server listening on http://${HOST}:${PORT} (PID ${process.pid}, SPA bundle: ${distReady ? 'ready' : 'api-only'}, LAN: ${netInfo.primaryUrl || 'none'}, mDNS: ${activeMdnsAdvertiser?.isActive() ? 'active' : 'standby'})`
     );
   });
+
+  setupGeminiLiveProxy(server);
 
   // Match reverse proxy keep-alive & long-running SSE/Lyria stream timeouts
   server.keepAliveTimeout = 65_000;

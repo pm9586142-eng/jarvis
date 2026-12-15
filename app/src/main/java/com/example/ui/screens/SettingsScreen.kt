@@ -4,7 +4,12 @@ import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -489,16 +494,38 @@ fun SettingsScreen(viewModel: JarvisViewModel) {
                     ) {
                         HudThemePreset.entries.forEach { preset ->
                             val selected = prefs.hudThemePreset == preset
+                            val springScale by animateFloatAsState(
+                                targetValue = if (selected) 1.05f else 1.0f,
+                                animationSpec = spring(
+                                    dampingRatio = Spring.DampingRatioMediumBouncy,
+                                    stiffness = Spring.StiffnessMediumLow
+                                ),
+                                label = "settings_preset_scale_${preset.id}"
+                            )
+                            val animatedPillBg by animateColorAsState(
+                                targetValue = if (selected) preset.primaryColor.copy(alpha = 0.22f) else tokens.glassBg,
+                                animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow),
+                                label = "settings_preset_bg_${preset.id}"
+                            )
+                            val animatedBorderColor by animateColorAsState(
+                                targetValue = if (selected) preset.primaryColor else tokens.glassBorder,
+                                animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow),
+                                label = "settings_preset_border_${preset.id}"
+                            )
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 modifier = Modifier
+                                    .graphicsLayer {
+                                        scaleX = springScale
+                                        scaleY = springScale
+                                    }
                                     .defaultMinSize(minHeight = 48.dp)
                                     .clip(RoundedCornerShape(10.dp))
-                                    .background(if (selected) preset.primaryColor.copy(alpha = 0.18f) else tokens.glassBg)
+                                    .background(animatedPillBg)
                                     .border(
                                         1.5.dp,
-                                        if (selected) preset.primaryColor else tokens.glassBorder,
+                                        animatedBorderColor,
                                         RoundedCornerShape(10.dp)
                                     )
                                     .clickable { viewModel.updateHudThemePreset(preset) }
@@ -1106,9 +1133,26 @@ fun SettingsScreen(viewModel: JarvisViewModel) {
                     ) {
                         JarvisAccentTheme.entries.forEach { themeOption ->
                             val selected = prefs.accentTheme == themeOption
+                            val springScale by animateFloatAsState(
+                                targetValue = if (selected) 1.12f else 1.0f,
+                                animationSpec = spring(
+                                    dampingRatio = Spring.DampingRatioMediumBouncy,
+                                    stiffness = Spring.StiffnessMediumLow
+                                ),
+                                label = "settings_accent_scale_${themeOption.key}"
+                            )
+                            val animatedBorderColor by animateColorAsState(
+                                targetValue = if (selected) tokens.textPrimary else tokens.glassBorder,
+                                animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow),
+                                label = "settings_accent_border_${themeOption.key}"
+                            )
                             Column(
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 modifier = Modifier
+                                    .graphicsLayer {
+                                        scaleX = springScale
+                                        scaleY = springScale
+                                    }
                                     .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                                     .clip(RoundedCornerShape(10.dp))
                                     .clickable { viewModel.updateAccentTheme(themeOption) }
@@ -1121,7 +1165,7 @@ fun SettingsScreen(viewModel: JarvisViewModel) {
                                         .background(themeOption.primary, CircleShape)
                                         .border(
                                             width = if (selected) 2.5.dp else 1.dp,
-                                            color = if (selected) tokens.textPrimary else tokens.glassBorder,
+                                            color = animatedBorderColor,
                                             shape = CircleShape
                                         ),
                                     contentAlignment = Alignment.Center

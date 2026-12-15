@@ -1,11 +1,16 @@
 package com.example.ui.components
 
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -308,14 +313,36 @@ fun CosmicHudThemeAndLayoutBar(
         ) {
             HudThemePreset.entries.forEach { preset ->
                 val selected = preset == currentPreset
+                val springScale by animateFloatAsState(
+                    targetValue = if (selected) 1.05f else 1.0f,
+                    animationSpec = spring(
+                        dampingRatio = Spring.DampingRatioMediumBouncy,
+                        stiffness = Spring.StiffnessMediumLow
+                    ),
+                    label = "hud_preset_scale_${preset.id}"
+                )
+                val animatedPillBg by animateColorAsState(
+                    targetValue = if (selected) tokens.accent.copy(alpha = 0.24f) else tokens.surfaceBg,
+                    animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow),
+                    label = "hud_preset_bg_${preset.id}"
+                )
+                val animatedBorderColor by animateColorAsState(
+                    targetValue = if (selected) tokens.accentBright else tokens.glassBorder,
+                    animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow),
+                    label = "hud_preset_border_${preset.id}"
+                )
                 Row(
                     modifier = Modifier
+                        .graphicsLayer {
+                            scaleX = springScale
+                            scaleY = springScale
+                        }
                         .defaultMinSize(minHeight = 36.dp)
                         .clip(RoundedCornerShape(9.dp))
-                        .background(if (selected) tokens.accent.copy(alpha = 0.22f) else tokens.surfaceBg)
+                        .background(animatedPillBg)
                         .border(
                             1.dp,
-                            if (selected) tokens.accentBright else tokens.glassBorder,
+                            animatedBorderColor,
                             RoundedCornerShape(9.dp)
                         )
                         .clickable { onSelectPreset(preset) }
@@ -350,11 +377,33 @@ fun CosmicHudThemeAndLayoutBar(
         ) {
             DashboardLayoutMode.entries.forEach { mode ->
                 val selected = mode == currentLayout
+                val layoutScale by animateFloatAsState(
+                    targetValue = if (selected) 1.04f else 1.0f,
+                    animationSpec = spring(
+                        dampingRatio = Spring.DampingRatioMediumBouncy,
+                        stiffness = Spring.StiffnessMediumLow
+                    ),
+                    label = "layout_scale_${mode.key}"
+                )
+                val animatedBg by animateColorAsState(
+                    targetValue = if (selected) tokens.accent.copy(alpha = 0.2f) else Color.Transparent,
+                    animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow),
+                    label = "layout_bg_${mode.key}"
+                )
+                val animatedBorder by animateColorAsState(
+                    targetValue = if (selected) tokens.accent else tokens.glassBorder,
+                    animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow),
+                    label = "layout_border_${mode.key}"
+                )
                 Box(
                     modifier = Modifier
+                        .graphicsLayer {
+                            scaleX = layoutScale
+                            scaleY = layoutScale
+                        }
                         .clip(RoundedCornerShape(8.dp))
-                        .background(if (selected) tokens.accent.copy(alpha = 0.2f) else Color.Transparent)
-                        .border(1.dp, if (selected) tokens.accent else tokens.glassBorder, RoundedCornerShape(8.dp))
+                        .background(animatedBg)
+                        .border(1.dp, animatedBorder, RoundedCornerShape(8.dp))
                         .clickable { onSelectLayout(mode) }
                         .padding(horizontal = 9.dp, vertical = 5.dp)
                         .testTag("layout_mode_${mode.key.lowercase()}")
@@ -373,11 +422,33 @@ fun CosmicHudThemeAndLayoutBar(
 
             CoreVisualMode.entries.forEach { core ->
                 val selected = core == currentCoreMode
+                val coreScale by animateFloatAsState(
+                    targetValue = if (selected) 1.04f else 1.0f,
+                    animationSpec = spring(
+                        dampingRatio = Spring.DampingRatioMediumBouncy,
+                        stiffness = Spring.StiffnessMediumLow
+                    ),
+                    label = "core_visual_scale_${core.key}"
+                )
+                val animatedCoreBg by animateColorAsState(
+                    targetValue = if (selected) QuantumGold.copy(alpha = 0.18f) else Color.Transparent,
+                    animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow),
+                    label = "core_visual_bg_${core.key}"
+                )
+                val animatedCoreBorder by animateColorAsState(
+                    targetValue = if (selected) QuantumGold else tokens.glassBorder,
+                    animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow),
+                    label = "core_visual_border_${core.key}"
+                )
                 Box(
                     modifier = Modifier
+                        .graphicsLayer {
+                            scaleX = coreScale
+                            scaleY = coreScale
+                        }
                         .clip(RoundedCornerShape(8.dp))
-                        .background(if (selected) QuantumGold.copy(alpha = 0.18f) else Color.Transparent)
-                        .border(1.dp, if (selected) QuantumGold else tokens.glassBorder, RoundedCornerShape(8.dp))
+                        .background(animatedCoreBg)
+                        .border(1.dp, animatedCoreBorder, RoundedCornerShape(8.dp))
                         .clickable { onSelectCoreMode(core) }
                         .padding(horizontal = 9.dp, vertical = 5.dp)
                         .testTag("core_visual_${core.key}")

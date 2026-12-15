@@ -43,7 +43,6 @@ googleid = "1.1.1"
 workRuntime = "2.10.1"
 reorderable = "3.1.0"
 streamWebrtc = "1.3.10"
-mapsCompose = "6.2.1"
 
 
 [libraries]
@@ -104,7 +103,6 @@ googleid = { group = "com.google.android.libraries.identity.googleid", name = "g
 androidx-work-runtime-ktx = { group = "androidx.work", name = "work-runtime-ktx", version.ref = "workRuntime" }
 androidx-work-testing = { group = "androidx.work", name = "work-testing", version.ref = "workRuntime" }
 reorderable = { group = "sh.calvin.reorderable", name = "reorderable", version.ref = "reorderable" }
-maps-compose = { group = "com.google.maps.android", name = "maps-compose", version.ref = "mapsCompose" }
 
 
 [plugins]

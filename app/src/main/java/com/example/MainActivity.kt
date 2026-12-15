@@ -18,6 +18,8 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -86,7 +88,6 @@ import com.example.ui.screens.CloudWebWorkspaceScreen
 import com.example.ui.screens.EcosystemDiagnosticsScreen
 import com.example.ui.screens.InsightsScreen
 import com.example.ui.screens.MainDashboardScreen
-import com.example.ui.screens.MapsExplorerScreen
 import com.example.ui.screens.MemoryVaultScreen
 import com.example.ui.screens.MultiAgentScreen
 import com.example.ui.screens.MultiAiControlCenterScreen
@@ -293,7 +294,14 @@ class MainActivity : ComponentActivity() {
                         key(authState.user?.id ?: "signed_out") {
                             Crossfade(
                                 targetState = currentScreen,
-                                animationSpec = tween(if (effectiveReducedMotion) 0 else 400),
+                                animationSpec = if (effectiveReducedMotion) {
+                                    tween(0)
+                                } else {
+                                    spring(
+                                        dampingRatio = Spring.DampingRatioNoBouncy,
+                                        stiffness = Spring.StiffnessMediumLow
+                                    )
+                                },
                                 label = "screen_crossfade"
                             ) { screen ->
                                 when (screen) {
@@ -373,7 +381,7 @@ class MainActivity : ComponentActivity() {
                                     ScreenDestination.SMART_HOME -> SmartHomeScreen(viewModel)
                                     ScreenDestination.VISION_SCANNER -> VisionScannerScreen(viewModel)
                                     ScreenDestination.YOUTUBE_MEDIA -> YouTubeMediaScreen(viewModel)
-                                    ScreenDestination.MAPS_EXPLORER -> MapsExplorerScreen(viewModel)
+                                    ScreenDestination.MAPS_EXPLORER -> MainDashboardScreen(viewModel)
                                     ScreenDestination.INSIGHTS -> InsightsScreen(viewModel)
                                     ScreenDestination.SETTINGS -> SettingsScreen(viewModel)
                                     ScreenDestination.OPEN_JARVIS -> OpenJarvisScreen(viewModel)
