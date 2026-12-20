@@ -248,11 +248,22 @@ export function buildVideoInteractionRequestBody({
 export function extractVideoOutputFromInteraction(interaction) {
   const id = String(interaction?.id || '').trim();
   const status = String(interaction?.status || 'completed').trim().toLowerCase();
-  const isPending = ['in_progress', 'pending', 'processing', 'queued', 'running'].includes(status);
-  const isFailed = ['failed', 'cancelled', 'error'].includes(status);
+  const isPending = [
+    'in_progress',
+    'pending',
+    'processing',
+    'queued',
+    'running',
+    'requires_continuation',
+  ].includes(status);
+  const isFailed = ['failed', 'cancelled', 'error', 'budget_exceeded'].includes(status);
+  const firstArrayErr = Array.isArray(interaction?.errors)
+    ? interaction.errors.find((e) => typeof e?.message === 'string' && e.message.trim())?.message?.trim()
+    : '';
   const errorMessage =
     (typeof interaction?.error?.message === 'string' && interaction.error.message.trim()) ||
     (typeof interaction?.error === 'string' && interaction.error.trim()) ||
+    firstArrayErr ||
     '';
 
   let videoBase64 = '';
@@ -260,9 +271,8 @@ export function extractVideoOutputFromInteraction(interaction) {
   let mimeType = 'video/mp4';
   const notes = [];
 
-  const outputs = Array.isArray(interaction?.outputs) ? interaction.outputs : [];
-  for (const block of outputs) {
-    if (!block || typeof block !== 'object') continue;
+  const collectContentBlock = (block) => {
+    if (!block || typeof block !== 'object') return;
     const blockType = String(block.type || '').trim().toLowerCase();
     if (blockType === 'video') {
       const bMime = block.mime_type || block.mimeType;
@@ -277,7 +287,25 @@ export function extractVideoOutputFromInteraction(interaction) {
         videoUri = bUri.trim();
       }
     } else if (blockType === 'text' && typeof block.text === 'string' && block.text.trim()) {
-      notes.push(block.text.trim());
+      const txt = block.text.trim();
+      if (!notes.includes(txt)) notes.push(txt);
+    }
+  };
+
+  const outputs = Array.isArray(interaction?.outputs) ? interaction.outputs : [];
+  for (const block of outputs) {
+    collectContentBlock(block);
+  }
+
+  const steps = Array.isArray(interaction?.steps) ? interaction.steps : [];
+  for (const step of steps) {
+    if (!step || typeof step !== 'object') continue;
+    const stepType = String(step.type || '').trim().toLowerCase();
+    if (stepType === 'model_output' || !stepType) {
+      const stepContent = Array.isArray(step.content) ? step.content : [];
+      for (const block of stepContent) {
+        collectContentBlock(block);
+      }
     }
   }
 
@@ -3459,6 +3487,99 @@ const resolveVideoGeminiApiKey = () => {
 
 const activeVideoFetch = (...args) => (options.fetchImpl || fetch)(...args);
 
+const getVideoInteractionsSdkClient = (apiKey) => {
+  if (typeof options.geminiClientFactory === 'function') {
+    const customClient = options.geminiClientFactory();
+    if (customClient?.interactions) return customClient;
+  }
+  if (typeof options.fetchImpl === 'function') {
+    return null;
+  }
+  return new GoogleGenAI({
+    apiKey,
+    apiVersion: 'v1beta',
+    httpOptions: {
+      headers: {
+        'User-Agent': 'aistudio-build',
+      },
+    },
+  });
+};
+
+const createVideoInteractionUpstream = async (requestBody, apiKey) => {
+  const sdkClient = getVideoInteractionsSdkClient(apiKey);
+  if (sdkClient) {
+    return runWithGeminiTimeout(
+      sdkClient.interactions.create(requestBody),
+      'Video Interactions Create'
+    );
+  }
+  const abortCtrl = new AbortController();
+  const createRes = await runWithGeminiTimeout(
+    activeVideoFetch(GEMINI_INTERACTIONS_API_URL, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+        'x-goog-api-key': apiKey,
+      },
+      body: JSON.stringify(requestBody),
+      signal: abortCtrl.signal,
+    }),
+    'Video Interactions Create',
+    abortCtrl
+  );
+
+  const createRaw = await createRes.text();
+  let createJson = {};
+  try {
+    createJson = createRaw ? JSON.parse(createRaw) : {};
+  } catch {
+    createJson = {};
+  }
+
+  if (!createRes.ok) {
+    const upstreamMsg =
+      createJson?.error?.message || createJson?.message || `Gemini Interactions API error (${createRes.status})`;
+    const err = new Error(upstreamMsg);
+    err.status = createRes.status;
+    throw err;
+  }
+  return createJson;
+};
+
+const getVideoInteractionUpstream = async (interactionId, apiKey) => {
+  const sdkClient = getVideoInteractionsSdkClient(apiKey);
+  if (sdkClient) {
+    return sdkClient.interactions.get(interactionId);
+  }
+  const pollRes = await activeVideoFetch(
+    `${GEMINI_INTERACTIONS_API_URL}/${encodeURIComponent(interactionId)}`,
+    {
+      method: 'GET',
+      headers: {
+        Accept: 'application/json',
+        'x-goog-api-key': apiKey,
+      },
+    }
+  );
+  const pollRaw = await pollRes.text();
+  let pollJson = {};
+  try {
+    pollJson = pollRaw ? JSON.parse(pollRaw) : {};
+  } catch {
+    pollJson = {};
+  }
+  if (!pollRes.ok) {
+    const upstreamMsg =
+      pollJson?.error?.message || pollJson?.message || `Gemini Interactions poll failed (${pollRes.status})`;
+    const err = new Error(upstreamMsg);
+    err.status = pollRes.status;
+    throw err;
+  }
+  return pollJson;
+};
+
 const resolveExtractedVideoPayload = async (extracted, apiKey) => {
   let videoBase64 = extracted.videoBase64;
   let mimeType = extracted.mimeType || 'video/mp4';
@@ -3539,39 +3660,7 @@ expressApp.post('/api/video/generate', async (req, res) => {
   });
 
   try {
-    const abortCtrl = new AbortController();
-    const createRes = await runWithGeminiTimeout(
-      activeVideoFetch(GEMINI_INTERACTIONS_API_URL, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Accept: 'application/json',
-          'x-goog-api-key': apiKey,
-        },
-        body: JSON.stringify(requestBody),
-        signal: abortCtrl.signal,
-      }),
-      'Video Interactions Create',
-      abortCtrl
-    );
-
-    const createRaw = await createRes.text();
-    let createJson = {};
-    try {
-      createJson = createRaw ? JSON.parse(createRaw) : {};
-    } catch {
-      createJson = {};
-    }
-
-    if (!createRes.ok) {
-      const upstreamMsg =
-        createJson?.error?.message || createJson?.message || `Gemini Interactions API error (${createRes.status})`;
-      const err = new Error(upstreamMsg);
-      err.status = createRes.status;
-      logUpstreamGeminiError('Video Generation Error', err);
-      const { httpStatus, payload } = buildGeminiErrorPayload(err);
-      return res.status(httpStatus).json(payload);
-    }
+    const createJson = await createVideoInteractionUpstream(requestBody, apiKey);
 
     let extracted = extractVideoOutputFromInteraction(createJson);
     if (extracted.isFailed) {
@@ -3594,18 +3683,12 @@ expressApp.post('/api/video/generate', async (req, res) => {
       if (pollDelayMs > 0) {
         await new Promise((r) => setTimeout(r, pollDelayMs));
       }
-      const pollRes = await activeVideoFetch(
-        `${GEMINI_INTERACTIONS_API_URL}/${encodeURIComponent(extracted.interactionId)}`,
-        {
-          method: 'GET',
-          headers: {
-            Accept: 'application/json',
-            'x-goog-api-key': apiKey,
-          },
-        }
-      );
-      if (!pollRes.ok) break;
-      const pollJson = await pollRes.json();
+      let pollJson;
+      try {
+        pollJson = await getVideoInteractionUpstream(extracted.interactionId, apiKey);
+      } catch {
+        break;
+      }
       extracted = extractVideoOutputFromInteraction(pollJson);
       if (extracted.isFailed) {
         return res.status(502).json({
@@ -3673,33 +3756,7 @@ expressApp.get('/api/video/interactions/:id', async (req, res) => {
   }
 
   try {
-    const pollRes = await activeVideoFetch(
-      `${GEMINI_INTERACTIONS_API_URL}/${encodeURIComponent(interactionId)}`,
-      {
-        method: 'GET',
-        headers: {
-          Accept: 'application/json',
-          'x-goog-api-key': apiKey,
-        },
-      }
-    );
-
-    const pollRaw = await pollRes.text();
-    let pollJson = {};
-    try {
-      pollJson = pollRaw ? JSON.parse(pollRaw) : {};
-    } catch {
-      pollJson = {};
-    }
-
-    if (!pollRes.ok) {
-      const upstreamMsg =
-        pollJson?.error?.message || pollJson?.message || `Gemini Interactions poll failed (${pollRes.status})`;
-      const err = new Error(upstreamMsg);
-      err.status = pollRes.status;
-      const { httpStatus, payload } = buildGeminiErrorPayload(err);
-      return res.status(httpStatus).json(payload);
-    }
+    const pollJson = await getVideoInteractionUpstream(interactionId, apiKey);
 
     const extracted = extractVideoOutputFromInteraction(pollJson);
     if (extracted.isFailed) {

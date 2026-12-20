@@ -165,7 +165,7 @@ export function parseCanonicalOfflineCommand(rawText) {
       { keys: ['smart home'], screen: 'smart_home' },
       { keys: ['vision', 'vision scanner'], screen: 'vision' },
       { keys: ['music studio'], screen: 'music_studio' },
-      { keys: ['video studio', 'video generator', 'text to video'], screen: 'video_studio' },
+      { keys: ['video studio', 'video generator', 'text to video', 'generate video', 'generate video from text'], screen: 'video_studio' },
       { keys: ['orbital', 'orbital game'], screen: 'orbital_game' },
       { keys: ['openjarvis', 'open jarvis', 'openjarvis core'], screen: 'openjarvis' },
     ];
@@ -181,6 +181,16 @@ export function parseCanonicalOfflineCommand(rawText) {
         };
       }
     }
+  }
+
+  // Direct match for Text-to-Video phrases
+  if (/^(?:generate\s+video(?:\s+from\s+text)?|text\s+to\s+video|create\s+a?\s*video)$/i.test(cleaned)) {
+    return {
+      intent: 'OPEN_SCREEN',
+      screen: 'video_studio',
+      engine: 'Offline Command Engine',
+      rawText: original,
+    };
   }
 
   // Fallback check if phrase directly ends with kholo/open without prefix

@@ -511,6 +511,7 @@ fun VideoStudioScreen(viewModel: JarvisViewModel) {
                                     AndroidView(
                                         factory = { ctx ->
                                             VideoView(ctx).apply {
+                                                tag = activeClip.localFilePath
                                                 setVideoPath(activeClip.localFilePath)
                                                 setOnPreparedListener { mp ->
                                                     mp.isLooping = true

@@ -530,23 +530,41 @@ class VideoGenerationRepository(
         fun parseInteractionPayload(root: JSONObject): ParsedVideoInteraction {
             val id = root.optString("id").trim()
             val status = root.optString("status", "completed").trim().lowercase(Locale.ROOT)
-            val isPending = status in setOf("in_progress", "pending", "processing", "queued", "running")
-            val isFailed = status in setOf("failed", "cancelled", "error")
+            val isPending = status in setOf(
+                "in_progress",
+                "pending",
+                "processing",
+                "queued",
+                "running",
+                "requires_continuation"
+            )
+            val isFailed = status in setOf("failed", "cancelled", "error", "budget_exceeded")
 
             val errObj = root.optJSONObject("error")
+            val errorsArr = root.optJSONArray("errors")
+            val firstArrayErr = buildString {
+                if (errorsArr != null) {
+                    for (i in 0 until errorsArr.length()) {
+                        val msg = errorsArr.optJSONObject(i)?.optString("message")?.trim().orEmpty()
+                        if (msg.isNotBlank()) {
+                            append(msg)
+                            break
+                        }
+                    }
+                }
+            }
             val errorMsg = errObj?.optString("message")?.trim()?.takeIf { it.isNotBlank() }
                 ?: root.optString("error").trim().takeIf { it.isNotBlank() && !it.startsWith("{") }
+                ?: firstArrayErr.takeIf { it.isNotBlank() }
 
             var videoBase64 = ""
             var videoUri = ""
             var mimeType = "video/mp4"
             val notes = mutableListOf<String>()
 
-            val outputs: JSONArray = root.optJSONArray("outputs") ?: JSONArray()
-            for (i in 0 until outputs.length()) {
-                val block = outputs.optJSONObject(i) ?: continue
-                val blockType = block.optString("type").trim().lowercase(Locale.ROOT)
-                when (blockType) {
+            fun collectBlock(block: JSONObject?) {
+                if (block == null) return
+                when (block.optString("type").trim().lowercase(Locale.ROOT)) {
                     "video" -> {
                         val bMime = block.optString("mime_type").ifBlank { block.optString("mimeType") }.trim()
                         if (bMime.isNotBlank()) mimeType = bMime
@@ -561,7 +579,24 @@ class VideoGenerationRepository(
                     }
                     "text" -> {
                         val txt = block.optString("text").trim()
-                        if (txt.isNotBlank()) notes.add(txt)
+                        if (txt.isNotBlank() && !notes.contains(txt)) notes.add(txt)
+                    }
+                }
+            }
+
+            val outputs: JSONArray = root.optJSONArray("outputs") ?: JSONArray()
+            for (i in 0 until outputs.length()) {
+                collectBlock(outputs.optJSONObject(i))
+            }
+
+            val steps: JSONArray = root.optJSONArray("steps") ?: JSONArray()
+            for (i in 0 until steps.length()) {
+                val step = steps.optJSONObject(i) ?: continue
+                val stepType = step.optString("type").trim().lowercase(Locale.ROOT)
+                if (stepType == "model_output" || stepType.isBlank()) {
+                    val content = step.optJSONArray("content") ?: continue
+                    for (j in 0 until content.length()) {
+                        collectBlock(content.optJSONObject(j))
                     }
                 }
             }

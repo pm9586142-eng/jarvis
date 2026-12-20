@@ -34,6 +34,7 @@ import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Refresh
@@ -96,6 +97,7 @@ private val QUICK_ACTION_SCREEN_OPTIONS = listOf(
     QuickActionScreenOption(ScreenDestination.SECURITY, "Security", "shield"),
     QuickActionScreenOption(ScreenDestination.AUTOMATION_HUB, "Automation", "bolt"),
     QuickActionScreenOption(ScreenDestination.YOUTUBE_MEDIA, "AM Player", "play"),
+    QuickActionScreenOption(ScreenDestination.VIDEO_STUDIO, "Video Studio", "movie"),
     QuickActionScreenOption(ScreenDestination.MAPS_EXPLORER, "AM Maps", "map"),
     QuickActionScreenOption(ScreenDestination.SETTINGS, "Settings", "settings")
 )
@@ -149,6 +151,13 @@ private val CURATED_QUICK_ACTION_PRESETS = listOf(
         type = QuickActionType.NAVIGATE,
         value = ScreenDestination.MAPS_EXPLORER.name,
         iconKey = "map"
+    ),
+    QuickCommandAction(
+        id = "preset_video_studio",
+        label = "Generate Video",
+        type = QuickActionType.NAVIGATE,
+        value = ScreenDestination.VIDEO_STUDIO.name,
+        iconKey = "movie"
     )
 )
 
@@ -162,6 +171,7 @@ private fun quickActionIconForKey(iconKey: String, type: QuickActionType): Image
         "tasks" -> Icons.Default.TaskAlt
         "memory" -> Icons.Default.Memory
         "play" -> Icons.Default.PlayArrow
+        "movie" -> Icons.Default.Movie
         "settings" -> Icons.Default.Settings
         "map" -> Icons.Default.LocationOn
         "compass" -> Icons.Default.Public

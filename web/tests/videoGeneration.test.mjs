@@ -170,3 +170,95 @@ test('POST /api/video/generate returns 424 when GEMINI_API_KEY is missing', asyn
     await new Promise((r) => server.close(r));
   }
 });
+
+test('extractVideoOutputFromInteraction parses Interactions steps.model_output.content and errors[]', () => {
+  const stepParsed = extractVideoOutputFromInteraction({
+    id: 'inter_steps_99',
+    status: 'completed',
+    steps: [
+      {
+        type: 'model_output',
+        content: [
+          { type: 'text', text: '16:9 cinematic drone pass rendered.' },
+          { type: 'video', mime_type: 'video/mp4', data: 'U1RFUF9WSURFTw==' },
+        ],
+      },
+    ],
+  });
+  assert.equal(stepParsed.interactionId, 'inter_steps_99');
+  assert.equal(stepParsed.isPending, false);
+  assert.equal(stepParsed.isFailed, false);
+  assert.equal(stepParsed.videoBase64, 'U1RFUF9WSURFTw==');
+  assert.equal(stepParsed.notes, '16:9 cinematic drone pass rendered.');
+
+  const failedParsed = extractVideoOutputFromInteraction({
+    id: 'inter_err_1',
+    status: 'failed',
+    errors: [{ message: 'Safety filter triggered.' }],
+  });
+  assert.equal(failedParsed.isFailed, true);
+  assert.equal(failedParsed.errorMessage, 'Safety filter triggered.');
+});
+
+test('POST /api/video/generate uses @google/genai ai.interactions.create & get when geminiClientFactory is provided', async () => {
+  const sdkCalls = [];
+  const fakeBase64 = Buffer.from('sdk-omni-mp4').toString('base64');
+  const fakeClient = {
+    interactions: {
+      async create(req) {
+        sdkCalls.push({ op: 'create', req });
+        return { id: 'inter_sdk_77', status: 'in_progress' };
+      },
+      async get(id) {
+        sdkCalls.push({ op: 'get', id });
+        return {
+          id,
+          status: 'completed',
+          steps: [
+            {
+              type: 'model_output',
+              content: [{ type: 'video', mime_type: 'video/mp4', data: fakeBase64 }],
+            },
+          ],
+        };
+      },
+    },
+  };
+
+  const app = createApp({
+    accessToken: '',
+    rateLimitMax: 100,
+    geminiApiKey: 'AIzaTestFakeSdkKey12345',
+    geminiClientFactory: () => fakeClient,
+    videoPollDelayMs: 0,
+    videoMaxInitialPolls: 3,
+  });
+
+  const { server, baseUrl } = await startEphemeralServer(app);
+  try {
+    const res = await fetch(`${baseUrl}/api/video/generate`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        prompt: 'Cyberpunk city flyover at midnight',
+        aspectRatio: '16:9',
+        duration: '8s',
+      }),
+    });
+    assert.equal(res.status, 200);
+    const body = await res.json();
+    assert.equal(body.interactionId, 'inter_sdk_77');
+    assert.equal(body.aspectRatio, '16:9');
+    assert.equal(body.duration, '8s');
+    assert.equal(body.model, 'gemini-omni-1.2-flash');
+    assert.equal(body.videoBase64, fakeBase64);
+    assert.equal(sdkCalls.length, 2);
+    assert.equal(sdkCalls[0].op, 'create');
+    assert.equal(sdkCalls[0].req.model, 'gemini-omni-1.2-flash');
+    assert.equal(sdkCalls[0].req.response_format.aspect_ratio, '16:9');
+    assert.equal(sdkCalls[1].op, 'get');
+    assert.equal(sdkCalls[1].id, 'inter_sdk_77');
+  } finally {
+    await new Promise((r) => server.close(r));
+  }
+});

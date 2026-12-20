@@ -41,6 +41,9 @@ const MODULE_OPTIONS: Array<{ value: ScreenId; label: string }> = [
   { value: 'security', label: 'Security Center' },
   { value: 'telemetry', label: 'System Diagnostics' },
   { value: 'media_control', label: 'AM Player & Browser' },
+  { value: 'video_studio', label: 'Omni Video Studio' },
+  { value: 'music_studio', label: 'Lyria Music Core' },
+  { value: 'decision_center', label: 'Decision Center' },
   { value: 'settings', label: 'Settings' },
 ];
 
@@ -74,6 +77,12 @@ const CURATED_PRESETS: QuickActionItem[] = [
     label: 'Brainstorm',
     type: 'PROMPT',
     value: 'Help me brainstorm 5 creative approaches and next steps for my top goal.',
+  },
+  {
+    id: 'preset_video_studio',
+    label: 'Generate Video',
+    type: 'NAVIGATE',
+    value: 'video_studio',
   },
 ];
 

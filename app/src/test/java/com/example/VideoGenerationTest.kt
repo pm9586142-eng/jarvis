@@ -125,6 +125,44 @@ class VideoGenerationTest {
         }
         val parsedFallback = VideoGenerationRepository.parseInteractionPayload(fallbackOutputVideo)
         assertEquals("https://generativelanguage.googleapis.com/v1beta/files/vid123", parsedFallback.videoUri)
+
+        val stepsPayload = JSONObject().apply {
+            put("id", "inter_steps_4")
+            put("status", "completed")
+            put(
+                "steps",
+                JSONArray().put(JSONObject().apply {
+                    put("type", "model_output")
+                    put(
+                        "content",
+                        JSONArray()
+                            .put(JSONObject().apply {
+                                put("type", "text")
+                                put("text", "9:16 portrait launch sequence")
+                            })
+                            .put(JSONObject().apply {
+                                put("type", "video")
+                                put("mime_type", "video/mp4")
+                                put("data", "U1RFUF9CQVNFNjQ=")
+                            })
+                    )
+                })
+            )
+        }
+        val parsedSteps = VideoGenerationRepository.parseInteractionPayload(stepsPayload)
+        assertEquals("U1RFUF9CQVNFNjQ=", parsedSteps.videoBase64)
+        assertEquals("9:16 portrait launch sequence", parsedSteps.textNotes)
+
+        val failedErrorsArr = JSONObject().apply {
+            put("id", "inter_fail_5")
+            put("status", "failed")
+            put("errors", JSONArray().put(JSONObject().apply {
+                put("message", "Policy violation detected")
+            }))
+        }
+        val parsedErr = VideoGenerationRepository.parseInteractionPayload(failedErrorsArr)
+        assertTrue(parsedErr.isFailed)
+        assertEquals("Policy violation detected", parsedErr.errorMessage)
     }
 
     @Test
