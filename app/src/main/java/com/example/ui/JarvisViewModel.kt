@@ -441,7 +441,12 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
         context = application,
         phoneActionExecutor = phoneActionExecutor,
         scope = viewModelScope,
-        agentTaskDao = JarvisDatabase.getDatabase(application).agentTaskDao()
+        agentTaskDao = JarvisDatabase.getDatabase(application).agentTaskDao(),
+        onSpeakFeedback = { message, _ ->
+            if (userPreferences.value.voiceModeEnabled) {
+                voiceManager.speak(message)
+            }
+        }
     )
 
     private val _isPhoneBridgeDialogOpen = MutableStateFlow(false)
@@ -4970,6 +4975,32 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
 
     fun consumeChatVoiceDraft() {
         _chatVoiceDraft.value = null
+    }
+
+    fun startAgentVoiceCommand(onTranscript: (String) -> Unit = {}) {
+        if (!userPreferences.value.voiceModeEnabled) {
+            _voiceErrorMessage.value = "Voice Mode is disabled in Settings."
+            return
+        }
+        _voiceErrorMessage.value = null
+        _micPermissionDenied.value = false
+        continuousRestartJob?.cancel()
+        voiceManager.startListening(
+            onResult = { recognized ->
+                val clean = recognized.trim()
+                if (clean.isNotBlank()) {
+                    onTranscript(clean)
+                    agentOrchestrator.submitCommand(clean, isVoice = true)
+                }
+            },
+            onError = { errorInfo ->
+                if (errorInfo.isPermissionDenied) {
+                    markMicPermissionDenied(true)
+                } else {
+                    _voiceErrorMessage.value = errorInfo.message
+                }
+            }
+        )
     }
 
     fun stopVoiceListening() {

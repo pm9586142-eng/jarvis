@@ -101,11 +101,14 @@ class AgentPreferencesStore(context: Context) {
         agentEnabled = prefs.getBoolean(KEY_ENABLED, true),
         confirmMediumRisk = prefs.getBoolean(KEY_CONFIRM_MEDIUM, true),
         visualOcrConsent = prefs.getBoolean(KEY_OCR_CONSENT, false),
+        voiceFeedbackEnabled = prefs.getBoolean(KEY_VOICE_FEEDBACK, true),
         maxStepsPerTask = prefs.getInt(KEY_MAX_STEPS, 12).coerceIn(3, 30),
         stepTimeoutMs = prefs.getLong(KEY_STEP_TIMEOUT, 10_000L).coerceIn(3_000L, 45_000L),
         maxRetriesPerStep = prefs.getInt(KEY_MAX_RETRIES, 2).coerceIn(0, 5),
         syncHistoryToBackend = prefs.getBoolean(KEY_SYNC_HISTORY, false),
-        ollamaBaseUrl = prefs.getString(KEY_OLLAMA_URL, "").orEmpty()
+        ollamaBaseUrl = prefs.getString(KEY_OLLAMA_URL, "").orEmpty(),
+        ollamaModel = prefs.getString(KEY_OLLAMA_MODEL, OllamaReasoningProvider.DEFAULT_MODEL).orEmpty()
+            .ifBlank { OllamaReasoningProvider.DEFAULT_MODEL }
     )
 
     fun save(settings: AgentSettings) {
@@ -113,11 +116,13 @@ class AgentPreferencesStore(context: Context) {
             .putBoolean(KEY_ENABLED, settings.agentEnabled)
             .putBoolean(KEY_CONFIRM_MEDIUM, settings.confirmMediumRisk)
             .putBoolean(KEY_OCR_CONSENT, settings.visualOcrConsent)
+            .putBoolean(KEY_VOICE_FEEDBACK, settings.voiceFeedbackEnabled)
             .putInt(KEY_MAX_STEPS, settings.maxStepsPerTask.coerceIn(3, 30))
             .putLong(KEY_STEP_TIMEOUT, settings.stepTimeoutMs.coerceIn(3_000L, 45_000L))
             .putInt(KEY_MAX_RETRIES, settings.maxRetriesPerStep.coerceIn(0, 5))
             .putBoolean(KEY_SYNC_HISTORY, settings.syncHistoryToBackend)
             .putString(KEY_OLLAMA_URL, settings.ollamaBaseUrl.trim())
+            .putString(KEY_OLLAMA_MODEL, settings.ollamaModel.trim().ifBlank { OllamaReasoningProvider.DEFAULT_MODEL })
             .apply()
     }
 
@@ -126,10 +131,12 @@ class AgentPreferencesStore(context: Context) {
         private const val KEY_ENABLED = "agent_enabled"
         private const val KEY_CONFIRM_MEDIUM = "confirm_medium_risk"
         private const val KEY_OCR_CONSENT = "visual_ocr_consent"
+        private const val KEY_VOICE_FEEDBACK = "voice_feedback_enabled"
         private const val KEY_MAX_STEPS = "max_steps_per_task"
         private const val KEY_STEP_TIMEOUT = "step_timeout_ms"
         private const val KEY_MAX_RETRIES = "max_retries_per_step"
         private const val KEY_SYNC_HISTORY = "sync_history_to_backend"
         private const val KEY_OLLAMA_URL = "ollama_base_url"
+        private const val KEY_OLLAMA_MODEL = "ollama_model"
     }
 }

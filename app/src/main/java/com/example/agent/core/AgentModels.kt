@@ -116,11 +116,13 @@ data class AgentSettings(
     val agentEnabled: Boolean = true,
     val confirmMediumRisk: Boolean = true,
     val visualOcrConsent: Boolean = false,
+    val voiceFeedbackEnabled: Boolean = true,
     val maxStepsPerTask: Int = 12,
     val stepTimeoutMs: Long = 10_000L,
     val maxRetriesPerStep: Int = 2,
     val syncHistoryToBackend: Boolean = false,
-    val ollamaBaseUrl: String = ""
+    val ollamaBaseUrl: String = "",
+    val ollamaModel: String = "llama3.2:3b"
 )
 
 data class AgentPendingDialogPrompt(

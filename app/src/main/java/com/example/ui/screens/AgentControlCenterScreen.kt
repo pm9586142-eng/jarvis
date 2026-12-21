@@ -91,6 +91,7 @@ import com.example.agent.core.AgentDisambiguationCandidate
 import com.example.agent.core.AgentRiskLevel
 import com.example.agent.core.AgentSettings
 import com.example.agent.core.AgentStepRecord
+import com.example.agent.core.OllamaReasoningProvider
 import com.example.agent.core.AgentTaskState
 import com.example.agent.core.AgentTaskStatus
 import com.example.agent.core.StepVerificationStatus
@@ -126,6 +127,7 @@ fun AgentControlCenterScreen(viewModel: JarvisViewModel) {
     val taskState by orchestrator.taskState.collectAsState()
     val settings by orchestrator.settings.collectAsState()
     val screenSnapshot by orchestrator.screenSnapshot.collectAsState()
+    val installedAppsCount by orchestrator.installedAppsCount.collectAsState()
     val history by orchestrator.recentHistory.collectAsState()
     val isListening by viewModel.voiceManager.isListening.collectAsState()
 
@@ -141,7 +143,7 @@ fun AgentControlCenterScreen(viewModel: JarvisViewModel) {
     val micPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { granted ->
-        if (granted) viewModel.startVoiceListening()
+        if (granted) viewModel.startAgentVoiceCommand { commandText = it }
     }
 
     val contactsPermissionLauncher = rememberLauncherForActivityResult(
@@ -216,7 +218,7 @@ fun AgentControlCenterScreen(viewModel: JarvisViewModel) {
                                         val hasMic = ContextCompat.checkSelfPermission(
                                             context, Manifest.permission.RECORD_AUDIO
                                         ) == PackageManager.PERMISSION_GRANTED
-                                        if (hasMic) viewModel.startVoiceListening()
+                                        if (hasMic) viewModel.startAgentVoiceCommand { commandText = it }
                                         else micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
                                     }
                                 },
@@ -244,6 +246,8 @@ fun AgentControlCenterScreen(viewModel: JarvisViewModel) {
                             AgentScreenPreviewCard(
                                 snapshot = screenSnapshot,
                                 activeAppLabel = taskState.activeAppLabel,
+                                installedAppsCount = installedAppsCount,
+                                reasoningProviderName = orchestrator.reasoningProvider.capabilities.providerName,
                                 onRefresh = {
                                     permissionVersion += 1
                                     orchestrator.refreshScreenSnapshot()
@@ -289,7 +293,7 @@ fun AgentControlCenterScreen(viewModel: JarvisViewModel) {
                                     val hasMic = ContextCompat.checkSelfPermission(
                                         context, Manifest.permission.RECORD_AUDIO
                                     ) == PackageManager.PERMISSION_GRANTED
-                                    if (hasMic) viewModel.startVoiceListening()
+                                    if (hasMic) viewModel.startAgentVoiceCommand { commandText = it }
                                     else micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
                                 }
                             },
@@ -316,6 +320,8 @@ fun AgentControlCenterScreen(viewModel: JarvisViewModel) {
                         AgentScreenPreviewCard(
                             snapshot = screenSnapshot,
                             activeAppLabel = taskState.activeAppLabel,
+                            installedAppsCount = installedAppsCount,
+                            reasoningProviderName = orchestrator.reasoningProvider.capabilities.providerName,
                             onRefresh = {
                                 permissionVersion += 1
                                 orchestrator.refreshScreenSnapshot()
@@ -801,6 +807,8 @@ private fun AgentExecutionTimelineCard(
 private fun AgentScreenPreviewCard(
     snapshot: ScreenContext?,
     activeAppLabel: String,
+    installedAppsCount: Int,
+    reasoningProviderName: String,
     onRefresh: () -> Unit
 ) {
     val tokens = LocalJarvisTokens.current
@@ -820,6 +828,10 @@ private fun AgentScreenPreviewCard(
                 IconButton(onClick = onRefresh, modifier = Modifier.testTag("agent_refresh_screen_btn")) {
                     Icon(Icons.Default.Refresh, contentDescription = "Refresh screen snapshot", tint = tokens.accentBright)
                 }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
+                StatusPill("$installedAppsCount APPS VISIBLE", SentinelEmerald, "agent_apps_count_pill")
+                StatusPill(reasoningProviderName.uppercase(), tokens.accentBright, "agent_reasoning_pill")
             }
             if (snapshot == null) {
                 Text(
@@ -982,6 +994,8 @@ private fun AgentSettingsDialog(
 ) {
     val tokens = LocalJarvisTokens.current
     var ollamaInput by remember(settings.ollamaBaseUrl) { mutableStateOf(settings.ollamaBaseUrl) }
+    var ollamaModelInput by remember(settings.ollamaModel) { mutableStateOf(settings.ollamaModel) }
+    val urlInvalid = ollamaInput.isNotBlank() && OllamaReasoningProvider.normalizeBaseUrl(ollamaInput) == null
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
@@ -993,7 +1007,7 @@ private fun AgentSettingsDialog(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 20.dp)
-                .heightIn(max = 560.dp)
+                .heightIn(max = 580.dp)
         ) {
             Column(
                 modifier = Modifier
@@ -1008,6 +1022,14 @@ private fun AgentSettingsDialog(
                         checked = settings.confirmMediumRisk,
                         onCheckedChange = { v -> onUpdate { it.copy(confirmMediumRisk = v) } },
                         modifier = Modifier.testTag("agent_setting_confirm_medium")
+                    )
+                }
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                    Text("Spoken Agent Responses", modifier = Modifier.weight(1f), color = tokens.textPrimary, fontSize = 13.sp)
+                    Switch(
+                        checked = settings.voiceFeedbackEnabled,
+                        onCheckedChange = { v -> onUpdate { it.copy(voiceFeedbackEnabled = v) } },
+                        modifier = Modifier.testTag("agent_setting_voice_feedback")
                     )
                 }
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
@@ -1035,8 +1057,28 @@ private fun AgentSettingsDialog(
                     onValueChange = { ollamaInput = it },
                     label = { Text("Optional Local Ollama URL") },
                     placeholder = { Text("http://192.168.1.x:11434") },
+                    isError = urlInvalid,
+                    supportingText = {
+                        if (urlInvalid) {
+                            Text("Enter a valid http:// or https:// host URL without credentials.")
+                        } else {
+                            Text("Used for local summaries; falls back offline automatically.")
+                        }
+                    },
                     singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("agent_setting_ollama_url")
+                )
+                OutlinedTextField(
+                    value = ollamaModelInput,
+                    onValueChange = { ollamaModelInput = it },
+                    label = { Text("Ollama Model") },
+                    placeholder = { Text("llama3.2:3b") },
+                    singleLine = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("agent_setting_ollama_model")
                 )
                 OutlinedButton(
                     onClick = onClearSessionMemory,
@@ -1049,8 +1091,14 @@ private fun AgentSettingsDialog(
                 }
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                     Button(
+                        enabled = !urlInvalid,
                         onClick = {
-                            onUpdate { it.copy(ollamaBaseUrl = ollamaInput.trim()) }
+                            onUpdate {
+                                it.copy(
+                                    ollamaBaseUrl = ollamaInput.trim(),
+                                    ollamaModel = ollamaModelInput.trim().ifBlank { OllamaReasoningProvider.DEFAULT_MODEL }
+                                )
+                            }
                             onDismiss()
                         },
                         modifier = Modifier.testTag("agent_settings_done_btn")

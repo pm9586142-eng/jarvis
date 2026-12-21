@@ -90,6 +90,16 @@
         <package android:name="com.jio.myjio" />
         <package android:name="com.spotify.music" />
         <package android:name="com.android.chrome" />
+        <package android:name="com.google.android.gm" />
+        <package android:name="com.google.android.googlequicksearchbox" />
+        <package android:name="com.facebook.katana" />
+        <package android:name="com.twitter.android" />
+        <package android:name="com.linkedin.android" />
+        <package android:name="in.amazon.mShop.android.shopping" />
+        <package android:name="com.flipkart.android" />
+        <package android:name="com.netflix.mediaclient" />
+        <package android:name="org.wikipedia" />
+        <package android:name="org.telegram.messenger" />
     </queries>
 
     <application

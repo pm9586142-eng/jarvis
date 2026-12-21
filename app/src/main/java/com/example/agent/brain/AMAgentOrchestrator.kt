@@ -20,6 +20,7 @@ import com.example.agent.core.AgentTaskState
 import com.example.agent.core.AgentTaskStatus
 import com.example.agent.core.ConsentGatedVisionProvider
 import com.example.agent.core.LocalExtractiveReasoningProvider
+import com.example.agent.core.OllamaReasoningProvider
 import com.example.agent.core.PromptInjectionFence
 import com.example.agent.core.ReasoningProvider
 import com.example.agent.core.RiskClassifier
@@ -64,18 +65,28 @@ class AMAgentOrchestrator(
     phoneActionExecutor: PhoneActionExecutor,
     private val scope: CoroutineScope,
     private val agentTaskDao: AgentTaskDao? = null,
-    private val reasoningProvider: ReasoningProvider = LocalExtractiveReasoningProvider(),
+    private val reasoningProviderOverride: ReasoningProvider? = null,
     val visionProvider: VisionProvider = ConsentGatedVisionProvider(),
     val memoryManager: AgentMemoryManager = AgentMemoryManager(),
     private val preferencesStore: AgentPreferencesStore? = AgentPreferencesStore(context),
     private val toolExecutorOverride: ToolExecutionProvider? = null,
     private val screenSnapshotProvider: () -> ScreenContext? = { AMAccessibilityService.current()?.captureScreenSnapshot() },
-    private val onRequestFilePicker: () -> Unit = {}
+    private val onRequestFilePicker: () -> Unit = {},
+    private val onSpeakFeedback: (String, AgentLanguage) -> Unit = { _, _ -> }
 ) {
     private val appAgent = ApplicationAgent(context)
     private val whatsAppAgent = WhatsAppAgent(context, appAgent)
     private val instagramAgent = InstagramAgent(context, appAgent)
     private val fileAgent = FileAgent(context)
+
+    private val _settings = MutableStateFlow(preferencesStore?.load() ?: AgentSettings())
+    val settings: StateFlow<AgentSettings> = _settings.asStateFlow()
+
+    val reasoningProvider: ReasoningProvider = reasoningProviderOverride ?: OllamaReasoningProvider(
+        baseUrlProvider = { _settings.value.ollamaBaseUrl },
+        modelProvider = { _settings.value.ollamaModel },
+        fallback = LocalExtractiveReasoningProvider()
+    )
 
     private val defaultExecutor = AndroidActionExecutor(
         context = context,
@@ -91,14 +102,14 @@ class AMAgentOrchestrator(
 
     private val toolExecutor: ToolExecutionProvider = toolExecutorOverride ?: defaultExecutor
 
-    private val _settings = MutableStateFlow(preferencesStore?.load() ?: AgentSettings())
-    val settings: StateFlow<AgentSettings> = _settings.asStateFlow()
-
     private val _taskState = MutableStateFlow(AgentTaskState())
     val taskState: StateFlow<AgentTaskState> = _taskState.asStateFlow()
 
     private val _screenSnapshot = MutableStateFlow<ScreenContext?>(null)
     val screenSnapshot: StateFlow<ScreenContext?> = _screenSnapshot.asStateFlow()
+
+    private val _installedAppsCount = MutableStateFlow(runCatching { appAgent.discoverInstalledKnownApps().size }.getOrDefault(0))
+    val installedAppsCount: StateFlow<Int> = _installedAppsCount.asStateFlow()
 
     val recentHistory: StateFlow<List<AgentTaskEntity>> = (agentTaskDao?.observeRecentTasks() ?: emptyFlow())
         .stateIn(scope, SharingStarted.WhileSubscribed(5_000), emptyList())
@@ -125,6 +136,7 @@ class AMAgentOrchestrator(
     }
 
     fun refreshScreenSnapshot(): ScreenContext? {
+        _installedAppsCount.value = runCatching { appAgent.discoverInstalledKnownApps().size }.getOrDefault(0)
         val snap = runCatching { screenSnapshotProvider() }.getOrNull()
         _screenSnapshot.value = snap
         if (snap != null) {
@@ -271,6 +283,7 @@ class AMAgentOrchestrator(
             )
             _taskState.value = finalState
             memoryManager.recordTurn("agent", finalState.lastError.orEmpty())
+            speakIfEnabled(finalState.lastError.orEmpty(), parsed.language)
             persistTask(finalState)
             return
         }
@@ -303,6 +316,7 @@ class AMAgentOrchestrator(
                 startedAt = now,
                 updatedAt = now
             )
+            speakIfEnabled(question, parsed.language)
             return
         }
 
@@ -333,6 +347,7 @@ class AMAgentOrchestrator(
                 startedAt = now,
                 updatedAt = now
             )
+            speakIfEnabled(question, parsed.language)
             return
         }
 
@@ -352,9 +367,15 @@ class AMAgentOrchestrator(
             return
         }
 
-        pendingPlanActions = plan.actions
+        pendingPlanActions = plan.actions.map { action ->
+            if (action.type == AgentActionType.SUMMARIZE_CONTENT) {
+                action.copy(parameters = action.parameters + ("language" to parsed.language.code))
+            } else {
+                action
+            }
+        }
         currentStepIndex = 0
-        val initialRecords = plan.actions.map { AgentStepRecord(action = it) }
+        val initialRecords = pendingPlanActions.map { AgentStepRecord(action = it) }
         _taskState.value = AgentTaskState(
             taskId = taskId,
             rawCommand = effectiveCommand,
@@ -600,6 +621,7 @@ class AMAgentOrchestrator(
                                 updatedAt = System.currentTimeMillis()
                             )
                         }
+                        speakIfEnabled(outcome.message, _taskState.value.language)
                         return@launch
                     }
 
@@ -651,6 +673,7 @@ class AMAgentOrchestrator(
                 )
                 _taskState.value = finalState
                 memoryManager.recordTurn("agent", lastMessage)
+                speakIfEnabled(lastMessage, finalState.language)
                 persistTask(finalState)
             } catch (_: CancellationException) {
                 // Handled by stopTask or next submitCommand
@@ -691,6 +714,15 @@ class AMAgentOrchestrator(
                 resultSummary = "Confirmation required before executing ${action.description}.",
                 updatedAt = System.currentTimeMillis()
             )
+        }
+        speakIfEnabled("Please confirm: ${action.description}", _taskState.value.language)
+    }
+
+    private fun speakIfEnabled(message: String, language: AgentLanguage) {
+        if (!_settings.value.voiceFeedbackEnabled) return
+        val clean = message.trim().take(240)
+        if (clean.isNotBlank()) {
+            onSpeakFeedback(clean, language)
         }
     }
 

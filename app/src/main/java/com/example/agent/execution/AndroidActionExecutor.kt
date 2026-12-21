@@ -169,10 +169,12 @@ class AndroidActionExecutor(
                 }.ifBlank {
                     action.parameters["content"].orEmpty()
                 }
+                val langCode = action.parameters["language"].orEmpty()
+                val lang = AgentLanguage.entries.firstOrNull { it.code == langCode } ?: AgentLanguage.ENGLISH
                 val summary = reasoningProvider.summarize(
                     prompt = action.parameters["topic"].orEmpty(),
                     untrustedContent = textToSummarize,
-                    language = AgentLanguage.ENGLISH
+                    language = lang
                 ).getOrElse { "Unable to summarize right now: ${it.message}" }
                 AgentExecutionOutcome(
                     ok = true,
