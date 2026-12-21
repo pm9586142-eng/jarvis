@@ -6,6 +6,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.preferences.CoreVisualMode
@@ -256,5 +257,64 @@ class CommandCenterDashboardTest {
         // Reset defaults
         vm.resetQuickActions()
         assertEquals(JarvisPreferencesRepository.DEFAULT_QUICK_ACTIONS, vm.userPreferences.value.quickActions)
+    }
+
+    @Test
+    fun `CommandCenterQuickActionBar supports adding and executing JARVIS PROTOCOL actions`() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val vm = JarvisViewModel(app)
+
+        // Default quick actions include pinned JARVIS protocols
+        assertTrue(vm.userPreferences.value.quickActions.any {
+            it.id == "qa_proto_morning" && it.type == QuickActionType.PROTOCOL
+        })
+        assertTrue(vm.userPreferences.value.quickActions.any {
+            it.id == "qa_proto_focus" && it.type == QuickActionType.PROTOCOL
+        })
+        assertTrue(vm.userPreferences.value.quickActions.any {
+            it.id == "qa_proto_diag" && it.type == QuickActionType.PROTOCOL
+        })
+
+        // Customizer dialog can create a PROTOCOL action
+        composeTestRule.setContent {
+            JarvisTheme {
+                val prefs = vm.userPreferences.value
+                com.example.ui.components.CommandCenterQuickActionBar(
+                    actions = prefs.quickActions,
+                    onExecuteAction = { vm.executeQuickAction(it) },
+                    onSaveActions = { vm.updateQuickActions(it) },
+                    onResetDefaults = { vm.resetQuickActions() }
+                )
+            }
+        }
+
+        composeTestRule.onNodeWithTag("quick_action_customize_btn").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("quick_action_type_protocol").performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("quick_action_protocol_chip_MUSIC").performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("quick_action_save_btn").performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+
+        val musicAction = vm.userPreferences.value.quickActions.lastOrNull {
+            it.type == QuickActionType.PROTOCOL && it.value == "MUSIC"
+        }
+        assertTrue(musicAction != null)
+        assertEquals("Music Mode", musicAction?.label)
+
+        // JSON round-trip preserves PROTOCOL type
+        val encoded = JarvisPreferencesRepository.encodeQuickActionsJson(vm.userPreferences.value.quickActions)
+        val decoded = JarvisPreferencesRepository.parseQuickActionsJson(encoded)
+        assertTrue(decoded.any { it.type == QuickActionType.PROTOCOL && it.value == "MUSIC" })
+
+        // Executing MUSIC protocol navigates to YOUTUBE_MEDIA
+        val feedback = vm.executeQuickAction(musicAction!!)
+        assertTrue(feedback.contains("Music Mode", ignoreCase = true))
+        assertEquals(ScreenDestination.YOUTUBE_MEDIA, vm.currentScreen.value)
+
+        // Executing DIAGNOSTICS protocol returns live telemetry summary
+        val diagFeedback = vm.runJarvisProtocol("DIAGNOSTICS")
+        assertTrue(diagFeedback.contains("Diagnostics", ignoreCase = true))
     }
 }

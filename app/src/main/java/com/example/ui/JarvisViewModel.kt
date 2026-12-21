@@ -8,6 +8,7 @@ import android.util.Base64
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.BuildConfig
+import com.example.agent.brain.AMAgentOrchestrator
 import com.example.agents.JarvisAgent
 import com.example.agents.JarvisLanguage
 import com.example.agents.MultiAgentSystem
@@ -174,6 +175,7 @@ enum class ScreenDestination {
     CHAT,
     VOICE_HUD,
     MULTI_AGENT,
+    AGENT_CONTROL_CENTER,
     SECURITY,
     SYSTEM_TELEMETRY,
     PLUGINS,
@@ -434,6 +436,13 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
     val cloudReloadNonce: StateFlow<Long> = _cloudReloadNonce.asStateFlow()
 
     val phoneActionExecutor = PhoneActionExecutor(application)
+
+    val agentOrchestrator = AMAgentOrchestrator(
+        context = application,
+        phoneActionExecutor = phoneActionExecutor,
+        scope = viewModelScope,
+        agentTaskDao = JarvisDatabase.getDatabase(application).agentTaskDao()
+    )
 
     private val _isPhoneBridgeDialogOpen = MutableStateFlow(false)
     val isPhoneBridgeDialogOpen: StateFlow<Boolean> = _isPhoneBridgeDialogOpen.asStateFlow()
@@ -1642,7 +1651,13 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
             label = cleanLabel,
             type = type,
             value = cleanValue,
-            iconKey = iconKey.ifBlank { if (type == QuickActionType.NAVIGATE) "compass" else "bolt" }
+            iconKey = iconKey.ifBlank {
+                when (type) {
+                    QuickActionType.NAVIGATE -> "compass"
+                    QuickActionType.PROTOCOL -> "rocket"
+                    QuickActionType.PROMPT -> "bolt"
+                }
+            }
         )
         updateQuickActions(_userPreferences.value.quickActions + newItem)
     }
@@ -1683,6 +1698,35 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    fun runJarvisProtocol(protocolId: String): String {
+        return when (protocolId.trim().uppercase()) {
+            "GOOD_MORNING" -> {
+                refreshDailyBriefing(forceRefresh = true)
+                "Good Morning Protocol initiated. Syncing live briefing telemetry."
+            }
+            "FOCUS" -> {
+                applySmartHomeScene("LAB_FOCUS")
+                "Focus Mode protocol engaged. Lights set to Focus."
+            }
+            "MUSIC" -> {
+                navigateTo(ScreenDestination.YOUTUBE_MEDIA)
+                "Music Mode engaged. Opening AM Player."
+            }
+            "DIAGNOSTICS" -> {
+                val t = systemMonitor.getTelemetry()
+                _telemetry.value = t
+                val specs = hardwareSpecs
+                "Diagnostics nominal. Battery ${t.batteryLevel}%, RAM avail ${specs.availableRamMb}MB/${specs.totalRamMb}MB, Net: ${networkLabel.value}."
+            }
+            "STANDBY" -> {
+                stopSpeaking()
+                stopVoiceListening()
+                "Standing by."
+            }
+            else -> "Protocol acknowledged."
+        }
+    }
+
     fun executeQuickAction(action: QuickCommandAction): String {
         return when (action.type) {
             QuickActionType.NAVIGATE -> {
@@ -1702,6 +1746,7 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
                 navigateTo(ScreenDestination.CHAT)
                 "Dispatched: ${action.label}"
             }
+            QuickActionType.PROTOCOL -> runJarvisProtocol(action.value)
         }
     }
 
@@ -3067,30 +3112,7 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
                     "Unable to resolve target module."
                 }
             }
-            "RUN_PROTOCOL" -> {
-                when (cmd.protocol) {
-                    "GOOD_MORNING" -> {
-                        refreshDailyBriefing(forceRefresh = true)
-                        "Good Morning Protocol initiated. Syncing live briefing telemetry."
-                    }
-                    "FOCUS" -> {
-                        applySmartHomeScene("LAB_FOCUS")
-                        "Focus Mode protocol engaged. Lights set to Focus."
-                    }
-                    "DIAGNOSTICS" -> {
-                        val t = systemMonitor.getTelemetry()
-                        _telemetry.value = t
-                        val specs = hardwareSpecs
-                        "Diagnostics nominal. Battery ${t.batteryLevel}%, RAM avail ${specs.availableRamMb}MB/${specs.totalRamMb}MB, Net: ${networkLabel.value}."
-                    }
-                    "STANDBY" -> {
-                        stopSpeaking()
-                        stopVoiceListening()
-                        "Standing by."
-                    }
-                    else -> "Protocol acknowledged."
-                }
-            }
+            "RUN_PROTOCOL" -> runJarvisProtocol(cmd.protocol.orEmpty())
             else -> "Command executed."
         }
     }

@@ -35,14 +35,19 @@ import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Movie
+import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.PowerSettingsNew
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.RocketLaunch
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.TaskAlt
 import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.WbSunny
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -88,6 +93,7 @@ private data class QuickActionScreenOption(
 )
 
 private val QUICK_ACTION_SCREEN_OPTIONS = listOf(
+    QuickActionScreenOption(ScreenDestination.AGENT_CONTROL_CENTER, "Agent Control", "rocket"),
     QuickActionScreenOption(ScreenDestination.CHAT, "AI Chat", "chat"),
     QuickActionScreenOption(ScreenDestination.VOICE_HUD, "Voice HUD", "mic"),
     QuickActionScreenOption(ScreenDestination.MESSAGES, "Messages", "chat"),
@@ -102,7 +108,57 @@ private val QUICK_ACTION_SCREEN_OPTIONS = listOf(
     QuickActionScreenOption(ScreenDestination.SETTINGS, "Settings", "settings")
 )
 
+private data class QuickActionProtocolOption(
+    val id: String,
+    val label: String,
+    val description: String,
+    val iconKey: String
+)
+
+private val JARVIS_PROTOCOL_OPTIONS = listOf(
+    QuickActionProtocolOption("GOOD_MORNING", "Good Morning", "Sync live briefing & priorities", "sun"),
+    QuickActionProtocolOption("FOCUS", "Focus Mode", "Engage workspace focus lighting scene", "bolt"),
+    QuickActionProtocolOption("MUSIC", "Music Mode", "Launch AM Player audio deck", "music"),
+    QuickActionProtocolOption("DIAGNOSTICS", "Diagnostics", "Run battery, RAM & network check", "speed"),
+    QuickActionProtocolOption("STANDBY", "Standby", "Stop active voice & enter standby", "power")
+)
+
 private val CURATED_QUICK_ACTION_PRESETS = listOf(
+    QuickCommandAction(
+        id = "preset_proto_morning",
+        label = "Good Morning",
+        type = QuickActionType.PROTOCOL,
+        value = "GOOD_MORNING",
+        iconKey = "sun"
+    ),
+    QuickCommandAction(
+        id = "preset_proto_focus",
+        label = "Focus Mode",
+        type = QuickActionType.PROTOCOL,
+        value = "FOCUS",
+        iconKey = "bolt"
+    ),
+    QuickCommandAction(
+        id = "preset_proto_music",
+        label = "Music Mode",
+        type = QuickActionType.PROTOCOL,
+        value = "MUSIC",
+        iconKey = "music"
+    ),
+    QuickCommandAction(
+        id = "preset_proto_diag",
+        label = "Run Diagnostics",
+        type = QuickActionType.PROTOCOL,
+        value = "DIAGNOSTICS",
+        iconKey = "speed"
+    ),
+    QuickCommandAction(
+        id = "preset_proto_standby",
+        label = "Standby",
+        type = QuickActionType.PROTOCOL,
+        value = "STANDBY",
+        iconKey = "power"
+    ),
     QuickCommandAction(
         id = "preset_briefing",
         label = "Daily Briefing",
@@ -125,32 +181,11 @@ private val CURATED_QUICK_ACTION_PRESETS = listOf(
         iconKey = "chat"
     ),
     QuickCommandAction(
-        id = "preset_diagnostics",
-        label = "Diagnostics",
-        type = QuickActionType.NAVIGATE,
-        value = ScreenDestination.SYSTEM_TELEMETRY.name,
-        iconKey = "bolt"
-    ),
-    QuickCommandAction(
         id = "preset_new_brainstorm",
         label = "Brainstorm",
         type = QuickActionType.PROMPT,
         value = "Help me brainstorm 5 creative solutions and action steps for my next project goal.",
         iconKey = "spark"
-    ),
-    QuickCommandAction(
-        id = "preset_nearby_cafes",
-        label = "Nearby Cafes",
-        type = QuickActionType.PROMPT,
-        value = "Find the best rated cafes near me right now.",
-        iconKey = "map"
-    ),
-    QuickCommandAction(
-        id = "preset_open_am_maps",
-        label = "Open AM Maps",
-        type = QuickActionType.NAVIGATE,
-        value = ScreenDestination.MAPS_EXPLORER.name,
-        iconKey = "map"
     ),
     QuickCommandAction(
         id = "preset_video_studio",
@@ -163,6 +198,11 @@ private val CURATED_QUICK_ACTION_PRESETS = listOf(
 
 private fun quickActionIconForKey(iconKey: String, type: QuickActionType): ImageVector =
     when (iconKey.lowercase()) {
+        "sun" -> Icons.Default.WbSunny
+        "music" -> Icons.Default.MusicNote
+        "speed" -> Icons.Default.Speed
+        "power" -> Icons.Default.PowerSettingsNew
+        "rocket" -> Icons.Default.RocketLaunch
         "spark" -> Icons.Default.AutoAwesome
         "mic" -> Icons.Default.Mic
         "shield" -> Icons.Default.Security
@@ -175,20 +215,33 @@ private fun quickActionIconForKey(iconKey: String, type: QuickActionType): Image
         "settings" -> Icons.Default.Settings
         "map" -> Icons.Default.LocationOn
         "compass" -> Icons.Default.Public
-        else -> if (type == QuickActionType.NAVIGATE) Icons.Default.Public else Icons.Default.Bolt
+        else -> when (type) {
+            QuickActionType.NAVIGATE -> Icons.Default.Public
+            QuickActionType.PROTOCOL -> Icons.Default.RocketLaunch
+            QuickActionType.PROMPT -> Icons.Default.Bolt
+        }
     }
 
 @Composable
 private fun quickActionTint(action: QuickCommandAction): Color {
     val tokens = LocalJarvisTokens.current
     return when (action.iconKey.lowercase()) {
+        "sun" -> QuantumGold
+        "music" -> AtmosphericVioletGlow
+        "speed" -> SentinelEmerald
+        "power" -> AlertCrimson
+        "rocket" -> QuantumGold
         "spark" -> QuantumGold
         "mic" -> SentinelEmerald
         "shield" -> AlertCrimson
         "memory" -> AtmosphericVioletGlow
         "tasks" -> SentinelEmerald
         "map" -> tokens.onlineGreen
-        else -> if (action.type == QuickActionType.NAVIGATE) tokens.accentBright else tokens.accent
+        else -> when (action.type) {
+            QuickActionType.NAVIGATE -> tokens.accentBright
+            QuickActionType.PROTOCOL -> QuantumGold
+            QuickActionType.PROMPT -> tokens.accent
+        }
     }
 }
 
@@ -231,12 +284,14 @@ fun CommandCenterQuickActionBar(
                     modifier = Modifier.size(16.dp)
                 )
                 Text(
-                    text = "QUICK COMMANDS",
+                    text = "PROTOCOLS & COMMANDS",
                     color = tokens.accentBright,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
                     fontFamily = FontFamily.Monospace,
-                    letterSpacing = 1.sp
+                    letterSpacing = 0.8.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
                 Box(
                     modifier = Modifier
@@ -352,6 +407,22 @@ fun CommandCenterQuickActionBar(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
+                        if (action.type == QuickActionType.PROTOCOL) {
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(tint.copy(alpha = 0.2f))
+                                    .padding(horizontal = 5.dp, vertical = 1.dp)
+                            ) {
+                                Text(
+                                    text = "PROTO",
+                                    color = tint,
+                                    fontSize = 8.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    fontFamily = FontFamily.Monospace
+                                )
+                            }
+                        }
                     }
                 }
 
@@ -436,7 +507,11 @@ fun QuickActionsCustomizerDialog(
         if (cleanLabel.isBlank() || cleanValue.isBlank()) return
 
         val resolvedIcon = iconKeyInput.ifBlank {
-            if (typeInput == QuickActionType.NAVIGATE) "compass" else "bolt"
+            when (typeInput) {
+                QuickActionType.NAVIGATE -> "compass"
+                QuickActionType.PROTOCOL -> "rocket"
+                QuickActionType.PROMPT -> "bolt"
+            }
         }
 
         val updatedList = if (editingId != null) {
@@ -501,9 +576,9 @@ fun QuickActionsCustomizerDialog(
                         )
                         Text(
                             text = if (startWithFocusedForm) {
-                                "Add a custom JARVIS prompt or screen shortcut"
+                                "Add a JARVIS protocol, prompt, or screen shortcut"
                             } else {
-                                "Reorder, edit, or pin common JARVIS commands"
+                                "Reorder, edit, or pin instant JARVIS protocols & commands"
                             },
                             color = tokens.textMuted,
                             fontSize = 11.5.sp
@@ -550,7 +625,7 @@ fun QuickActionsCustomizerDialog(
                                 }
                                 Row(
                                     modifier = Modifier
-                                        .defaultMinSize(minHeight = 40.dp)
+                                        .defaultMinSize(minHeight = 48.dp)
                                         .clip(RoundedCornerShape(10.dp))
                                         .background(
                                             if (alreadyPinned) tokens.accent.copy(alpha = 0.16f)
@@ -625,14 +700,14 @@ fun QuickActionsCustomizerDialog(
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         QuickActionType.entries.forEach { candidateType ->
                             val selected = typeInput == candidateType
-                            val tag = if (candidateType == QuickActionType.PROMPT) {
-                                "quick_action_type_prompt"
-                            } else {
-                                "quick_action_type_navigate"
+                            val tag = when (candidateType) {
+                                QuickActionType.PROMPT -> "quick_action_type_prompt"
+                                QuickActionType.NAVIGATE -> "quick_action_type_navigate"
+                                QuickActionType.PROTOCOL -> "quick_action_type_protocol"
                             }
                             Row(
                                 modifier = Modifier
@@ -649,19 +724,37 @@ fun QuickActionsCustomizerDialog(
                                     )
                                     .clickable {
                                         typeInput = candidateType
-                                        if (candidateType == QuickActionType.NAVIGATE &&
-                                            QUICK_ACTION_SCREEN_OPTIONS.none { it.destination.name == valueInput }
-                                        ) {
-                                            valueInput = ScreenDestination.CHAT.name
-                                            iconKeyInput = "chat"
-                                        } else if (candidateType == QuickActionType.PROMPT &&
-                                            QUICK_ACTION_SCREEN_OPTIONS.any { it.destination.name == valueInput }
-                                        ) {
-                                            valueInput = ""
-                                            iconKeyInput = "bolt"
+                                        when (candidateType) {
+                                            QuickActionType.NAVIGATE -> {
+                                                if (QUICK_ACTION_SCREEN_OPTIONS.none { it.destination.name == valueInput }) {
+                                                    valueInput = ScreenDestination.CHAT.name
+                                                    iconKeyInput = "chat"
+                                                }
+                                            }
+                                            QuickActionType.PROTOCOL -> {
+                                                val match = JARVIS_PROTOCOL_OPTIONS.find {
+                                                    it.id.equals(valueInput, ignoreCase = true)
+                                                }
+                                                if (match == null) {
+                                                    val first = JARVIS_PROTOCOL_OPTIONS.first()
+                                                    valueInput = first.id
+                                                    iconKeyInput = first.iconKey
+                                                    if (labelInput.isBlank()) {
+                                                        labelInput = first.label
+                                                    }
+                                                }
+                                            }
+                                            QuickActionType.PROMPT -> {
+                                                if (QUICK_ACTION_SCREEN_OPTIONS.any { it.destination.name == valueInput } ||
+                                                    JARVIS_PROTOCOL_OPTIONS.any { it.id.equals(valueInput, ignoreCase = true) }
+                                                ) {
+                                                    valueInput = ""
+                                                    iconKeyInput = "bolt"
+                                                }
+                                            }
                                         }
                                     }
-                                    .padding(horizontal = 10.dp, vertical = 8.dp)
+                                    .padding(horizontal = 6.dp, vertical = 8.dp)
                                     .testTag(tag),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.Center
@@ -669,78 +762,145 @@ fun QuickActionsCustomizerDialog(
                                 Text(
                                     text = candidateType.label,
                                     color = if (selected) tokens.accentBright else tokens.textMuted,
-                                    fontSize = 11.5.sp,
-                                    fontWeight = FontWeight.SemiBold
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
                         }
                     }
 
-                    if (typeInput == QuickActionType.PROMPT) {
-                        OutlinedTextField(
-                            value = valueInput,
-                            onValueChange = { valueInput = it },
-                            label = { Text("JARVIS Command / Prompt") },
-                            placeholder = { Text("e.g., Summarize my unread tasks and schedule focus blocks") },
-                            minLines = 2,
-                            maxLines = 3,
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedBorderColor = tokens.accentBright,
-                                unfocusedBorderColor = tokens.glassBorder,
-                                focusedTextColor = tokens.textPrimary,
-                                unfocusedTextColor = tokens.textPrimary,
-                                focusedLabelColor = tokens.accentBright,
-                                unfocusedLabelColor = tokens.textMuted
-                            ),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("quick_action_value_input")
-                        )
-                    } else {
-                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text(
-                                text = "Select Target Screen",
-                                color = tokens.textMuted,
-                                fontSize = 11.sp
-                            )
-                            Row(
+                    when (typeInput) {
+                        QuickActionType.PROMPT -> {
+                            OutlinedTextField(
+                                value = valueInput,
+                                onValueChange = { valueInput = it },
+                                label = { Text("JARVIS Command / Prompt") },
+                                placeholder = { Text("e.g., Summarize my unread tasks and schedule focus blocks") },
+                                minLines = 2,
+                                maxLines = 3,
+                                colors = OutlinedTextFieldDefaults.colors(
+                                    focusedBorderColor = tokens.accentBright,
+                                    unfocusedBorderColor = tokens.glassBorder,
+                                    focusedTextColor = tokens.textPrimary,
+                                    unfocusedTextColor = tokens.textPrimary,
+                                    focusedLabelColor = tokens.accentBright,
+                                    unfocusedLabelColor = tokens.textMuted
+                                ),
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .horizontalScroll(rememberScrollState()),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                QUICK_ACTION_SCREEN_OPTIONS.forEach { option ->
-                                    val selected = valueInput.equals(option.destination.name, ignoreCase = true)
-                                    Box(
-                                        modifier = Modifier
-                                            .defaultMinSize(minHeight = 40.dp)
-                                            .clip(RoundedCornerShape(10.dp))
-                                            .background(
-                                                if (selected) tokens.accent.copy(alpha = 0.22f) else tokens.glassBg
-                                            )
-                                            .border(
-                                                1.dp,
-                                                if (selected) tokens.accentBright else tokens.glassBorder,
-                                                RoundedCornerShape(10.dp)
-                                            )
-                                            .clickable {
-                                                valueInput = option.destination.name
-                                                iconKeyInput = option.iconKey
-                                                if (labelInput.isBlank()) {
-                                                    labelInput = option.label
+                                    .testTag("quick_action_value_input")
+                            )
+                        }
+                        QuickActionType.PROTOCOL -> {
+                            val selectedProto = JARVIS_PROTOCOL_OPTIONS.find {
+                                it.id.equals(valueInput, ignoreCase = true)
+                            }
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text(
+                                    text = "Select JARVIS Protocol",
+                                    color = tokens.textMuted,
+                                    fontSize = 11.sp
+                                )
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    JARVIS_PROTOCOL_OPTIONS.forEach { proto ->
+                                        val selected = valueInput.equals(proto.id, ignoreCase = true)
+                                        Box(
+                                            modifier = Modifier
+                                                .defaultMinSize(minHeight = 48.dp)
+                                                .clip(RoundedCornerShape(10.dp))
+                                                .background(
+                                                    if (selected) QuantumGold.copy(alpha = 0.2f) else tokens.glassBg
+                                                )
+                                                .border(
+                                                    1.dp,
+                                                    if (selected) QuantumGold else tokens.glassBorder,
+                                                    RoundedCornerShape(10.dp)
+                                                )
+                                                .clickable {
+                                                    val previousDefaultLabels = JARVIS_PROTOCOL_OPTIONS.map { it.label }.toSet()
+                                                    valueInput = proto.id
+                                                    iconKeyInput = proto.iconKey
+                                                    if (labelInput.isBlank() || labelInput in previousDefaultLabels) {
+                                                        labelInput = proto.label
+                                                    }
                                                 }
-                                            }
-                                            .padding(horizontal = 10.dp, vertical = 6.dp)
-                                            .testTag("quick_action_screen_chip_${option.destination.name}"),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Text(
-                                            text = option.label,
-                                            color = if (selected) tokens.accentBright else tokens.textPrimary,
-                                            fontSize = 11.sp,
-                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-                                            maxLines = 1
-                                        )
+                                                .padding(horizontal = 12.dp, vertical = 8.dp)
+                                                .testTag("quick_action_protocol_chip_${proto.id}"),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text(
+                                                text = proto.label,
+                                                color = if (selected) QuantumGold else tokens.textPrimary,
+                                                fontSize = 11.5.sp,
+                                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                                                maxLines = 1
+                                            )
+                                        }
+                                    }
+                                }
+                                if (selectedProto != null) {
+                                    Text(
+                                        text = selectedProto.description,
+                                        color = tokens.textMuted,
+                                        fontSize = 10.5.sp,
+                                        fontFamily = FontFamily.Monospace
+                                    )
+                                }
+                            }
+                        }
+                        QuickActionType.NAVIGATE -> {
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text(
+                                    text = "Select Target Screen",
+                                    color = tokens.textMuted,
+                                    fontSize = 11.sp
+                                )
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    QUICK_ACTION_SCREEN_OPTIONS.forEach { option ->
+                                        val selected = valueInput.equals(option.destination.name, ignoreCase = true)
+                                        Box(
+                                            modifier = Modifier
+                                                .defaultMinSize(minHeight = 48.dp)
+                                                .clip(RoundedCornerShape(10.dp))
+                                                .background(
+                                                    if (selected) tokens.accent.copy(alpha = 0.22f) else tokens.glassBg
+                                                )
+                                                .border(
+                                                    1.dp,
+                                                    if (selected) tokens.accentBright else tokens.glassBorder,
+                                                    RoundedCornerShape(10.dp)
+                                                )
+                                                .clickable {
+                                                    valueInput = option.destination.name
+                                                    iconKeyInput = option.iconKey
+                                                    if (labelInput.isBlank()) {
+                                                        labelInput = option.label
+                                                    }
+                                                }
+                                                .padding(horizontal = 12.dp, vertical = 8.dp)
+                                                .testTag("quick_action_screen_chip_${option.destination.name}"),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text(
+                                                text = option.label,
+                                                color = if (selected) tokens.accentBright else tokens.textPrimary,
+                                                fontSize = 11.sp,
+                                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                                                maxLines = 1
+                                            )
+                                        }
                                     }
                                 }
                             }

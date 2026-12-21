@@ -67,17 +67,13 @@ import {
   ScreenId,
   SecurityLogItem,
   SecurityReport,
+  SignatureProtocolId,
   StartupSummaryStatus,
   SystemEventEntry,
   TaskItem,
 } from '../types/jarvis';
 
-export type SignatureProtocolId =
-  | 'GOOD_MORNING'
-  | 'FOCUS'
-  | 'MUSIC'
-  | 'DIAGNOSTICS'
-  | 'STANDBY';
+export type { SignatureProtocolId };
 
 const MAX_DASHBOARD_ATTACHMENT_BYTES = 4 * 1024 * 1024;
 
@@ -263,6 +259,28 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   };
 
   const handleExecuteQuickAction = (action: QuickActionItem) => {
+    if (action.type === 'PROTOCOL') {
+      const protoId = action.value.trim().toUpperCase() as SignatureProtocolId;
+      if (protoId === 'FOCUS') {
+        triggerFocusTimer();
+        return;
+      }
+      if (onRunProtocol) {
+        onRunProtocol(protoId);
+      }
+      const msg =
+        protoId === 'GOOD_MORNING'
+          ? 'Good Morning Protocol initiated'
+          : protoId === 'MUSIC'
+            ? 'Music Mode activated'
+            : protoId === 'DIAGNOSTICS'
+              ? 'Running System Diagnostics…'
+              : protoId === 'STANDBY'
+                ? 'Standby Mode engaged'
+                : `Protocol executed: ${action.label}`;
+      showQuickToast(msg);
+      return;
+    }
     if (action.type === 'WEBSITE') {
       const res = openApprovedWebsiteSafely(action.value);
       if (res.opened) {
@@ -1584,6 +1602,16 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             onUpdateQuickActions={handleQuickActionsChange}
             variant="classic"
           />
+          {actionToast && (
+            <div
+              role="status"
+              aria-live="polite"
+              className="px-4 py-2 rounded-xl bg-[#081329]/95 border border-cyan-400/60 shadow-[0_0_20px_rgba(6,182,212,0.3)] text-cyan-200 font-mono-hud text-xs flex items-center gap-2"
+            >
+              <Sparkles className="w-3.5 h-3.5 text-cyan-300 shrink-0" />
+              <span>{actionToast}</span>
+            </div>
+          )}
         </div>
 
         {layoutMode !== 'focus' && (

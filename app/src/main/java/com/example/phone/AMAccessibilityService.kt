@@ -5,11 +5,19 @@ import android.accessibilityservice.GestureDescription
 import android.content.ComponentName
 import android.content.Context
 import android.graphics.Path
+import android.graphics.Rect
 import android.os.Bundle
 import android.provider.Settings
 import android.text.TextUtils
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
+import com.example.agent.observation.RawScreenNode
+import com.example.agent.observation.ScreenBounds
+import com.example.agent.observation.ScreenContext
+import com.example.agent.observation.ScreenUnderstandingEngine
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import java.lang.ref.WeakReference
 
 data class AccessibilityActionResult(
@@ -29,8 +37,17 @@ class AMAccessibilityService : AccessibilityService() {
         instanceRef = WeakReference(this)
     }
 
+    private var lastEventTickMs = 0L
+
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
-        // Active window interactions are dispatched on-demand
+        val now = System.currentTimeMillis()
+        if (now - lastEventTickMs >= 250L) {
+            lastEventTickMs = now
+            _latestScreenEvent.value = now
+            event?.packageName?.toString()?.let { pkg ->
+                _activePackage.value = pkg
+            }
+        }
     }
 
     override fun onInterrupt() {
@@ -245,6 +262,108 @@ class AMAccessibilityService : AccessibilityService() {
         }
     }
 
+    fun captureScreenSnapshot(): ScreenContext? {
+        val root = rootInActiveWindow ?: return null
+        val pkg = root.packageName?.toString().orEmpty().ifBlank { _activePackage.value }
+        val appLabel = try {
+            val ai = packageManager.getApplicationInfo(pkg, 0)
+            packageManager.getApplicationLabel(ai).toString()
+        } catch (_: Exception) {
+            pkg.substringAfterLast('.').ifBlank { "Active App" }
+        }
+        val nodes = mutableListOf<RawScreenNode>()
+        collectRawNodes(root, nodes, limit = 180)
+        val dm = resources.displayMetrics
+        return ScreenUnderstandingEngine.buildContext(
+            packageName = pkg,
+            appLabel = appLabel,
+            rawNodes = nodes,
+            screenWidthPx = dm.widthPixels,
+            screenHeightPx = dm.heightPixels,
+            source = "accessibility"
+        )
+    }
+
+    fun longPressElementByText(targetText: String): AccessibilityActionResult {
+        val root = rootInActiveWindow ?: return AccessibilityActionResult(false, "No active screen window.")
+        val clean = targetText.trim().lowercase()
+        val matches = mutableListOf<AccessibilityNodeInfo>()
+        findMatchingNodes(root, clean, matches)
+        if (matches.isEmpty()) {
+            return AccessibilityActionResult(false, "Could not find \"$targetText\" to long-press.")
+        }
+        val node = matches.first()
+        var curr: AccessibilityNodeInfo? = node
+        while (curr != null) {
+            if (curr.isLongClickable) {
+                val ok = curr.performAction(AccessibilityNodeInfo.ACTION_LONG_CLICK)
+                if (ok) return AccessibilityActionResult(true, "Long-pressed \"$targetText\".")
+            }
+            curr = curr.parent
+        }
+        val rect = Rect()
+        node.getBoundsInScreen(rect)
+        if (rect.width() <= 0 || rect.height() <= 0) {
+            return AccessibilityActionResult(false, "Element \"$targetText\" has no valid screen bounds for long-press.")
+        }
+        val path = Path().apply { moveTo(rect.exactCenterX(), rect.exactCenterY()) }
+        val stroke = GestureDescription.StrokeDescription(path, 0L, 650L)
+        val dispatched = dispatchGesture(GestureDescription.Builder().addStroke(stroke).build(), null, null)
+        return if (dispatched) {
+            AccessibilityActionResult(true, "Dispatched long-press on \"$targetText\".")
+        } else {
+            AccessibilityActionResult(false, "Failed to dispatch long-press gesture on \"$targetText\".")
+        }
+    }
+
+    fun copyFocusedText(): AccessibilityActionResult {
+        val root = rootInActiveWindow ?: return AccessibilityActionResult(false, "No active screen window.")
+        val focused = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
+        if (focused != null && focused.performAction(AccessibilityNodeInfo.ACTION_COPY)) {
+            return AccessibilityActionResult(true, "Copied focused field text to clipboard.")
+        }
+        return AccessibilityActionResult(false, "No copyable focused text found on screen.")
+    }
+
+    fun pasteIntoFocused(): AccessibilityActionResult {
+        val root = rootInActiveWindow ?: return AccessibilityActionResult(false, "No active screen window.")
+        val focused = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT) ?: findFirstEditable(root)
+            ?: return AccessibilityActionResult(false, "No editable input field found to paste into.")
+        return if (focused.performAction(AccessibilityNodeInfo.ACTION_PASTE)) {
+            AccessibilityActionResult(true, "Pasted clipboard text into input field.")
+        } else {
+            AccessibilityActionResult(false, "Target field did not accept paste action.")
+        }
+    }
+
+    private fun collectRawNodes(
+        node: AccessibilityNodeInfo,
+        out: MutableList<RawScreenNode>,
+        limit: Int
+    ) {
+        if (out.size >= limit) return
+        val rect = Rect()
+        node.getBoundsInScreen(rect)
+        out.add(
+            RawScreenNode(
+                text = node.text?.toString().orEmpty(),
+                contentDescription = node.contentDescription?.toString().orEmpty(),
+                className = node.className?.toString().orEmpty(),
+                viewId = node.viewIdResourceName.orEmpty(),
+                bounds = ScreenBounds(rect.left, rect.top, rect.right, rect.bottom),
+                isClickable = node.isClickable,
+                isEditable = node.isEditable,
+                isScrollable = node.isScrollable,
+                isPassword = node.isPassword
+            )
+        )
+        for (i in 0 until node.childCount) {
+            if (out.size >= limit) break
+            val child = node.getChild(i) ?: continue
+            collectRawNodes(child, out, limit)
+        }
+    }
+
     private fun findMatchingNodes(node: AccessibilityNodeInfo, cleanTarget: String, results: MutableList<AccessibilityNodeInfo>) {
         val text = node.text?.toString()?.lowercase()
         val desc = node.contentDescription?.toString()?.lowercase()
@@ -280,6 +399,12 @@ class AMAccessibilityService : AccessibilityService() {
     companion object {
         @Volatile
         private var instanceRef: WeakReference<AMAccessibilityService>? = null
+
+        private val _latestScreenEvent = MutableStateFlow(0L)
+        val latestScreenEvent: StateFlow<Long> = _latestScreenEvent.asStateFlow()
+
+        private val _activePackage = MutableStateFlow("")
+        val activePackage: StateFlow<String> = _activePackage.asStateFlow()
 
         fun current(): AMAccessibilityService? = instanceRef?.get()
 

@@ -1,16 +1,21 @@
 import React, { useEffect, useState } from 'react';
 import {
+  Activity,
   Check,
   ChevronDown,
   ChevronUp,
   Compass,
   Edit3,
   Globe,
+  Music,
   Plus,
+  Power,
+  Rocket,
   RotateCcw,
   ShieldAlert,
   SlidersHorizontal,
   Sparkles,
+  Sun,
   Terminal,
   Trash2,
   X,
@@ -21,7 +26,7 @@ import {
   validateSafeWebUrl,
 } from '../services/automation';
 import { DEFAULT_QUICK_ACTIONS } from '../services/storage';
-import { QuickActionItem, ScreenId } from '../types/jarvis';
+import { QuickActionItem, ScreenId, SignatureProtocolId } from '../types/jarvis';
 
 interface CommandCenterQuickActionBarProps {
   quickActions: QuickActionItem[];
@@ -47,7 +52,50 @@ const MODULE_OPTIONS: Array<{ value: ScreenId; label: string }> = [
   { value: 'settings', label: 'Settings' },
 ];
 
+const PROTOCOL_OPTIONS: Array<{
+  value: SignatureProtocolId;
+  label: string;
+  description: string;
+}> = [
+  { value: 'GOOD_MORNING', label: 'Good Morning', description: 'Sync morning briefing & vocal summary' },
+  { value: 'FOCUS', label: 'Focus Mode', description: 'Start 10-min focus timer & focus scene' },
+  { value: 'MUSIC', label: 'Music Mode', description: 'Resume media or launch AM Player' },
+  { value: 'DIAGNOSTICS', label: 'Diagnostics', description: 'Refresh live system diagnostics & telemetry' },
+  { value: 'STANDBY', label: 'Standby', description: 'Stop voice capture and enter Cosmic Standby' },
+];
+
 const CURATED_PRESETS: QuickActionItem[] = [
+  {
+    id: 'preset_proto_morning',
+    label: 'Good Morning',
+    type: 'PROTOCOL',
+    value: 'GOOD_MORNING',
+  },
+  {
+    id: 'preset_proto_focus',
+    label: 'Focus Mode',
+    type: 'PROTOCOL',
+    value: 'FOCUS',
+  },
+  {
+    id: 'preset_proto_music',
+    label: 'Music Mode',
+    type: 'PROTOCOL',
+    value: 'MUSIC',
+  },
+  {
+    id: 'preset_proto_diag',
+    label: 'Diagnostics',
+    type: 'PROTOCOL',
+    value: 'DIAGNOSTICS',
+  },
+  {
+    id: 'preset_proto_standby',
+    label: 'Standby',
+    type: 'PROTOCOL',
+    value: 'STANDBY',
+    requiresConfirmation: true,
+  },
   {
     id: 'preset_briefing',
     label: 'Daily Briefing',
@@ -55,22 +103,10 @@ const CURATED_PRESETS: QuickActionItem[] = [
     value: 'Give me a structured daily executive briefing with priorities and focus recommendations.',
   },
   {
-    id: 'preset_focus_plan',
-    label: 'Focus Plan',
-    type: 'PROMPT',
-    value: 'Review my pending tasks and build a 25-minute deep focus execution plan.',
-  },
-  {
     id: 'preset_messages',
     label: 'Open Messages',
     type: 'NAVIGATE',
     value: 'messages',
-  },
-  {
-    id: 'preset_diagnostics',
-    label: 'Diagnostics',
-    type: 'NAVIGATE',
-    value: 'telemetry',
   },
   {
     id: 'preset_brainstorm',
@@ -86,15 +122,37 @@ const CURATED_PRESETS: QuickActionItem[] = [
   },
 ];
 
-function getQuickActionIcon(type: QuickActionItem['type']) {
-  if (type === 'NAVIGATE') return Compass;
-  if (type === 'WEBSITE') return Globe;
+function getQuickActionIcon(action: QuickActionItem) {
+  if (action.type === 'PROTOCOL') {
+    const id = action.value.trim().toUpperCase();
+    if (id === 'GOOD_MORNING') return Sun;
+    if (id === 'FOCUS') return Zap;
+    if (id === 'MUSIC') return Music;
+    if (id === 'DIAGNOSTICS') return Activity;
+    if (id === 'STANDBY') return Power;
+    return Rocket;
+  }
+  if (action.type === 'NAVIGATE') return Compass;
+  if (action.type === 'WEBSITE') return Globe;
   return Sparkles;
 }
 
-function getQuickActionAccent(type: QuickActionItem['type']): string {
-  if (type === 'NAVIGATE') return 'text-violet-300 border-violet-400/35 hover:border-violet-300/70 bg-violet-500/10';
-  if (type === 'WEBSITE') return 'text-emerald-300 border-emerald-400/35 hover:border-emerald-300/70 bg-emerald-500/10';
+function getQuickActionAccent(action: QuickActionItem): string {
+  if (action.type === 'PROTOCOL') {
+    const id = action.value.trim().toUpperCase();
+    if (id === 'STANDBY') {
+      return 'text-rose-300 border-rose-400/40 hover:border-rose-300/80 bg-rose-500/10';
+    }
+    if (id === 'DIAGNOSTICS') {
+      return 'text-emerald-300 border-emerald-400/40 hover:border-emerald-300/80 bg-emerald-500/10';
+    }
+    if (id === 'MUSIC') {
+      return 'text-violet-300 border-violet-400/40 hover:border-violet-300/80 bg-violet-500/10';
+    }
+    return 'text-amber-300 border-amber-400/40 hover:border-amber-300/80 bg-amber-500/10';
+  }
+  if (action.type === 'NAVIGATE') return 'text-violet-300 border-violet-400/35 hover:border-violet-300/70 bg-violet-500/10';
+  if (action.type === 'WEBSITE') return 'text-emerald-300 border-emerald-400/35 hover:border-emerald-300/70 bg-emerald-500/10';
   return 'text-[#00E5FF] border-cyan-400/35 hover:border-[#00E5FF]/80 bg-cyan-500/10';
 }
 
@@ -173,7 +231,9 @@ export const CommandCenterQuickActionBar: React.FC<CommandCenterQuickActionBarPr
       setFormError(
         formType === 'NAVIGATE'
           ? 'Please select a target screen.'
-          : 'Please enter the JARVIS command or prompt.'
+          : formType === 'PROTOCOL'
+            ? 'Please select a JARVIS protocol.'
+            : 'Please enter the JARVIS command or prompt.'
       );
       return;
     }
@@ -240,8 +300,8 @@ export const CommandCenterQuickActionBar: React.FC<CommandCenterQuickActionBarPr
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
             <Zap className="w-3.5 h-3.5 text-[#00E5FF] shrink-0" />
-            <span className="font-mono-hud text-[10.5px] font-bold tracking-[0.18em] text-[#00E5FF] uppercase">
-              QUICK COMMANDS
+            <span className="font-mono-hud text-[10.5px] font-bold tracking-[0.16em] text-[#00E5FF] uppercase truncate">
+              PROTOCOLS & COMMANDS
             </span>
             <span className="px-2 py-0.5 rounded-full bg-cyan-500/15 border border-cyan-400/30 font-mono-hud text-[10px] font-bold text-cyan-200">
               {quickActions.length}
@@ -272,8 +332,8 @@ export const CommandCenterQuickActionBar: React.FC<CommandCenterQuickActionBarPr
         ) : (
           <div className="flex items-center gap-2 overflow-x-auto pb-0.5 scrollbar-thin">
             {quickActions.map((qa) => {
-              const Icon = getQuickActionIcon(qa.type);
-              const accentCls = getQuickActionAccent(qa.type);
+              const Icon = getQuickActionIcon(qa);
+              const accentCls = getQuickActionAccent(qa);
               return (
                 <button
                   key={qa.id}
@@ -281,16 +341,23 @@ export const CommandCenterQuickActionBar: React.FC<CommandCenterQuickActionBarPr
                   data-testid={`quick-action-pill-${qa.id}`}
                   onClick={() => handleTriggerAction(qa)}
                   title={
-                    qa.type === 'PROMPT'
-                      ? `Run command: ${qa.value}`
-                      : qa.type === 'NAVIGATE'
-                        ? `Open module: ${qa.value}`
-                        : `Open website: ${qa.value}`
+                    qa.type === 'PROTOCOL'
+                      ? `Run protocol: ${qa.value}`
+                      : qa.type === 'PROMPT'
+                        ? `Run command: ${qa.value}`
+                        : qa.type === 'NAVIGATE'
+                          ? `Open module: ${qa.value}`
+                          : `Open website: ${qa.value}`
                   }
                   className={`min-h-[44px] px-3.5 py-2 rounded-xl border backdrop-blur-md flex items-center gap-2 text-xs font-medium transition-all shrink-0 cursor-pointer ${accentCls}`}
                 >
                   <Icon className="w-3.5 h-3.5 shrink-0" />
                   <span className="text-slate-100 whitespace-nowrap">{qa.label}</span>
+                  {qa.type === 'PROTOCOL' && (
+                    <span className="px-1.5 py-0.5 rounded bg-current/15 font-mono-hud text-[9px] font-bold tracking-wider">
+                      PROTO
+                    </span>
+                  )}
                   {qa.requiresConfirmation && (
                     <ShieldAlert className="w-3 h-3 text-amber-300 shrink-0" />
                   )}
@@ -488,20 +555,52 @@ export const CommandCenterQuickActionBar: React.FC<CommandCenterQuickActionBarPr
                       setFormError(null);
                       if (nextType === 'NAVIGATE' && !MODULE_OPTIONS.some((m) => m.value === formValue)) {
                         setFormValue('chat');
-                      } else if (nextType !== 'NAVIGATE' && MODULE_OPTIONS.some((m) => m.value === formValue)) {
+                      } else if (nextType === 'PROTOCOL' && !PROTOCOL_OPTIONS.some((p) => p.value === formValue)) {
+                        const firstProto = PROTOCOL_OPTIONS[0];
+                        setFormValue(firstProto.value);
+                        if (!formLabel.trim()) setFormLabel(firstProto.label);
+                      } else if (
+                        (nextType === 'PROMPT' || nextType === 'WEBSITE') &&
+                        (MODULE_OPTIONS.some((m) => m.value === formValue) ||
+                          PROTOCOL_OPTIONS.some((p) => p.value === formValue))
+                      ) {
                         setFormValue('');
                       }
                     }}
                     aria-label="Quick command action type"
                     className="min-h-[42px] bg-[#071326] border border-slate-700 focus:border-[#00E5FF] rounded-xl px-3 py-2 font-mono-hud text-xs text-cyan-200 focus:outline-none"
                   >
+                    <option value="PROTOCOL">RUN PROTOCOL</option>
                     <option value="PROMPT">RUN AI COMMAND</option>
                     <option value="NAVIGATE">OPEN MODULE</option>
                     <option value="WEBSITE">OPEN WEBSITE</option>
                   </select>
                 </div>
 
-                {formType === 'NAVIGATE' ? (
+                {formType === 'PROTOCOL' ? (
+                  <div className="space-y-1.5">
+                    <select
+                      data-testid="quick-action-value-input"
+                      value={PROTOCOL_OPTIONS.some((p) => p.value === formValue) ? formValue : 'GOOD_MORNING'}
+                      onChange={(e) => {
+                        const selected = PROTOCOL_OPTIONS.find((p) => p.value === e.target.value);
+                        const isDefaultProtoLabel = PROTOCOL_OPTIONS.some((p) => p.label === formLabel.trim());
+                        setFormValue(e.target.value);
+                        if ((!formLabel.trim() || isDefaultProtoLabel) && selected) {
+                          setFormLabel(selected.label);
+                        }
+                      }}
+                      aria-label="Target JARVIS protocol"
+                      className="w-full min-h-[42px] bg-[#071326] border border-slate-700 focus:border-[#00E5FF] rounded-xl px-3 py-2 text-xs text-slate-100 focus:outline-none"
+                    >
+                      {PROTOCOL_OPTIONS.map((opt) => (
+                        <option key={opt.value} value={opt.value}>
+                          {opt.label} — {opt.description}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                ) : formType === 'NAVIGATE' ? (
                   <div className="space-y-1.5">
                     <select
                       data-testid="quick-action-value-input"

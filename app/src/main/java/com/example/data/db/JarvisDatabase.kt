@@ -19,9 +19,10 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         LocalModelEntity::class,
         CommandHistoryEntity::class,
         MediaItemEntity::class,
-        SavedPlaceEntity::class
+        SavedPlaceEntity::class,
+        AgentTaskEntity::class
     ],
-    version = 12,
+    version = 13,
     exportSchema = false
 )
 abstract class JarvisDatabase : RoomDatabase() {
@@ -36,6 +37,7 @@ abstract class JarvisDatabase : RoomDatabase() {
     abstract fun commandHistoryDao(): CommandHistoryDao
     abstract fun mediaItemDao(): MediaItemDao
     abstract fun savedPlaceDao(): SavedPlaceDao
+    abstract fun agentTaskDao(): AgentTaskDao
 
     companion object {
         @Volatile
@@ -271,6 +273,28 @@ abstract class JarvisDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_12_13 = object : Migration(12, 13) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `agent_tasks` (
+                        `id` TEXT NOT NULL,
+                        `rawCommand` TEXT NOT NULL,
+                        `language` TEXT NOT NULL,
+                        `status` TEXT NOT NULL,
+                        `activeApp` TEXT NOT NULL,
+                        `resultSummary` TEXT NOT NULL,
+                        `stepsJson` TEXT NOT NULL,
+                        `stepCount` INTEGER NOT NULL,
+                        `startedAt` INTEGER NOT NULL,
+                        `finishedAt` INTEGER NOT NULL,
+                        PRIMARY KEY(`id`)
+                    )
+                    """.trimIndent()
+                )
+            }
+        }
+
         fun getDatabase(context: Context): JarvisDatabase {
             return INSTANCE ?: synchronized(this) {
                 val instance = Room.databaseBuilder(
@@ -289,7 +313,8 @@ abstract class JarvisDatabase : RoomDatabase() {
                         MIGRATION_8_9,
                         MIGRATION_9_10,
                         MIGRATION_10_11,
-                        MIGRATION_11_12
+                        MIGRATION_11_12,
+                        MIGRATION_12_13
                     )
                     .build()
                 INSTANCE = instance

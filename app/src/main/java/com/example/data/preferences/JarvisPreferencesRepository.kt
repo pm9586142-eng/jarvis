@@ -150,7 +150,8 @@ enum class CoreVisualMode(val key: String, val label: String) {
 
 enum class QuickActionType(val key: String, val label: String) {
     PROMPT("PROMPT", "AI Command"),
-    NAVIGATE("NAVIGATE", "Open Screen");
+    NAVIGATE("NAVIGATE", "Open Screen"),
+    PROTOCOL("PROTOCOL", "Protocol");
 
     companion object {
         fun fromKey(value: String?): QuickActionType =
@@ -395,18 +396,32 @@ class JarvisPreferencesRepository(context: Context) {
 
         val DEFAULT_QUICK_ACTIONS: List<QuickCommandAction> = listOf(
             QuickCommandAction(
+                id = "qa_proto_morning",
+                label = "Good Morning",
+                type = QuickActionType.PROTOCOL,
+                value = "GOOD_MORNING",
+                iconKey = "sun"
+            ),
+            QuickCommandAction(
+                id = "qa_proto_focus",
+                label = "Focus Mode",
+                type = QuickActionType.PROTOCOL,
+                value = "FOCUS",
+                iconKey = "bolt"
+            ),
+            QuickCommandAction(
+                id = "qa_proto_diag",
+                label = "Diagnostics",
+                type = QuickActionType.PROTOCOL,
+                value = "DIAGNOSTICS",
+                iconKey = "speed"
+            ),
+            QuickCommandAction(
                 id = "qa_briefing",
                 label = "Daily Briefing",
                 type = QuickActionType.PROMPT,
                 value = "Give me a concise executive briefing covering my pending tasks, security status, and top priorities for today.",
                 iconKey = "spark"
-            ),
-            QuickCommandAction(
-                id = "qa_focus",
-                label = "Focus Plan",
-                type = QuickActionType.PROMPT,
-                value = "Build a focused 25-minute execution plan from my current tasks.",
-                iconKey = "bolt"
             ),
             QuickCommandAction(
                 id = "qa_voice",

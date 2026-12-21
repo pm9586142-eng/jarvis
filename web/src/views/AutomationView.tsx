@@ -178,6 +178,20 @@ export const AutomationView: React.FC<AutomationViewProps> = ({
         executeWebsiteOpen(action.label, action.value, confirmed);
         return;
       }
+      if (action.type === 'PROTOCOL') {
+        onRecordAutomation(
+          buildAutomationRecord({
+            actionType: 'QUICK_COMMAND',
+            label: action.label,
+            target: action.value,
+            status: 'EXECUTED',
+            confirmedByUser: confirmed,
+            detail: `Triggered JARVIS protocol "${action.value}".`,
+          })
+        );
+        onDispatchPrompt(`run ${action.value.toLowerCase().replace('_', ' ')} protocol`);
+        return;
+      }
       if (action.type === 'NAVIGATE') {
         onRecordAutomation(
           buildAutomationRecord({
@@ -398,6 +412,7 @@ export const AutomationView: React.FC<AutomationViewProps> = ({
             className="bg-[#040812] border border-slate-700 rounded-xl px-3 py-2 font-mono-hud text-xs text-cyan-200 focus:outline-none"
           >
             <option value="WEBSITE">OPEN WEBSITE</option>
+            <option value="PROTOCOL">RUN PROTOCOL</option>
             <option value="PROMPT">RUN AI COMMAND</option>
             <option value="NAVIGATE">OPEN MODULE</option>
           </select>
@@ -408,9 +423,11 @@ export const AutomationView: React.FC<AutomationViewProps> = ({
             placeholder={
               newActionType === 'WEBSITE'
                 ? 'https://example.com'
-                : newActionType === 'NAVIGATE'
-                  ? 'research, memory, productivity...'
-                  : 'Prompt directive...'
+                : newActionType === 'PROTOCOL'
+                  ? 'GOOD_MORNING, FOCUS, MUSIC, DIAGNOSTICS, STANDBY'
+                  : newActionType === 'NAVIGATE'
+                    ? 'research, memory, productivity...'
+                    : 'Prompt directive...'
             }
             className="bg-[#040812] border border-slate-700 rounded-xl px-3 py-2 text-xs text-slate-100 focus:border-cyan-400 focus:outline-none"
           />

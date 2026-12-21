@@ -98,3 +98,21 @@ test('Command Center includes customizable quick action bar synced with App sett
   assert.match(barSrc, /validateSafeWebUrl/);
 });
 
+test('Command Center quick action bar supports instant JARVIS PROTOCOL execution', () => {
+  const typesSrc = readWebFile('src/types/jarvis.ts');
+  const storageSrc = readWebFile('src/services/storage.ts');
+  const barSrc = readWebFile('src/components/CommandCenterQuickActionBar.tsx');
+  const dashboardSrc = readWebFile('src/views/DashboardView.tsx');
+
+  assert.match(typesSrc, /'PROTOCOL'/);
+  assert.match(typesSrc, /export type SignatureProtocolId/);
+  assert.match(storageSrc, /type: 'PROTOCOL'/);
+  assert.match(storageSrc, /value: 'GOOD_MORNING'/);
+  assert.match(storageSrc, /value: 'FOCUS'/);
+  assert.match(storageSrc, /value: 'DIAGNOSTICS'/);
+  assert.match(barSrc, /<option value="PROTOCOL">RUN PROTOCOL<\/option>/);
+  assert.match(barSrc, /PROTOCOL_OPTIONS/);
+  assert.match(dashboardSrc, /action\.type === 'PROTOCOL'/);
+  assert.match(dashboardSrc, /triggerFocusTimer\(\)/);
+  assert.match(dashboardSrc, /onRunProtocol\(protoId\)/);
+});

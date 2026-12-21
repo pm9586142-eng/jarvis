@@ -411,10 +411,17 @@ export interface VoiceMacro {
   syncStatus?: SyncRecordStatus;
 }
 
+export type SignatureProtocolId =
+  | 'GOOD_MORNING'
+  | 'FOCUS'
+  | 'MUSIC'
+  | 'DIAGNOSTICS'
+  | 'STANDBY';
+
 export interface QuickActionItem {
   id: string;
   label: string;
-  type: 'WEBSITE' | 'PROMPT' | 'NAVIGATE';
+  type: 'WEBSITE' | 'PROMPT' | 'NAVIGATE' | 'PROTOCOL';
   value: string;
   requiresConfirmation?: boolean;
 }

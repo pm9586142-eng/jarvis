@@ -145,6 +145,9 @@ const DEFAULT_NOTES: NoteItem[] = [
 ];
 
 export const DEFAULT_QUICK_ACTIONS: QuickActionItem[] = [
+  { id: 'qa_proto_morning', label: 'Good Morning', type: 'PROTOCOL', value: 'GOOD_MORNING', requiresConfirmation: false },
+  { id: 'qa_proto_focus', label: 'Focus Mode', type: 'PROTOCOL', value: 'FOCUS', requiresConfirmation: false },
+  { id: 'qa_proto_diag', label: 'Diagnostics', type: 'PROTOCOL', value: 'DIAGNOSTICS', requiresConfirmation: false },
   { id: 'qa_1', label: 'Daily Executive Briefing', type: 'PROMPT', value: 'Give me a structured daily executive briefing with priorities and focus recommendations.' },
   { id: 'qa_2', label: 'Open GitHub', type: 'WEBSITE', value: 'https://github.com', requiresConfirmation: false },
   { id: 'qa_3', label: 'Open Google Calendar', type: 'WEBSITE', value: 'https://calendar.google.com', requiresConfirmation: false },

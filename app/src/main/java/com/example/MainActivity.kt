@@ -81,6 +81,7 @@ import com.example.ui.ScreenDestination
 import com.example.ui.VoiceModeType
 import com.example.ui.components.CinematicOpeningScreen
 import com.example.ui.components.PhoneBridgeDialog
+import com.example.ui.screens.AgentControlCenterScreen
 import com.example.ui.screens.AiChatScreen
 import com.example.ui.screens.AuthScreen
 import com.example.ui.screens.AutomationScreen
@@ -373,6 +374,7 @@ class MainActivity : ComponentActivity() {
                                     ScreenDestination.CHAT -> AiChatScreen(viewModel)
                                     ScreenDestination.VOICE_HUD -> VoiceHudScreen(viewModel)
                                     ScreenDestination.MULTI_AGENT -> MultiAgentScreen(viewModel)
+                                    ScreenDestination.AGENT_CONTROL_CENTER -> AgentControlCenterScreen(viewModel)
                                     ScreenDestination.SECURITY -> SecurityCenterScreen(viewModel)
                                     ScreenDestination.SYSTEM_TELEMETRY -> SystemTelemetryScreen(viewModel)
                                     ScreenDestination.PLUGINS -> PluginsScreen(viewModel)

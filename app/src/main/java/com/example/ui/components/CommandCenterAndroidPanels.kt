@@ -135,6 +135,7 @@ fun CommandCenterDrawerContent(
     val primaryNav = remember {
         listOf(
             CommandDrawerEntry("Home", Icons.Default.Home, ScreenDestination.DASHBOARD, "drawer_command_center"),
+            CommandDrawerEntry("Agent Control", Icons.Default.RocketLaunch, ScreenDestination.AGENT_CONTROL_CENTER, "drawer_agent_control"),
             CommandDrawerEntry("AI Chat", Icons.AutoMirrored.Filled.Chat, ScreenDestination.CHAT, "drawer_ai_core"),
             CommandDrawerEntry("AM AI Messages", Icons.AutoMirrored.Filled.Chat, ScreenDestination.MESSAGES, "drawer_am_ai_messages"),
             CommandDrawerEntry("AM Maps", Icons.Default.Map, ScreenDestination.MAPS_EXPLORER, "drawer_am_maps"),

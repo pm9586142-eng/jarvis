@@ -1181,6 +1181,14 @@ private fun ClassicDashboardLayout(
     isMapsLoading: Boolean = false,
     onRequestGpsOrRefresh: () -> Unit = {}
 ) {
+    val tokens = LocalJarvisTokens.current
+    var classicActionToast by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(classicActionToast) {
+        if (classicActionToast != null) {
+            kotlinx.coroutines.delay(3800)
+            classicActionToast = null
+        }
+    }
     Column(modifier = Modifier.fillMaxSize()) {
         JarvisHeader(
             title = "A M  A I",
@@ -1305,10 +1313,38 @@ private fun ClassicDashboardLayout(
                             )
                             CommandCenterQuickActionBar(
                                 actions = userPrefs.quickActions,
-                                onExecuteAction = { action -> viewModel.executeQuickAction(action) },
+                                onExecuteAction = { action ->
+                                    classicActionToast = viewModel.executeQuickAction(action)
+                                },
                                 onSaveActions = { updated -> viewModel.updateQuickActions(updated) },
                                 onResetDefaults = { viewModel.resetQuickActions() }
                             )
+                            if (classicActionToast != null) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(tokens.glassBg)
+                                        .border(1.dp, tokens.accent.copy(alpha = 0.55f), RoundedCornerShape(10.dp))
+                                        .padding(horizontal = 12.dp, vertical = 8.dp)
+                                        .testTag("classic_action_toast_banner"),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.AutoAwesome,
+                                        contentDescription = null,
+                                        tint = tokens.accentBright,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Text(
+                                        text = classicActionToast.orEmpty(),
+                                        color = tokens.textPrimary,
+                                        fontSize = 11.5.sp,
+                                        fontFamily = JetBrainsMonoFontFamily
+                                    )
+                                }
+                            }
                             NearbyPlacesDashboardCard(
                                 locationContext = locationContext,
                                 nearbyPlaces = nearbyPlaces,
@@ -1373,10 +1409,38 @@ private fun ClassicDashboardLayout(
                     )
                     CommandCenterQuickActionBar(
                         actions = userPrefs.quickActions,
-                        onExecuteAction = { action -> viewModel.executeQuickAction(action) },
+                        onExecuteAction = { action ->
+                            classicActionToast = viewModel.executeQuickAction(action)
+                        },
                         onSaveActions = { updated -> viewModel.updateQuickActions(updated) },
                         onResetDefaults = { viewModel.resetQuickActions() }
                     )
+                    if (classicActionToast != null) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(tokens.glassBg)
+                                .border(1.dp, tokens.accent.copy(alpha = 0.55f), RoundedCornerShape(10.dp))
+                                .padding(horizontal = 12.dp, vertical = 8.dp)
+                                .testTag("classic_action_toast_banner"),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.AutoAwesome,
+                                contentDescription = null,
+                                tint = tokens.accentBright,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text(
+                                text = classicActionToast.orEmpty(),
+                                color = tokens.textPrimary,
+                                fontSize = 11.5.sp,
+                                fontFamily = JetBrainsMonoFontFamily
+                            )
+                        }
+                    }
                     NearbyPlacesDashboardCard(
                         locationContext = locationContext,
                         nearbyPlaces = nearbyPlaces,

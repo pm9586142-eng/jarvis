@@ -1,0 +1,1083 @@
+package com.example.ui.screens
+
+import android.Manifest
+import android.content.pm.PackageManager
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.Block
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.ErrorOutline
+import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.RocketLaunch
+import androidx.compose.material.icons.filled.Security
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Shield
+import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.Warning
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
+import com.example.agent.core.AgentConfirmationRequest
+import com.example.agent.core.AgentDisambiguationCandidate
+import com.example.agent.core.AgentRiskLevel
+import com.example.agent.core.AgentSettings
+import com.example.agent.core.AgentStepRecord
+import com.example.agent.core.AgentTaskState
+import com.example.agent.core.AgentTaskStatus
+import com.example.agent.core.StepVerificationStatus
+import com.example.agent.observation.ScreenContext
+import com.example.data.db.AgentTaskEntity
+import com.example.phone.PhonePermissionManager
+import com.example.ui.JarvisViewModel
+import com.example.ui.theme.AlertCrimson
+import com.example.ui.theme.AtmosphericVioletGlow
+import com.example.ui.theme.JetBrainsMonoFontFamily
+import com.example.ui.theme.LocalJarvisTokens
+import com.example.ui.theme.QuantumGold
+import com.example.ui.theme.SentinelEmerald
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+private val SAMPLE_COMMANDS = listOf(
+    "Open Chrome and search Kotlin coroutines",
+    "WhatsApp par Amit ko message bhejo ki main kal aaunga",
+    "Instagram par Rahul ki ID search karo aur visible info batao",
+    "Read screen",
+    "Ye PDF WhatsApp par Amit ko bhejo"
+)
+
+@Composable
+fun AgentControlCenterScreen(viewModel: JarvisViewModel) {
+    BackHandler { viewModel.navigateBack() }
+
+    val context = LocalContext.current
+    val tokens = LocalJarvisTokens.current
+    val orchestrator = viewModel.agentOrchestrator
+    val taskState by orchestrator.taskState.collectAsState()
+    val settings by orchestrator.settings.collectAsState()
+    val screenSnapshot by orchestrator.screenSnapshot.collectAsState()
+    val history by orchestrator.recentHistory.collectAsState()
+    val isListening by viewModel.voiceManager.isListening.collectAsState()
+
+    var commandText by remember { mutableStateOf("") }
+    var showSettingsDialog by remember { mutableStateOf(false) }
+    var showAccessibilityDisclosure by remember { mutableStateOf(false) }
+    var permissionVersion by remember { mutableStateOf(0) }
+
+    val permStatus = remember(permissionVersion, context) {
+        PhonePermissionManager.getStatus(context)
+    }
+
+    val micPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) viewModel.startVoiceListening()
+    }
+
+    val contactsPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) {
+        permissionVersion += 1
+    }
+
+    val documentPickerLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            orchestrator.onDocumentSelected(uri)
+        }
+    }
+
+    DisposableEffect(orchestrator, documentPickerLauncher) {
+        orchestrator.setFilePickerCallback {
+            documentPickerLauncher.launch(arrayOf("*/*"))
+        }
+        onDispose {
+            orchestrator.setFilePickerCallback {}
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        orchestrator.refreshScreenSnapshot()
+    }
+
+    Scaffold(
+        containerColor = tokens.screenBg,
+        topBar = {
+            AgentTopBar(
+                agentEnabled = settings.agentEnabled,
+                onBack = { viewModel.navigateBack() },
+                onToggleAgent = { enabled -> orchestrator.updateSettings { it.copy(agentEnabled = enabled) } },
+                onOpenSettings = { showSettingsDialog = true }
+            )
+        }
+    ) { innerPadding ->
+        BoxWithConstraints(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+                .background(tokens.screenBg)
+        ) {
+            val isWide = maxWidth >= 820.dp
+            if (isWide) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(16.dp)
+                ) {
+                    LazyColumn(
+                        modifier = Modifier.weight(1.1f),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        item {
+                            AgentCommandCard(
+                                commandText = commandText,
+                                onCommandChange = { commandText = it },
+                                isListening = isListening,
+                                taskState = taskState,
+                                onRun = {
+                                    orchestrator.submitCommand(commandText)
+                                },
+                                onMicClick = {
+                                    if (isListening) {
+                                        viewModel.stopVoiceListening()
+                                    } else {
+                                        val hasMic = ContextCompat.checkSelfPermission(
+                                            context, Manifest.permission.RECORD_AUDIO
+                                        ) == PackageManager.PERMISSION_GRANTED
+                                        if (hasMic) viewModel.startVoiceListening()
+                                        else micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                                    }
+                                },
+                                onPause = { orchestrator.pauseTask() },
+                                onResume = { orchestrator.resumeTask() },
+                                onStop = { orchestrator.stopTask() }
+                            )
+                        }
+                        item {
+                            AgentPendingPromptsSection(
+                                taskState = taskState,
+                                onSelectCandidate = { orchestrator.selectCandidate(it) },
+                                onConfirm = { approved, edited -> orchestrator.confirmPendingAction(approved, edited) }
+                            )
+                        }
+                        item {
+                            AgentExecutionTimelineCard(steps = taskState.steps, resultSummary = taskState.resultSummary, lastError = taskState.lastError)
+                        }
+                    }
+                    LazyColumn(
+                        modifier = Modifier.weight(0.9f),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        item {
+                            AgentScreenPreviewCard(
+                                snapshot = screenSnapshot,
+                                activeAppLabel = taskState.activeAppLabel,
+                                onRefresh = {
+                                    permissionVersion += 1
+                                    orchestrator.refreshScreenSnapshot()
+                                }
+                            )
+                        }
+                        item {
+                            AgentPermissionsCard(
+                                accessibilityEnabled = permStatus.accessibility,
+                                contactsGranted = permStatus.contacts,
+                                notificationsGranted = permStatus.notifications,
+                                onRequestAccessibility = { showAccessibilityDisclosure = true },
+                                onRequestContacts = { contactsPermissionLauncher.launch(Manifest.permission.READ_CONTACTS) },
+                                onPickDocument = { orchestrator.triggerFilePicker() }
+                            )
+                        }
+                        item {
+                            AgentHistoryCard(
+                                history = history,
+                                onClearHistory = { orchestrator.clearHistory() }
+                            )
+                        }
+                    }
+                }
+            } else {
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    item {
+                        AgentCommandCard(
+                            commandText = commandText,
+                            onCommandChange = { commandText = it },
+                            isListening = isListening,
+                            taskState = taskState,
+                            onRun = { orchestrator.submitCommand(commandText) },
+                            onMicClick = {
+                                if (isListening) {
+                                    viewModel.stopVoiceListening()
+                                } else {
+                                    val hasMic = ContextCompat.checkSelfPermission(
+                                        context, Manifest.permission.RECORD_AUDIO
+                                    ) == PackageManager.PERMISSION_GRANTED
+                                    if (hasMic) viewModel.startVoiceListening()
+                                    else micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                                }
+                            },
+                            onPause = { orchestrator.pauseTask() },
+                            onResume = { orchestrator.resumeTask() },
+                            onStop = { orchestrator.stopTask() }
+                        )
+                    }
+                    item {
+                        AgentPendingPromptsSection(
+                            taskState = taskState,
+                            onSelectCandidate = { orchestrator.selectCandidate(it) },
+                            onConfirm = { approved, edited -> orchestrator.confirmPendingAction(approved, edited) }
+                        )
+                    }
+                    item {
+                        AgentExecutionTimelineCard(
+                            steps = taskState.steps,
+                            resultSummary = taskState.resultSummary,
+                            lastError = taskState.lastError
+                        )
+                    }
+                    item {
+                        AgentScreenPreviewCard(
+                            snapshot = screenSnapshot,
+                            activeAppLabel = taskState.activeAppLabel,
+                            onRefresh = {
+                                permissionVersion += 1
+                                orchestrator.refreshScreenSnapshot()
+                            }
+                        )
+                    }
+                    item {
+                        AgentPermissionsCard(
+                            accessibilityEnabled = permStatus.accessibility,
+                            contactsGranted = permStatus.contacts,
+                            notificationsGranted = permStatus.notifications,
+                            onRequestAccessibility = { showAccessibilityDisclosure = true },
+                            onRequestContacts = { contactsPermissionLauncher.launch(Manifest.permission.READ_CONTACTS) },
+                            onPickDocument = { orchestrator.triggerFilePicker() }
+                        )
+                    }
+                    item {
+                        AgentHistoryCard(
+                            history = history,
+                            onClearHistory = { orchestrator.clearHistory() }
+                        )
+                    }
+                    item { Spacer(modifier = Modifier.height(24.dp)) }
+                }
+            }
+        }
+    }
+
+    if (showAccessibilityDisclosure) {
+        AlertDialog(
+            onDismissRequest = { showAccessibilityDisclosure = false },
+            containerColor = tokens.surfaceBg,
+            icon = { Icon(Icons.Default.Security, contentDescription = null, tint = tokens.accentBright) },
+            title = { Text("Accessibility Service Disclosure", color = tokens.textPrimary) },
+            text = {
+                Text(
+                    "AM AI uses the Android Accessibility API solely when you explicitly ask the agent to observe visible screen text, tap, scroll, or type inside an app. AM AI never bypasses OTPs, CAPTCHAs, biometrics, or passwords, and always pauses for your confirmation before sending messages, placing calls, or sharing files.",
+                    color = tokens.textMuted
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showAccessibilityDisclosure = false
+                        viewModel.openAccessibilitySettings()
+                    },
+                    modifier = Modifier.testTag("agent_accept_accessibility_btn")
+                ) {
+                    Text("Open Settings")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showAccessibilityDisclosure = false }) {
+                    Text("Not Now", color = tokens.textMuted)
+                }
+            }
+        )
+    }
+
+    if (showSettingsDialog) {
+        AgentSettingsDialog(
+            settings = settings,
+            onDismiss = { showSettingsDialog = false },
+            onUpdate = { orchestrator.updateSettings(it) },
+            onClearSessionMemory = { orchestrator.clearSessionMemory() }
+        )
+    }
+}
+
+@Composable
+private fun AgentTopBar(
+    agentEnabled: Boolean,
+    onBack: () -> Unit,
+    onToggleAgent: (Boolean) -> Unit,
+    onOpenSettings: () -> Unit
+) {
+    val tokens = LocalJarvisTokens.current
+    Surface(color = tokens.surfaceBg, tonalElevation = 2.dp) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 8.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            IconButton(
+                onClick = onBack,
+                modifier = Modifier.testTag("agent_back_btn")
+            ) {
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = tokens.textPrimary)
+            }
+            Icon(Icons.Default.RocketLaunch, contentDescription = null, tint = tokens.accentBright, modifier = Modifier.size(20.dp))
+            Spacer(modifier = Modifier.width(8.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    "Agent Control Center",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = tokens.textPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    if (agentEnabled) "AUTONOMOUS ENGINE ACTIVE" else "ENGINE PAUSED",
+                    fontFamily = JetBrainsMonoFontFamily,
+                    fontSize = 10.sp,
+                    color = if (agentEnabled) SentinelEmerald else tokens.textMuted
+                )
+            }
+            Switch(
+                checked = agentEnabled,
+                onCheckedChange = onToggleAgent,
+                modifier = Modifier.testTag("agent_active_switch")
+            )
+            IconButton(
+                onClick = onOpenSettings,
+                modifier = Modifier.testTag("agent_settings_btn")
+            ) {
+                Icon(Icons.Default.Settings, contentDescription = "Agent Settings", tint = tokens.textPrimary)
+            }
+        }
+    }
+}
+
+@Composable
+private fun AgentCommandCard(
+    commandText: String,
+    onCommandChange: (String) -> Unit,
+    isListening: Boolean,
+    taskState: AgentTaskState,
+    onRun: () -> Unit,
+    onMicClick: () -> Unit,
+    onPause: () -> Unit,
+    onResume: () -> Unit,
+    onStop: () -> Unit
+) {
+    val tokens = LocalJarvisTokens.current
+    val statusColor = when (taskState.status) {
+        AgentTaskStatus.SUCCEEDED -> SentinelEmerald
+        AgentTaskStatus.FAILED -> AlertCrimson
+        AgentTaskStatus.AWAITING_CONFIRMATION, AgentTaskStatus.AWAITING_CLARIFICATION -> QuantumGold
+        AgentTaskStatus.EXECUTING, AgentTaskStatus.OBSERVING, AgentTaskStatus.PLANNING, AgentTaskStatus.VERIFYING -> tokens.accentBright
+        AgentTaskStatus.PAUSED -> AtmosphericVioletGlow
+        else -> tokens.textMuted
+    }
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = tokens.glassBg,
+        border = BorderStroke(1.dp, tokens.glassBorder),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                StatusPill(label = taskState.status.label.uppercase(), color = statusColor, tag = "agent_status_badge")
+                if (taskState.activeAppLabel.isNotBlank()) {
+                    StatusPill(label = taskState.activeAppLabel, color = tokens.electricBlue, tag = "agent_active_app_chip")
+                }
+                Spacer(modifier = Modifier.weight(1f))
+                Text(
+                    taskState.language.label,
+                    fontFamily = JetBrainsMonoFontFamily,
+                    fontSize = 10.sp,
+                    color = tokens.textMuted
+                )
+            }
+
+            OutlinedTextField(
+                value = commandText,
+                onValueChange = onCommandChange,
+                placeholder = { Text("Type English, Hindi, or Hinglish task…", color = tokens.textMuted) },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("agent_command_input"),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = tokens.accentBright,
+                    unfocusedBorderColor = tokens.glassBorder,
+                    focusedTextColor = tokens.textPrimary,
+                    unfocusedTextColor = tokens.textPrimary
+                ),
+                minLines = 2,
+                maxLines = 4
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Button(
+                    onClick = onRun,
+                    enabled = commandText.isNotBlank(),
+                    modifier = Modifier
+                        .weight(1f)
+                        .defaultMinSize(minHeight = 48.dp)
+                        .testTag("agent_run_btn"),
+                    colors = ButtonDefaults.buttonColors(containerColor = tokens.accent)
+                ) {
+                    Icon(Icons.AutoMirrored.Filled.Send, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Run Task")
+                }
+                Surface(
+                    shape = CircleShape,
+                    color = if (isListening) AlertCrimson.copy(alpha = 0.22f) else tokens.surfaceBg,
+                    border = BorderStroke(1.dp, if (isListening) AlertCrimson else tokens.accent.copy(alpha = 0.6f)),
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clip(CircleShape)
+                        .clickable(onClick = onMicClick)
+                        .testTag("agent_mic_btn")
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            if (isListening) Icons.Default.Stop else Icons.Default.Mic,
+                            contentDescription = if (isListening) "Stop voice input" else "Start push-to-talk",
+                            tint = if (isListening) AlertCrimson else tokens.accentBright
+                        )
+                    }
+                }
+            }
+
+            if (taskState.isActive || taskState.status == AgentTaskStatus.PAUSED || taskState.status == AgentTaskStatus.AWAITING_CONFIRMATION) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    if (taskState.status == AgentTaskStatus.PAUSED) {
+                        OutlinedButton(
+                            onClick = onResume,
+                            modifier = Modifier
+                                .weight(1f)
+                                .defaultMinSize(minHeight = 48.dp)
+                                .testTag("agent_resume_btn")
+                        ) {
+                            Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Resume")
+                        }
+                    } else if (taskState.isActive) {
+                        OutlinedButton(
+                            onClick = onPause,
+                            modifier = Modifier
+                                .weight(1f)
+                                .defaultMinSize(minHeight = 48.dp)
+                                .testTag("agent_pause_btn")
+                        ) {
+                            Icon(Icons.Default.Pause, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Pause")
+                        }
+                    }
+                    OutlinedButton(
+                        onClick = onStop,
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = AlertCrimson),
+                        border = BorderStroke(1.dp, AlertCrimson.copy(alpha = 0.6f)),
+                        modifier = Modifier
+                            .weight(1f)
+                            .defaultMinSize(minHeight = 48.dp)
+                            .testTag("agent_stop_btn")
+                    ) {
+                        Icon(Icons.Default.Stop, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("Stop")
+                    }
+                }
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                SAMPLE_COMMANDS.forEachIndexed { idx, sample ->
+                    Surface(
+                        shape = RoundedCornerShape(20.dp),
+                        color = tokens.surfaceBg,
+                        border = BorderStroke(1.dp, tokens.glassBorder),
+                        modifier = Modifier
+                            .defaultMinSize(minHeight = 48.dp)
+                            .clip(RoundedCornerShape(20.dp))
+                            .clickable { onCommandChange(sample) }
+                            .testTag("agent_sample_$idx")
+                    ) {
+                        Box(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp), contentAlignment = Alignment.Center) {
+                            Text(sample, fontSize = 11.sp, color = tokens.textMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AgentPendingPromptsSection(
+    taskState: AgentTaskState,
+    onSelectCandidate: (String) -> Unit,
+    onConfirm: (Boolean, String?) -> Unit
+) {
+    AnimatedVisibility(visible = taskState.pendingCandidates.isNotEmpty()) {
+        DisambiguationCard(
+            question = taskState.pendingCandidateQuestion ?: "Multiple matches found. Please select one:",
+            candidates = taskState.pendingCandidates,
+            onSelect = onSelectCandidate
+        )
+    }
+    AnimatedVisibility(visible = taskState.pendingConfirmation != null) {
+        taskState.pendingConfirmation?.let { req ->
+            ConfirmationCard(request = req, onDecision = onConfirm)
+        }
+    }
+}
+
+@Composable
+private fun DisambiguationCard(
+    question: String,
+    candidates: List<AgentDisambiguationCandidate>,
+    onSelect: (String) -> Unit
+) {
+    val tokens = LocalJarvisTokens.current
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = QuantumGold.copy(alpha = 0.1f),
+        border = BorderStroke(1.dp, QuantumGold.copy(alpha = 0.6f)),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Icon(Icons.Default.Warning, contentDescription = null, tint = QuantumGold, modifier = Modifier.size(18.dp))
+                Text(question, style = MaterialTheme.typography.titleMedium, color = tokens.textPrimary)
+            }
+            candidates.forEach { cand ->
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = tokens.surfaceBg,
+                    border = BorderStroke(1.dp, tokens.glassBorder),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .defaultMinSize(minHeight = 48.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable { onSelect(cand.id) }
+                        .testTag("agent_candidate_${cand.id}")
+                ) {
+                    Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
+                        Text(cand.title, color = tokens.textPrimary, fontWeight = FontWeight.SemiBold)
+                        Text(cand.subtitle, color = tokens.textMuted, fontSize = 12.sp)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ConfirmationCard(
+    request: AgentConfirmationRequest,
+    onDecision: (Boolean, String?) -> Unit
+) {
+    val tokens = LocalJarvisTokens.current
+    var editedText by remember(request.actionId) { mutableStateOf(request.exactContent) }
+    val riskColor = if (request.riskLevel == AgentRiskLevel.HIGH) AlertCrimson else QuantumGold
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = riskColor.copy(alpha = 0.10f),
+        border = BorderStroke(1.5.dp, riskColor.copy(alpha = 0.7f)),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("agent_confirmation_card")
+    ) {
+        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Icon(Icons.Default.Shield, contentDescription = null, tint = riskColor, modifier = Modifier.size(20.dp))
+                Text("Confirmation Required", style = MaterialTheme.typography.titleMedium, color = tokens.textPrimary)
+                Spacer(modifier = Modifier.weight(1f))
+                StatusPill(label = request.riskLevel.label.uppercase(), color = riskColor, tag = "agent_confirm_risk_pill")
+            }
+            Text("App: ${request.appLabel}  •  Target: ${request.recipientOrTarget}", fontSize = 12.sp, color = tokens.textMuted)
+            if (request.editableContent) {
+                OutlinedTextField(
+                    value = editedText,
+                    onValueChange = { editedText = it },
+                    label = { Text("Exact content to send") },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("agent_confirm_edit_input"),
+                    minLines = 2
+                )
+            } else {
+                Text(request.exactContent, color = tokens.textPrimary, fontSize = 13.sp)
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                OutlinedButton(
+                    onClick = { onDecision(false, null) },
+                    modifier = Modifier
+                        .weight(1f)
+                        .defaultMinSize(minHeight = 48.dp)
+                        .testTag("agent_cancel_confirm_btn")
+                ) {
+                    Text("Cancel")
+                }
+                Button(
+                    onClick = { onDecision(true, if (request.editableContent) editedText else null) },
+                    colors = ButtonDefaults.buttonColors(containerColor = SentinelEmerald),
+                    modifier = Modifier
+                        .weight(1f)
+                        .defaultMinSize(minHeight = 48.dp)
+                        .testTag("agent_confirm_btn")
+                ) {
+                    Text("Confirm")
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AgentExecutionTimelineCard(
+    steps: List<AgentStepRecord>,
+    resultSummary: String?,
+    lastError: String?
+) {
+    val tokens = LocalJarvisTokens.current
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = tokens.glassBg,
+        border = BorderStroke(1.dp, tokens.glassBorder),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("agent_timeline_card")
+    ) {
+        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Action Execution Timeline", style = MaterialTheme.typography.titleMedium, color = tokens.textPrimary)
+            if (!resultSummary.isNullOrBlank()) {
+                Surface(shape = RoundedCornerShape(10.dp), color = tokens.surfaceBg, modifier = Modifier.fillMaxWidth()) {
+                    Text(resultSummary, modifier = Modifier.padding(10.dp), fontSize = 12.sp, color = tokens.textPrimary)
+                }
+            }
+            if (!lastError.isNullOrBlank() && lastError != resultSummary) {
+                Surface(shape = RoundedCornerShape(10.dp), color = AlertCrimson.copy(alpha = 0.14f), modifier = Modifier.fillMaxWidth()) {
+                    Text(lastError, modifier = Modifier.padding(10.dp), fontSize = 12.sp, color = AlertCrimson)
+                }
+            }
+            if (steps.isEmpty()) {
+                Text("No task steps running yet. Submit a command above.", fontSize = 12.sp, color = tokens.textMuted)
+            } else {
+                steps.forEachIndexed { idx, step ->
+                    val (icon, tint) = when (step.status) {
+                        StepVerificationStatus.VERIFIED -> Icons.Default.CheckCircle to SentinelEmerald
+                        StepVerificationStatus.FAILED -> Icons.Default.ErrorOutline to AlertCrimson
+                        StepVerificationStatus.BLOCKED -> Icons.Default.Block to AlertCrimson
+                        StepVerificationStatus.AWAITING_USER -> Icons.Default.Warning to QuantumGold
+                        StepVerificationStatus.RUNNING -> Icons.Default.PlayArrow to tokens.accentBright
+                        else -> Icons.Default.RocketLaunch to tokens.textMuted
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(tokens.surfaceBg.copy(alpha = 0.65f), RoundedCornerShape(10.dp))
+                            .padding(10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.Top
+                    ) {
+                        Icon(icon, contentDescription = step.status.name, tint = tint, modifier = Modifier.size(18.dp))
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text("${idx + 1}. ${step.action.description}", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = tokens.textPrimary)
+                            Text(
+                                "${step.action.riskLevel.label}  •  ${step.status.name}${if (step.durationMs > 0) "  •  ${step.durationMs}ms" else ""}",
+                                fontFamily = JetBrainsMonoFontFamily,
+                                fontSize = 10.sp,
+                                color = tint
+                            )
+                            if (step.detail.isNotBlank()) {
+                                Text(step.detail, fontSize = 11.sp, color = tokens.textMuted)
+                            }
+                            if (step.verificationNote.isNotBlank()) {
+                                Text("Check: ${step.verificationNote}", fontSize = 10.sp, color = tokens.accentBright)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AgentScreenPreviewCard(
+    snapshot: ScreenContext?,
+    activeAppLabel: String,
+    onRefresh: () -> Unit
+) {
+    val tokens = LocalJarvisTokens.current
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = tokens.glassBg,
+        border = BorderStroke(1.dp, tokens.glassBorder),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("agent_screen_preview_card")
+    ) {
+        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Default.Visibility, contentDescription = null, tint = tokens.accentBright, modifier = Modifier.size(18.dp))
+                Spacer(modifier = Modifier.width(6.dp))
+                Text("Live Screen Context", style = MaterialTheme.typography.titleMedium, color = tokens.textPrimary, modifier = Modifier.weight(1f))
+                IconButton(onClick = onRefresh, modifier = Modifier.testTag("agent_refresh_screen_btn")) {
+                    Icon(Icons.Default.Refresh, contentDescription = "Refresh screen snapshot", tint = tokens.accentBright)
+                }
+            }
+            if (snapshot == null) {
+                Text(
+                    if (activeAppLabel.isNotBlank()) "Accessibility snapshot unavailable (active app: $activeAppLabel). Enable Accessibility Service for live screen observation."
+                    else "Accessibility snapshot unavailable. Enable AM AI Accessibility Service or refresh when active.",
+                    fontSize = 12.sp,
+                    color = tokens.textMuted
+                )
+            } else {
+                Text(snapshot.toSummaryLine(), fontFamily = JetBrainsMonoFontFamily, fontSize = 11.sp, color = tokens.accentBright)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (snapshot.isLoading) StatusPill("LOADING", QuantumGold, "agent_scr_loading")
+                    if (snapshot.hasVisibleError) StatusPill("ERROR VISIBLE", AlertCrimson, "agent_scr_error")
+                    if (snapshot.isPermissionDialog) StatusPill("PERMISSION DIALOG", QuantumGold, "agent_scr_perm")
+                    if (snapshot.hasOtpOrPasswordPrompt) StatusPill("PROTECTED INPUT", AlertCrimson, "agent_scr_otp")
+                    if (snapshot.hasUntrustedInjectionFlag) StatusPill("INJECTION FILTERED", AlertCrimson, "agent_scr_inj")
+                }
+                if (snapshot.visibleText.isNotEmpty()) {
+                    HorizontalDivider(color = tokens.glassBorder)
+                    Text(
+                        snapshot.visibleText.take(6).joinToString(" • "),
+                        fontSize = 11.sp,
+                        color = tokens.textMuted,
+                        maxLines = 4,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AgentPermissionsCard(
+    accessibilityEnabled: Boolean,
+    contactsGranted: Boolean,
+    notificationsGranted: Boolean,
+    onRequestAccessibility: () -> Unit,
+    onRequestContacts: () -> Unit,
+    onPickDocument: () -> Unit
+) {
+    val tokens = LocalJarvisTokens.current
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = tokens.glassBg,
+        border = BorderStroke(1.dp, tokens.glassBorder),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Permissions & Safe Document Access", style = MaterialTheme.typography.titleMedium, color = tokens.textPrimary)
+            PermissionStatusRow("Accessibility Service", accessibilityEnabled, "Enable", onRequestAccessibility, "agent_perm_accessibility_btn")
+            PermissionStatusRow("Contacts Lookup", contactsGranted, "Grant", onRequestContacts, "agent_perm_contacts_btn")
+            PermissionStatusRow("Notifications", notificationsGranted, "Check", onRequestAccessibility, "agent_perm_notif_btn")
+            OutlinedButton(
+                onClick = onPickDocument,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .defaultMinSize(minHeight = 48.dp)
+                    .testTag("agent_pick_file_btn")
+            ) {
+                Icon(Icons.Default.Description, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(modifier = Modifier.width(6.dp))
+                Text("Select Document via Android SAF")
+            }
+        }
+    }
+}
+
+@Composable
+private fun PermissionStatusRow(
+    label: String,
+    granted: Boolean,
+    actionLabel: String,
+    onAction: () -> Unit,
+    tag: String
+) {
+    val tokens = LocalJarvisTokens.current
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(10.dp)
+                .clip(CircleShape)
+                .background(if (granted) SentinelEmerald else QuantumGold)
+        )
+        Text(label, fontSize = 13.sp, color = tokens.textPrimary, modifier = Modifier.weight(1f))
+        if (granted) {
+            Text("READY", fontFamily = JetBrainsMonoFontFamily, fontSize = 10.sp, color = SentinelEmerald)
+        } else {
+            TextButton(
+                onClick = onAction,
+                modifier = Modifier
+                    .defaultMinSize(minHeight = 48.dp)
+                    .testTag(tag)
+            ) {
+                Text(actionLabel)
+            }
+        }
+    }
+}
+
+@Composable
+private fun AgentHistoryCard(
+    history: List<AgentTaskEntity>,
+    onClearHistory: () -> Unit
+) {
+    val tokens = LocalJarvisTokens.current
+    val dateFmt = remember { SimpleDateFormat("MMM d, HH:mm", Locale.getDefault()) }
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = tokens.glassBg,
+        border = BorderStroke(1.dp, tokens.glassBorder),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Default.History, contentDescription = null, tint = tokens.accentBright, modifier = Modifier.size(18.dp))
+                Spacer(modifier = Modifier.width(6.dp))
+                Text("Task History", style = MaterialTheme.typography.titleMedium, color = tokens.textPrimary, modifier = Modifier.weight(1f))
+                if (history.isNotEmpty()) {
+                    IconButton(onClick = onClearHistory, modifier = Modifier.testTag("agent_clear_history_btn")) {
+                        Icon(Icons.Default.DeleteOutline, contentDescription = "Clear agent task history", tint = AlertCrimson)
+                    }
+                }
+            }
+            if (history.isEmpty()) {
+                Text("No completed tasks recorded yet.", fontSize = 12.sp, color = tokens.textMuted)
+            } else {
+                history.take(8).forEach { item ->
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(tokens.surfaceBg.copy(alpha = 0.6f), RoundedCornerShape(10.dp))
+                            .padding(10.dp)
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
+                            Text(item.status, fontFamily = JetBrainsMonoFontFamily, fontSize = 10.sp, color = if (item.status == "SUCCEEDED") SentinelEmerald else QuantumGold)
+                            Text(dateFmt.format(Date(item.finishedAt)), fontSize = 10.sp, color = tokens.textMuted)
+                        }
+                        Text(item.rawCommand, fontSize = 12.sp, color = tokens.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        if (item.resultSummary.isNotBlank()) {
+                            Text(item.resultSummary, fontSize = 11.sp, color = tokens.textMuted, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AgentSettingsDialog(
+    settings: AgentSettings,
+    onDismiss: () -> Unit,
+    onUpdate: ((AgentSettings) -> AgentSettings) -> Unit,
+    onClearSessionMemory: () -> Unit
+) {
+    val tokens = LocalJarvisTokens.current
+    var ollamaInput by remember(settings.ollamaBaseUrl) { mutableStateOf(settings.ollamaBaseUrl) }
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Surface(
+            shape = RoundedCornerShape(18.dp),
+            color = tokens.surfaceBg,
+            border = BorderStroke(1.dp, tokens.glassBorder),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .heightIn(max = 560.dp)
+        ) {
+            Column(
+                modifier = Modifier
+                    .padding(18.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text("Agent Settings", style = MaterialTheme.typography.titleMedium, color = tokens.textPrimary)
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                    Text("Confirm Medium-Risk Actions", modifier = Modifier.weight(1f), color = tokens.textPrimary, fontSize = 13.sp)
+                    Switch(
+                        checked = settings.confirmMediumRisk,
+                        onCheckedChange = { v -> onUpdate { it.copy(confirmMediumRisk = v) } },
+                        modifier = Modifier.testTag("agent_setting_confirm_medium")
+                    )
+                }
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                    Text("Visual OCR Fallback Consent", modifier = Modifier.weight(1f), color = tokens.textPrimary, fontSize = 13.sp)
+                    Switch(
+                        checked = settings.visualOcrConsent,
+                        onCheckedChange = { v -> onUpdate { it.copy(visualOcrConsent = v) } },
+                        modifier = Modifier.testTag("agent_setting_ocr_consent")
+                    )
+                }
+                Text("Max Steps Per Task: ${settings.maxStepsPerTask}", fontSize = 12.sp, color = tokens.textMuted)
+                Slider(
+                    value = settings.maxStepsPerTask.toFloat(),
+                    onValueChange = { v -> onUpdate { it.copy(maxStepsPerTask = v.toInt()) } },
+                    valueRange = 4f..24f
+                )
+                Text("Step Timeout: ${settings.stepTimeoutMs / 1000}s", fontSize = 12.sp, color = tokens.textMuted)
+                Slider(
+                    value = (settings.stepTimeoutMs / 1000L).toFloat(),
+                    onValueChange = { v -> onUpdate { it.copy(stepTimeoutMs = v.toLong() * 1000L) } },
+                    valueRange = 5f..30f
+                )
+                OutlinedTextField(
+                    value = ollamaInput,
+                    onValueChange = { ollamaInput = it },
+                    label = { Text("Optional Local Ollama URL") },
+                    placeholder = { Text("http://192.168.1.x:11434") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedButton(
+                    onClick = onClearSessionMemory,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .defaultMinSize(minHeight = 48.dp)
+                        .testTag("agent_clear_memory_btn")
+                ) {
+                    Text("Clear Short-Term Session Memory")
+                }
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    Button(
+                        onClick = {
+                            onUpdate { it.copy(ollamaBaseUrl = ollamaInput.trim()) }
+                            onDismiss()
+                        },
+                        modifier = Modifier.testTag("agent_settings_done_btn")
+                    ) {
+                        Text("Done")
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun StatusPill(label: String, color: Color, tag: String) {
+    Surface(
+        shape = RoundedCornerShape(8.dp),
+        color = color.copy(alpha = 0.16f),
+        border = BorderStroke(1.dp, color.copy(alpha = 0.55f)),
+        modifier = Modifier.testTag(tag)
+    ) {
+        Text(
+            text = label,
+            fontFamily = JetBrainsMonoFontFamily,
+            fontSize = 10.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = color,
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+        )
+    }
+}
