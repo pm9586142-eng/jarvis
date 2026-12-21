@@ -109,7 +109,6 @@ import com.example.maps.LocationContextState
 import com.example.maps.MapsPlaceItem
 import com.example.ui.components.MemoryInsightsAndroidPanel
 import com.example.ui.components.MissionTimelinePanel
-import com.example.ui.components.NearbyPlacesDashboardCard
 import com.example.ui.components.NeuralGlassCard
 import com.example.ui.components.QuickCommandsPanel
 import com.example.ui.components.QuickNewTaskDialog
@@ -593,21 +592,6 @@ fun MainDashboardScreen(viewModel: JarvisViewModel) {
                                 },
                                 onResetDefaults = {
                                     viewModel.resetQuickActions()
-                                }
-                            )
-
-                            // 5b. Nearby Places & AM Maps Quick Card
-                            NearbyPlacesDashboardCard(
-                                locationContext = locationContext,
-                                nearbyPlaces = mapsExplorerState.nearbyPlaces,
-                                savedPlaces = savedPlaces,
-                                isLoading = mapsExplorerState.isSearching,
-                                onExploreAmMaps = { viewModel.navigateTo(ScreenDestination.MAPS_EXPLORER) },
-                                onRequestGpsOrRefresh = handleRequestGpsOrRefresh,
-                                onSelectPlace = { place -> viewModel.openPlaceInAmMaps(place) },
-                                onSearchCategory = { query ->
-                                    viewModel.searchAmMaps(query)
-                                    viewModel.navigateTo(ScreenDestination.MAPS_EXPLORER)
                                 }
                             )
 
@@ -1345,19 +1329,6 @@ private fun ClassicDashboardLayout(
                                     )
                                 }
                             }
-                            NearbyPlacesDashboardCard(
-                                locationContext = locationContext,
-                                nearbyPlaces = nearbyPlaces,
-                                savedPlaces = savedPlaces,
-                                isLoading = isMapsLoading,
-                                onExploreAmMaps = { viewModel.navigateTo(ScreenDestination.MAPS_EXPLORER) },
-                                onRequestGpsOrRefresh = onRequestGpsOrRefresh,
-                                onSelectPlace = { place -> viewModel.openPlaceInAmMaps(place) },
-                                onSearchCategory = { query ->
-                                    viewModel.searchAmMaps(query)
-                                    viewModel.navigateTo(ScreenDestination.MAPS_EXPLORER)
-                                }
-                            )
                             LiveIntelligenceFeedPanel(
                                 conversations = conversations,
                                 securityLogs = securityLogs,
@@ -1441,19 +1412,6 @@ private fun ClassicDashboardLayout(
                             )
                         }
                     }
-                    NearbyPlacesDashboardCard(
-                        locationContext = locationContext,
-                        nearbyPlaces = nearbyPlaces,
-                        savedPlaces = savedPlaces,
-                        isLoading = isMapsLoading,
-                        onExploreAmMaps = { viewModel.navigateTo(ScreenDestination.MAPS_EXPLORER) },
-                        onRequestGpsOrRefresh = onRequestGpsOrRefresh,
-                        onSelectPlace = { place -> viewModel.openPlaceInAmMaps(place) },
-                        onSearchCategory = { query ->
-                            viewModel.searchAmMaps(query)
-                            viewModel.navigateTo(ScreenDestination.MAPS_EXPLORER)
-                        }
-                    )
                     SystemMonitorAndroidPanel(
                         telemetry = telemetry,
                         cpuCoreCount = viewModel.cpuCoreCount

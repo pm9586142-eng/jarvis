@@ -184,7 +184,6 @@ enum class ScreenDestination {
     SMART_HOME,
     VISION_SCANNER,
     YOUTUBE_MEDIA,
-    MAPS_EXPLORER,
     INSIGHTS,
     SETTINGS,
     OPEN_JARVIS,
@@ -4426,36 +4425,36 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
         )
     }
 
+    fun handoffToAgent(command: String) {
+        val clean = command.trim()
+        navigateTo(ScreenDestination.AGENT_CONTROL_CENTER)
+        if (clean.isNotBlank()) {
+            agentOrchestrator.submitCommand(clean, isVoice = false)
+        }
+    }
+
     fun openPlaceInAmMaps(place: MapsPlaceItem) {
         _mapsExplorerState.value = _mapsExplorerState.value.copy(
             selectedPlace = place,
             showSavedOnly = false
         )
-        navigateTo(ScreenDestination.MAPS_EXPLORER)
+        com.example.maps.MapsIntentHelper.openTurnByTurnDirections(
+            context = getApplication(),
+            latitude = place.latitude,
+            longitude = place.longitude,
+            label = place.title,
+            fallbackUri = place.googleMapsUri
+        )
     }
 
     fun openCitationInAmMaps(citation: MapsGroundingCitation) {
-        val anchor = _locationContext.value
-        val candidate = MapsPlaceItem(
-            id = citation.placeId.ifBlank { "cit_${citation.title.hashCode()}" },
-            placeId = citation.placeId,
-            title = citation.title,
-            address = citation.textSnippet.ifBlank { anchor.label },
-            category = "Maps Grounded",
+        com.example.maps.MapsIntentHelper.openTurnByTurnDirections(
+            context = getApplication(),
             latitude = citation.latitude,
             longitude = citation.longitude,
-            googleMapsUri = citation.uri,
-            snippet = citation.textSnippet,
-            isGroundedCitation = true
+            label = citation.title,
+            fallbackUri = citation.uri
         )
-        _mapsExplorerState.value = _mapsExplorerState.value.copy(
-            selectedPlace = candidate,
-            showSavedOnly = false
-        )
-        navigateTo(ScreenDestination.MAPS_EXPLORER)
-        if (citation.latitude == null || citation.longitude == null) {
-            searchAmMaps(citation.title)
-        }
     }
 
     fun openCoordinatesInAmMaps(
@@ -4901,9 +4900,9 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
                 speakCommandAck(spoken)
             }
             LocalVoiceCommand.OPEN_MAPS -> {
-                _lastVoiceCommandFeedback.value = "LOCAL CMD: Opening AM Maps Explorer"
-                navigateTo(ScreenDestination.MAPS_EXPLORER)
-                speakCommandAck("Opening AM Maps Explorer, Sir.")
+                _lastVoiceCommandFeedback.value = "AM Maps Explorer was retired — opening Agent Control Center."
+                navigateTo(ScreenDestination.AGENT_CONTROL_CENTER)
+                speakCommandAck("AM Maps Explorer has been removed. Opening Agent Control Center, Sir.")
             }
         }
     }

@@ -104,7 +104,6 @@ private val QUICK_ACTION_SCREEN_OPTIONS = listOf(
     QuickActionScreenOption(ScreenDestination.AUTOMATION_HUB, "Automation", "bolt"),
     QuickActionScreenOption(ScreenDestination.YOUTUBE_MEDIA, "AM Player", "play"),
     QuickActionScreenOption(ScreenDestination.VIDEO_STUDIO, "Video Studio", "movie"),
-    QuickActionScreenOption(ScreenDestination.MAPS_EXPLORER, "AM Maps", "map"),
     QuickActionScreenOption(ScreenDestination.SETTINGS, "Settings", "settings")
 )
 

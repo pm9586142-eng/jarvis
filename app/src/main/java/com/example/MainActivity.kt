@@ -383,7 +383,6 @@ class MainActivity : ComponentActivity() {
                                     ScreenDestination.SMART_HOME -> SmartHomeScreen(viewModel)
                                     ScreenDestination.VISION_SCANNER -> VisionScannerScreen(viewModel)
                                     ScreenDestination.YOUTUBE_MEDIA -> YouTubeMediaScreen(viewModel)
-                                    ScreenDestination.MAPS_EXPLORER -> MainDashboardScreen(viewModel)
                                     ScreenDestination.INSIGHTS -> InsightsScreen(viewModel)
                                     ScreenDestination.SETTINGS -> SettingsScreen(viewModel)
                                     ScreenDestination.OPEN_JARVIS -> OpenJarvisScreen(viewModel)

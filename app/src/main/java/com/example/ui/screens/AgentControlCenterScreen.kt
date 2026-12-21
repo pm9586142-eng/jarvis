@@ -105,17 +105,12 @@ import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.LocalJarvisTokens
 import com.example.ui.theme.QuantumGold
 import com.example.ui.theme.SentinelEmerald
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Tune
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
-
-private val SAMPLE_COMMANDS = listOf(
-    "Open Chrome and search Kotlin coroutines",
-    "WhatsApp par Amit ko message bhejo ki main kal aaunga",
-    "Instagram par Rahul ki ID search karo aur visible info batao",
-    "Read screen",
-    "Ye PDF WhatsApp par Amit ko bhejo"
-)
 
 @Composable
 fun AgentControlCenterScreen(viewModel: JarvisViewModel) {
@@ -128,11 +123,13 @@ fun AgentControlCenterScreen(viewModel: JarvisViewModel) {
     val settings by orchestrator.settings.collectAsState()
     val screenSnapshot by orchestrator.screenSnapshot.collectAsState()
     val installedAppsCount by orchestrator.installedAppsCount.collectAsState()
+    val presets by orchestrator.presets.collectAsState()
     val history by orchestrator.recentHistory.collectAsState()
     val isListening by viewModel.voiceManager.isListening.collectAsState()
 
     var commandText by remember { mutableStateOf("") }
     var showSettingsDialog by remember { mutableStateOf(false) }
+    var showPresetsDialog by remember { mutableStateOf(false) }
     var showAccessibilityDisclosure by remember { mutableStateOf(false) }
     var permissionVersion by remember { mutableStateOf(0) }
 
@@ -206,6 +203,8 @@ fun AgentControlCenterScreen(viewModel: JarvisViewModel) {
                             AgentCommandCard(
                                 commandText = commandText,
                                 onCommandChange = { commandText = it },
+                                presets = presets,
+                                onOpenManagePresets = { showPresetsDialog = true },
                                 isListening = isListening,
                                 taskState = taskState,
                                 onRun = {
@@ -231,7 +230,8 @@ fun AgentControlCenterScreen(viewModel: JarvisViewModel) {
                             AgentPendingPromptsSection(
                                 taskState = taskState,
                                 onSelectCandidate = { orchestrator.selectCandidate(it) },
-                                onConfirm = { approved, edited -> orchestrator.confirmPendingAction(approved, edited) }
+                                onConfirm = { approved, edited -> orchestrator.confirmPendingAction(approved, edited) },
+                                onSubmitFollowUp = { reply -> orchestrator.submitCommand(reply) }
                             )
                         }
                         item {
@@ -267,7 +267,11 @@ fun AgentControlCenterScreen(viewModel: JarvisViewModel) {
                         item {
                             AgentHistoryCard(
                                 history = history,
-                                onClearHistory = { orchestrator.clearHistory() }
+                                onClearHistory = { orchestrator.clearHistory() },
+                                onReplay = { cmd ->
+                                    commandText = cmd
+                                    orchestrator.replayTask(cmd)
+                                }
                             )
                         }
                     }
@@ -283,6 +287,8 @@ fun AgentControlCenterScreen(viewModel: JarvisViewModel) {
                         AgentCommandCard(
                             commandText = commandText,
                             onCommandChange = { commandText = it },
+                            presets = presets,
+                            onOpenManagePresets = { showPresetsDialog = true },
                             isListening = isListening,
                             taskState = taskState,
                             onRun = { orchestrator.submitCommand(commandText) },
@@ -306,7 +312,8 @@ fun AgentControlCenterScreen(viewModel: JarvisViewModel) {
                         AgentPendingPromptsSection(
                             taskState = taskState,
                             onSelectCandidate = { orchestrator.selectCandidate(it) },
-                            onConfirm = { approved, edited -> orchestrator.confirmPendingAction(approved, edited) }
+                            onConfirm = { approved, edited -> orchestrator.confirmPendingAction(approved, edited) },
+                            onSubmitFollowUp = { reply -> orchestrator.submitCommand(reply) }
                         )
                     }
                     item {
@@ -341,7 +348,11 @@ fun AgentControlCenterScreen(viewModel: JarvisViewModel) {
                     item {
                         AgentHistoryCard(
                             history = history,
-                            onClearHistory = { orchestrator.clearHistory() }
+                            onClearHistory = { orchestrator.clearHistory() },
+                            onReplay = { cmd ->
+                                commandText = cmd
+                                orchestrator.replayTask(cmd)
+                            }
                         )
                     }
                     item { Spacer(modifier = Modifier.height(24.dp)) }
@@ -387,6 +398,16 @@ fun AgentControlCenterScreen(viewModel: JarvisViewModel) {
             onDismiss = { showSettingsDialog = false },
             onUpdate = { orchestrator.updateSettings(it) },
             onClearSessionMemory = { orchestrator.clearSessionMemory() }
+        )
+    }
+
+    if (showPresetsDialog) {
+        AgentPresetsDialog(
+            presets = presets,
+            onAdd = { orchestrator.addPreset(it) },
+            onRemove = { orchestrator.removePreset(it) },
+            onReset = { orchestrator.resetPresets() },
+            onDismiss = { showPresetsDialog = false }
         )
     }
 }
@@ -448,6 +469,8 @@ private fun AgentTopBar(
 private fun AgentCommandCard(
     commandText: String,
     onCommandChange: (String) -> Unit,
+    presets: List<String>,
+    onOpenManagePresets: () -> Unit,
     isListening: Boolean,
     taskState: AgentTaskState,
     onRun: () -> Unit,
@@ -588,9 +611,29 @@ private fun AgentCommandCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                SAMPLE_COMMANDS.forEachIndexed { idx, sample ->
+                Surface(
+                    shape = RoundedCornerShape(20.dp),
+                    color = tokens.accent.copy(alpha = 0.16f),
+                    border = BorderStroke(1.dp, tokens.accent.copy(alpha = 0.55f)),
+                    modifier = Modifier
+                        .defaultMinSize(minHeight = 48.dp)
+                        .clip(RoundedCornerShape(20.dp))
+                        .clickable(onClick = onOpenManagePresets)
+                        .testTag("agent_manage_presets_btn")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Icon(Icons.Default.Tune, contentDescription = "Manage command presets", tint = tokens.accentBright, modifier = Modifier.size(15.dp))
+                        Text("Presets", fontSize = 11.sp, color = tokens.accentBright, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+                presets.forEachIndexed { idx, sample ->
                     Surface(
                         shape = RoundedCornerShape(20.dp),
                         color = tokens.surfaceBg,
@@ -615,8 +658,18 @@ private fun AgentCommandCard(
 private fun AgentPendingPromptsSection(
     taskState: AgentTaskState,
     onSelectCandidate: (String) -> Unit,
-    onConfirm: (Boolean, String?) -> Unit
+    onConfirm: (Boolean, String?) -> Unit,
+    onSubmitFollowUp: (String) -> Unit
 ) {
+    AnimatedVisibility(visible = taskState.pendingFollowUp != null) {
+        taskState.pendingFollowUp?.let { prompt ->
+            FollowUpReplyCard(
+                question = prompt.question,
+                slotLabel = prompt.slot.replace('_', ' ').replaceFirstChar { it.uppercase() },
+                onSendReply = onSubmitFollowUp
+            )
+        }
+    }
     AnimatedVisibility(visible = taskState.pendingCandidates.isNotEmpty()) {
         DisambiguationCard(
             question = taskState.pendingCandidateQuestion ?: "Multiple matches found. Please select one:",
@@ -627,6 +680,57 @@ private fun AgentPendingPromptsSection(
     AnimatedVisibility(visible = taskState.pendingConfirmation != null) {
         taskState.pendingConfirmation?.let { req ->
             ConfirmationCard(request = req, onDecision = onConfirm)
+        }
+    }
+}
+
+@Composable
+private fun FollowUpReplyCard(
+    question: String,
+    slotLabel: String,
+    onSendReply: (String) -> Unit
+) {
+    val tokens = LocalJarvisTokens.current
+    var replyText by remember(question) { mutableStateOf("") }
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = tokens.accent.copy(alpha = 0.12f),
+        border = BorderStroke(1.dp, tokens.accentBright.copy(alpha = 0.65f)),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("agent_followup_card")
+    ) {
+        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            StatusPill("NEEDS $slotLabel".uppercase(), tokens.accentBright, "agent_followup_pill")
+            Text(question, style = MaterialTheme.typography.titleMedium, color = tokens.textPrimary)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                OutlinedTextField(
+                    value = replyText,
+                    onValueChange = { replyText = it },
+                    placeholder = { Text("Type your reply…", color = tokens.textMuted) },
+                    singleLine = true,
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("agent_followup_input")
+                )
+                Button(
+                    enabled = replyText.isNotBlank(),
+                    onClick = {
+                        val trimmed = replyText.trim()
+                        replyText = ""
+                        onSendReply(trimmed)
+                    },
+                    modifier = Modifier
+                        .defaultMinSize(minHeight = 48.dp)
+                        .testTag("agent_followup_send_btn")
+                ) {
+                    Text("Send")
+                }
+            }
         }
     }
 }
@@ -939,7 +1043,8 @@ private fun PermissionStatusRow(
 @Composable
 private fun AgentHistoryCard(
     history: List<AgentTaskEntity>,
-    onClearHistory: () -> Unit
+    onClearHistory: () -> Unit,
+    onReplay: (String) -> Unit
 ) {
     val tokens = LocalJarvisTokens.current
     val dateFmt = remember { SimpleDateFormat("MMM d, HH:mm", Locale.getDefault()) }
@@ -963,21 +1068,146 @@ private fun AgentHistoryCard(
             if (history.isEmpty()) {
                 Text("No completed tasks recorded yet.", fontSize = 12.sp, color = tokens.textMuted)
             } else {
-                history.take(8).forEach { item ->
-                    Column(
+                history.take(8).forEachIndexed { idx, item ->
+                    Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .background(tokens.surfaceBg.copy(alpha = 0.6f), RoundedCornerShape(10.dp))
-                            .padding(10.dp)
+                            .padding(start = 10.dp, top = 8.dp, bottom = 8.dp, end = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
-                            Text(item.status, fontFamily = JetBrainsMonoFontFamily, fontSize = 10.sp, color = if (item.status == "SUCCEEDED") SentinelEmerald else QuantumGold)
-                            Text(dateFmt.format(Date(item.finishedAt)), fontSize = 10.sp, color = tokens.textMuted)
+                        Column(modifier = Modifier.weight(1f)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(item.status, fontFamily = JetBrainsMonoFontFamily, fontSize = 10.sp, color = if (item.status == "SUCCEEDED") SentinelEmerald else QuantumGold)
+                                Text(dateFmt.format(Date(item.finishedAt)), fontSize = 10.sp, color = tokens.textMuted)
+                            }
+                            Text(item.rawCommand, fontSize = 12.sp, color = tokens.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            if (item.resultSummary.isNotBlank()) {
+                                Text(item.resultSummary, fontSize = 11.sp, color = tokens.textMuted, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            }
                         }
-                        Text(item.rawCommand, fontSize = 12.sp, color = tokens.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        if (item.resultSummary.isNotBlank()) {
-                            Text(item.resultSummary, fontSize = 11.sp, color = tokens.textMuted, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        IconButton(
+                            onClick = { onReplay(item.rawCommand) },
+                            modifier = Modifier
+                                .size(48.dp)
+                                .testTag("agent_replay_$idx")
+                        ) {
+                            Icon(Icons.Default.PlayArrow, contentDescription = "Replay task", tint = tokens.accentBright)
                         }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AgentPresetsDialog(
+    presets: List<String>,
+    onAdd: (String) -> Unit,
+    onRemove: (String) -> Unit,
+    onReset: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val tokens = LocalJarvisTokens.current
+    var newPreset by remember { mutableStateOf("") }
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Surface(
+            shape = RoundedCornerShape(18.dp),
+            color = tokens.surfaceBg,
+            border = BorderStroke(1.dp, tokens.glassBorder),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .heightIn(max = 540.dp)
+                .testTag("agent_presets_dialog")
+        ) {
+            Column(
+                modifier = Modifier.padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text("Editable Command Presets", style = MaterialTheme.typography.titleMedium, color = tokens.textPrimary)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    OutlinedTextField(
+                        value = newPreset,
+                        onValueChange = { newPreset = it },
+                        placeholder = { Text("Add a command preset…", color = tokens.textMuted) },
+                        singleLine = true,
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("agent_preset_input")
+                    )
+                    Button(
+                        enabled = newPreset.isNotBlank(),
+                        onClick = {
+                            onAdd(newPreset.trim())
+                            newPreset = ""
+                        },
+                        modifier = Modifier
+                            .defaultMinSize(minHeight = 48.dp)
+                            .testTag("agent_preset_add_btn")
+                    ) {
+                        Icon(Icons.Default.Add, contentDescription = "Add preset", modifier = Modifier.size(18.dp))
+                    }
+                }
+                Column(
+                    modifier = Modifier
+                        .weight(1f, fill = false)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    presets.forEachIndexed { idx, item ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(tokens.glassBg, RoundedCornerShape(10.dp))
+                                .padding(start = 12.dp, top = 4.dp, bottom = 4.dp, end = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(item, fontSize = 12.sp, color = tokens.textPrimary, modifier = Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            IconButton(
+                                onClick = { onRemove(item) },
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .testTag("agent_preset_delete_$idx")
+                            ) {
+                                Icon(Icons.Default.Close, contentDescription = "Remove preset", tint = AlertCrimson, modifier = Modifier.size(18.dp))
+                            }
+                        }
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    TextButton(
+                        onClick = onReset,
+                        modifier = Modifier
+                            .defaultMinSize(minHeight = 48.dp)
+                            .testTag("agent_preset_reset_btn")
+                    ) {
+                        Text("Reset Defaults", color = tokens.textMuted)
+                    }
+                    Button(
+                        onClick = onDismiss,
+                        modifier = Modifier
+                            .defaultMinSize(minHeight = 48.dp)
+                            .testTag("agent_preset_done_btn")
+                    ) {
+                        Text("Done")
                     }
                 }
             }

@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { AnimatePresence, motion } from 'framer-motion';
 import {
   Bell,
   Clock,
@@ -410,26 +411,34 @@ export const HeaderHud: React.FC<HeaderHudProps> = ({
             )}
           </div>
 
-          {searchResults.length > 0 && (
-            <div className="absolute left-0 right-0 mt-1.5 rounded-xl bg-[#040B17] border border-cyan-400/40 shadow-[0_12px_36px_rgba(0,0,0,0.8)] overflow-hidden z-50">
-              {searchResults.map((res, idx) => (
-                <button
-                  key={`${res.category}-${idx}`}
-                  type="button"
-                  onClick={() => {
-                    res.action();
-                    setSearchQuery('');
-                  }}
-                  className="w-full px-3 py-2 text-left hover:bg-cyan-400/10 border-b border-slate-800/60 last:border-none flex items-center justify-between gap-2 cursor-pointer"
-                >
-                  <span className="text-xs text-slate-100 truncate">{res.label}</span>
-                  <span className="font-mono-hud text-[9px] px-1.5 py-0.5 rounded bg-slate-800 text-cyan-300 shrink-0">
-                    {res.category}
-                  </span>
-                </button>
-              ))}
-            </div>
-          )}
+          <AnimatePresence>
+            {searchResults.length > 0 && (
+              <motion.div
+                initial={reducedMotion ? false : { opacity: 0, y: -6, scale: 0.98 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                exit={reducedMotion ? { opacity: 0 } : { opacity: 0, y: -4, scale: 0.98 }}
+                transition={{ duration: reducedMotion ? 0 : 0.16, ease: 'easeOut' }}
+                className="absolute left-0 right-0 mt-1.5 rounded-xl bg-[#040B17]/95 backdrop-blur-xl border border-cyan-400/45 shadow-[0_12px_36px_rgba(0,0,0,0.8),0_0_20px_rgba(0,229,255,0.14)] overflow-hidden z-50"
+              >
+                {searchResults.map((res, idx) => (
+                  <button
+                    key={`${res.category}-${idx}`}
+                    type="button"
+                    onClick={() => {
+                      res.action();
+                      setSearchQuery('');
+                    }}
+                    className="w-full px-3 py-2 text-left hover:bg-cyan-400/12 border-b border-slate-800/60 last:border-none flex items-center justify-between gap-2 cursor-pointer transition-colors"
+                  >
+                    <span className="text-xs text-slate-100 truncate">{res.label}</span>
+                    <span className="font-mono-hud text-[9px] px-1.5 py-0.5 rounded bg-slate-800 text-cyan-300 shrink-0">
+                      {res.category}
+                    </span>
+                  </button>
+                ))}
+              </motion.div>
+            )}
+          </AnimatePresence>
         </div>
 
         {/* Right Controls */}
@@ -573,57 +582,66 @@ export const HeaderHud: React.FC<HeaderHudProps> = ({
               )}
             </button>
 
-            {showNotifs && (
-              <div className="absolute right-0 mt-2 w-72 rounded-xl bg-[#040B17] border border-cyan-400/45 shadow-[0_12px_36px_rgba(0,0,0,0.85)] p-3 space-y-2 z-50">
-                <div className="flex items-center justify-between border-b border-slate-800 pb-1.5">
-                  <span className="font-mono-hud text-[11px] font-bold text-cyan-300">
-                    SYSTEM NOTIFICATIONS ({notificationCount})
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => setShowNotifs(false)}
-                    className="text-slate-400 hover:text-white cursor-pointer"
-                  >
-                    <X className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-                {notificationCount === 0 ? (
-                  <p className="text-xs text-slate-400 py-2">All queues clear, Sir.</p>
-                ) : (
-                  <div className="space-y-1.5 max-h-60 overflow-y-auto">
-                    {pendingTasks.slice(0, 4).map((t) => (
-                      <button
-                        key={t.id}
-                        type="button"
-                        onClick={() => {
-                          setShowNotifs(false);
-                          onNavigate('productivity');
-                        }}
-                        className="w-full text-left p-2 rounded-lg bg-[#071326] hover:bg-cyan-500/10 border border-slate-800 cursor-pointer"
-                      >
-                        <p className="text-xs font-medium text-slate-100 truncate">{t.title}</p>
-                        <p className="font-mono-hud text-[10px] text-amber-300">
-                          {t.priority} • {t.dueTime}
-                        </p>
-                      </button>
-                    ))}
-                    {alertLogs.map((log) => (
-                      <button
-                        key={log.id}
-                        type="button"
-                        onClick={() => {
-                          setShowNotifs(false);
-                          onNavigate('security');
-                        }}
-                        className="w-full text-left p-2 rounded-lg bg-rose-500/10 border border-rose-500/30 cursor-pointer"
-                      >
-                        <p className="text-xs text-rose-200 line-clamp-2">{log.description}</p>
-                      </button>
-                    ))}
+            <AnimatePresence>
+              {showNotifs && (
+                <motion.div
+                  initial={reducedMotion ? false : { opacity: 0, y: -8, scale: 0.97 }}
+                  animate={{ opacity: 1, y: 0, scale: 1 }}
+                  exit={reducedMotion ? { opacity: 0 } : { opacity: 0, y: -6, scale: 0.97 }}
+                  transition={{ duration: reducedMotion ? 0 : 0.18, ease: 'easeOut' }}
+                  className="absolute right-0 mt-2 w-72 rounded-xl bg-[#040B17]/95 backdrop-blur-xl border border-cyan-400/50 shadow-[0_12px_36px_rgba(0,0,0,0.85),0_0_24px_rgba(0,229,255,0.16)] p-3 space-y-2 z-50"
+                >
+                  <div className="flex items-center justify-between border-b border-slate-800 pb-1.5">
+                    <span className="font-mono-hud text-[11px] font-bold text-cyan-300">
+                      SYSTEM NOTIFICATIONS ({notificationCount})
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setShowNotifs(false)}
+                      aria-label="Close notifications"
+                      className="text-slate-400 hover:text-white cursor-pointer"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
                   </div>
-                )}
-              </div>
-            )}
+                  {notificationCount === 0 ? (
+                    <p className="text-xs text-slate-400 py-2">All queues clear, Sir.</p>
+                  ) : (
+                    <div className="space-y-1.5 max-h-60 overflow-y-auto">
+                      {pendingTasks.slice(0, 4).map((t) => (
+                        <button
+                          key={t.id}
+                          type="button"
+                          onClick={() => {
+                            setShowNotifs(false);
+                            onNavigate('productivity');
+                          }}
+                          className="w-full text-left p-2 rounded-lg bg-[#071326] hover:bg-cyan-500/12 border border-slate-800 transition-colors cursor-pointer"
+                        >
+                          <p className="text-xs font-medium text-slate-100 truncate">{t.title}</p>
+                          <p className="font-mono-hud text-[10px] text-amber-300">
+                            {t.priority} • {t.dueTime}
+                          </p>
+                        </button>
+                      ))}
+                      {alertLogs.map((log) => (
+                        <button
+                          key={log.id}
+                          type="button"
+                          onClick={() => {
+                            setShowNotifs(false);
+                            onNavigate('security');
+                          }}
+                          className="w-full text-left p-2 rounded-lg bg-rose-500/10 border border-rose-500/30 cursor-pointer"
+                        >
+                          <p className="text-xs text-rose-200 line-clamp-2">{log.description}</p>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </motion.div>
+              )}
+            </AnimatePresence>
           </div>
 
           {/* Language Selector */}

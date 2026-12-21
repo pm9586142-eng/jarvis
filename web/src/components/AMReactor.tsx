@@ -1,4 +1,5 @@
 import React, { useEffect, useId, useMemo, useState } from 'react';
+import { motion } from 'framer-motion';
 
 export type AMReactorState =
   | 'BOOT'
@@ -316,13 +317,54 @@ export const AMReactor: React.FC<AMReactorProps> = ({
       onMouseEnter={() => interactive && setHovered(true)}
       onMouseLeave={() => interactive && setHovered(false)}
     >
-      <div
-        className="relative flex items-center justify-center w-full aspect-square transition-transform duration-200"
+      <motion.div
+        className="relative flex items-center justify-center w-full aspect-square"
+        animate={{
+          scale: pulseScale,
+        }}
+        transition={
+          animationsDisabled
+            ? { duration: 0 }
+            : { type: 'spring', stiffness: 260, damping: 24, mass: 0.7 }
+        }
         style={{
-          transform: `scale(${pulseScale})`,
-          filter: `drop-shadow(0 0 ${size === 'xs' ? 8 : isReference ? 28 : 22}px ${palette.glow})`,
+          filter: `drop-shadow(0 0 ${size === 'xs' ? 8 : isReference ? 28 : 24}px ${palette.glow})`,
         }}
       >
+        {showDetails && !animationsDisabled && (
+          <motion.div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-[-6%] rounded-full border border-cyan-400/20"
+            animate={
+              state === 'LISTENING' || state === 'SPEAKING'
+                ? { scale: [0.96, 1.08 + clampedAudio * 0.08, 0.96], opacity: [0.35, 0.78, 0.35] }
+                : state === 'THINKING' || state === 'BOOT'
+                  ? { scale: [0.97, 1.05, 0.97], opacity: [0.3, 0.68, 0.3] }
+                  : { scale: [0.98, 1.03, 0.98], opacity: [0.2, 0.44, 0.2] }
+            }
+            transition={{
+              duration: state === 'LISTENING' || state === 'SPEAKING' ? 1.8 : 3.8,
+              repeat: Infinity,
+              ease: 'easeInOut',
+            }}
+            style={{
+              boxShadow: `0 0 32px ${palette.glow}, inset 0 0 18px ${palette.glow}`,
+            }}
+          />
+        )}
+        {showDetails && !animationsDisabled && (state === 'LISTENING' || state === 'SPEAKING' || state === 'THINKING') && (
+          <motion.div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-[2%] rounded-full border border-cyan-300/35"
+            initial={{ scale: 0.9, opacity: 0.65 }}
+            animate={{ scale: 1.24, opacity: 0 }}
+            transition={{
+              duration: state === 'THINKING' ? 2.2 : 1.65,
+              repeat: Infinity,
+              ease: 'easeOut',
+            }}
+          />
+        )}
         <svg
           viewBox={`0 0 ${viewBoxSize} ${viewBoxSize}`}
           className="w-full h-full overflow-visible"
@@ -648,11 +690,14 @@ export const AMReactor: React.FC<AMReactorProps> = ({
 
         {/* Central Clickable Core Hit Area -> Center Identity: "AM AI" on main sizes */}
         {onClick ? (
-          <button
+          <motion.button
             type="button"
             onClick={onClick}
             aria-label={`AM AI Core Reactor (${state}) — Click to interact`}
-            className="absolute w-[36%] h-[36%] rounded-full flex flex-col items-center justify-center text-center bg-transparent border-0 cursor-pointer focus-visible:outline-none hover:scale-105 transition-transform"
+            whileHover={animationsDisabled ? undefined : { scale: 1.07 }}
+            whileTap={animationsDisabled ? undefined : { scale: 0.94 }}
+            transition={{ type: 'spring', stiffness: 360, damping: 22 }}
+            className="absolute w-[36%] h-[36%] rounded-full flex flex-col items-center justify-center text-center bg-transparent border-0 cursor-pointer focus-visible:outline-none"
           >
             <span
               data-testid="am-reactor-core-text"
@@ -665,7 +710,7 @@ export const AMReactor: React.FC<AMReactorProps> = ({
                 AI
               </span>
             )}
-          </button>
+          </motion.button>
         ) : (
           <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center">
             <span
@@ -681,7 +726,7 @@ export const AMReactor: React.FC<AMReactorProps> = ({
             )}
           </div>
         )}
-      </div>
+      </motion.div>
 
       {showFooterLabel && (
         <div className="mt-2 flex items-center gap-2 px-3 py-1 rounded-full bg-[#071326]/85 border border-cyan-400/30">

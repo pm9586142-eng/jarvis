@@ -1,9 +1,14 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { AnimatePresence, motion } from 'framer-motion';
 import {
+  Activity,
   Bot,
   Brain,
   Calendar,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
+  Circle,
   Clock,
   Code2,
   Cpu,
@@ -236,6 +241,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const [pendingAttachment, setPendingAttachment] = useState<PendingChatAttachment | null>(null);
   const [attachmentError, setAttachmentError] = useState<string | null>(null);
   const [showProfileModal, setShowProfileModal] = useState(false);
+  const [showHudPanels, setShowHudPanels] = useState(true);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const [focusActive, setFocusActive] = useState(false);
@@ -597,24 +603,27 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         data-testid="am-cosmic-reference-hud"
         className="relative min-h-[calc(100dvh-1rem)] flex flex-col justify-between pb-16 lg:pb-2 px-3 sm:px-6 lg:px-10 pt-2 text-slate-100 overflow-x-hidden"
       >
-        {/* Subtle Cinematic Cosmic Horizon Backdrop */}
+        {/* Subtle Cinematic Cosmic Horizon & Holographic Grid Backdrop */}
         <div
           aria-hidden="true"
           className="pointer-events-none fixed inset-0 z-0 overflow-hidden"
         >
+          <div className="absolute inset-0 hud-grid-fine opacity-70" />
           <div
-            className="absolute left-1/2 top-[34%] -translate-x-1/2 -translate-y-1/2 w-[680px] h-[680px] rounded-full opacity-45 blur-3xl"
+            className={`absolute left-1/2 top-[34%] -translate-x-1/2 -translate-y-1/2 w-[740px] h-[740px] rounded-full opacity-50 blur-3xl ${
+              !reducedMotion && !powerSaving ? 'am-halo-pulse' : ''
+            }`}
             style={{
               background:
-                'radial-gradient(circle, rgba(0,229,255,0.22) 0%, rgba(124,58,237,0.12) 45%, rgba(2,5,11,0) 74%)',
+                'radial-gradient(circle, rgba(0,229,255,0.24) 0%, rgba(47,139,255,0.14) 38%, rgba(124,58,237,0.08) 58%, rgba(2,5,11,0) 76%)',
             }}
           />
           <div
-            className="absolute inset-x-0 bottom-[-26%] h-[420px] rounded-[100%] opacity-50"
+            className="absolute inset-x-0 bottom-[-26%] h-[420px] rounded-[100%] opacity-55"
             style={{
               background:
-                'radial-gradient(ellipse at 50% 0%, rgba(0,229,255,0.22) 0%, rgba(47,139,255,0.08) 42%, rgba(2,5,11,0) 74%)',
-              borderTop: '1px solid rgba(0, 229, 255, 0.22)',
+                'radial-gradient(ellipse at 50% 0%, rgba(0,229,255,0.24) 0%, rgba(47,139,255,0.1) 42%, rgba(2,5,11,0) 74%)',
+              borderTop: '1px solid rgba(0, 229, 255, 0.28)',
             }}
           />
         </div>
@@ -645,7 +654,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           </div>
 
           <div className="text-center shrink-0">
-            <h1 className="font-display text-lg sm:text-2xl font-black tracking-[0.22em] text-white leading-none">
+            <h1 className="font-display text-lg sm:text-2xl font-black tracking-[0.22em] text-white leading-none hud-text-glow">
               AM <span className="text-[#00E5FF]">AI</span>
             </h1>
             <p className="font-mono-hud text-[9px] sm:text-[10px] tracking-[0.28em] text-cyan-200/75 uppercase mt-1">
@@ -734,10 +743,15 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           </div>
 
           {/* Core & Dynamic Greeting Horizontal Centerpiece on Desktop / Stacked on Mobile */}
-          <div className="w-full flex flex-col md:flex-row items-center justify-center gap-5 md:gap-8">
+          <motion.div
+            initial={reducedMotion ? false : { opacity: 0, y: 12 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: reducedMotion ? 0 : 0.45, ease: [0.16, 1, 0.3, 1] }}
+            className="w-full flex flex-col md:flex-row items-center justify-center gap-5 md:gap-8"
+          >
             <div className="relative flex items-center justify-center shrink-0">
               {activeCenterVisual === 'hologram_3d' ? (
-                <div className="w-[260px] sm:w-[310px] aspect-square rounded-full border border-cyan-400/35 bg-[#040D1B]/70 shadow-[0_0_50px_rgba(0,229,255,0.18)] overflow-hidden flex items-center justify-center">
+                <div className="w-[260px] sm:w-[310px] aspect-square rounded-full border border-cyan-400/40 bg-[#040D1B]/75 shadow-[0_0_54px_rgba(0,229,255,0.22)] overflow-hidden flex items-center justify-center">
                   <HologramSphere3D
                     size="hero"
                     powerSaving={powerSaving}
@@ -765,12 +779,29 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             </div>
 
             {/* Dynamic Greeting Callout ("Good morning/afternoon/evening, Sir." + "I am AM AI. How can I help you today?") */}
-            <div
+            <motion.div
               data-testid="home-greeting-card"
-              className="w-full max-w-[330px] rounded-2xl bg-[#07152B]/78 backdrop-blur-xl border border-cyan-400/35 px-5 py-4 shadow-[0_12px_40px_rgba(0,0,0,0.45),0_0_24px_rgba(0,229,255,0.1)] text-center md:text-left"
+              whileHover={
+                reducedMotion
+                  ? undefined
+                  : {
+                      y: -4,
+                      borderColor: 'rgba(0, 229, 255, 0.78)',
+                      boxShadow:
+                        '0 18px 42px rgba(0, 0, 0, 0.56), 0 0 28px rgba(0, 229, 255, 0.34), inset 0 1px 0 rgba(0, 229, 255, 0.32)',
+                    }
+              }
+              transition={{
+                type: 'spring',
+                stiffness: 320,
+                damping: 24,
+                borderColor: { duration: 0.22, ease: 'easeOut' },
+                boxShadow: { duration: 0.25, ease: 'easeOut' },
+              }}
+              className="w-full max-w-[330px] rounded-2xl hud-panel-interactive hud-corner-brackets px-5 py-4 text-center md:text-left"
             >
               <h2 className="text-xl sm:text-2xl font-bold tracking-tight text-white">
-                {greetingLead} <span className="text-[#00E5FF]">Sir.</span>
+                {greetingLead} <span className="text-[#00E5FF] hud-text-glow">Sir.</span>
               </h2>
               <p className="text-sm sm:text-[15px] text-slate-200/90 mt-1.5 leading-relaxed">
                 I am AM AI. How can I help you today?
@@ -784,8 +815,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                       : 'Processing your request...'}
                 </p>
               )}
-            </div>
-          </div>
+            </motion.div>
+          </motion.div>
 
           {/* D. VOICE ACTIVATION CONTROL WITH FLANKING AUDIO WAVEFORMS */}
           <div className="flex items-center justify-center gap-3 sm:gap-5 w-full max-w-xl">
@@ -957,21 +988,42 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             data-testid="home-quick-shortcuts"
             className="w-full max-w-3xl grid grid-cols-2 sm:grid-cols-4 gap-3 pt-1"
           >
-            {quickShortcuts.map((item) => {
+            {quickShortcuts.map((item, idx) => {
               const Icon = item.icon;
               return (
-                <button
+                <motion.button
                   key={item.id}
                   type="button"
                   data-testid={`shortcut-${item.id}`}
                   onClick={item.onClick}
-                  className={`min-h-[68px] rounded-2xl bg-[#071529]/75 backdrop-blur-md border border-cyan-500/25 ${item.borderAccent} hover:bg-[#0B1E38]/90 px-3 py-3 flex flex-col items-center justify-center gap-1.5 text-center transition-all cursor-pointer`}
+                  initial={reducedMotion ? false : { opacity: 0, y: 10 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  whileHover={
+                    reducedMotion
+                      ? undefined
+                      : {
+                          y: -4,
+                          scale: 1.02,
+                          borderColor: 'rgba(0, 229, 255, 0.78)',
+                          boxShadow:
+                            '0 16px 38px rgba(0, 0, 0, 0.52), 0 0 24px rgba(0, 229, 255, 0.3), inset 0 1px 0 rgba(0, 229, 255, 0.28)',
+                        }
+                  }
+                  whileTap={reducedMotion ? undefined : { scale: 0.97 }}
+                  transition={{
+                    delay: reducedMotion ? 0 : 0.04 * idx,
+                    duration: reducedMotion ? 0 : 0.28,
+                    ease: [0.16, 1, 0.3, 1],
+                    borderColor: { duration: 0.22, ease: 'easeOut' },
+                    boxShadow: { duration: 0.25, ease: 'easeOut' },
+                  }}
+                  className={`min-h-[68px] rounded-2xl hud-panel-interactive ${item.borderAccent} px-3 py-3 flex flex-col items-center justify-center gap-1.5 text-center cursor-pointer`}
                 >
                   <Icon className={`w-5 h-5 ${item.iconAccent}`} />
                   <span className="text-xs sm:text-[13px] font-medium text-slate-100">
                     {item.label}
                   </span>
-                </button>
+                </motion.button>
               );
             })}
           </div>
@@ -984,15 +1036,301 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             variant="cosmic"
           />
 
+          {/* 4c. COLLAPSIBLE INTERACTIVE HUD TELEMETRY PANELS */}
+          <div className="w-full max-w-5xl space-y-2.5 pt-1">
+            <div className="flex items-center justify-center">
+              <button
+                type="button"
+                data-testid="home-hud-panels-toggle"
+                aria-expanded={showHudPanels}
+                aria-controls="home-hud-panels-grid"
+                onClick={() => setShowHudPanels((v) => !v)}
+                className="min-h-[40px] inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-[#061327]/85 border border-cyan-500/30 hover:border-[#00E5FF]/70 font-mono-hud text-[10px] tracking-[0.18em] text-cyan-200 hover:text-white transition-colors cursor-pointer"
+              >
+                <Activity className="w-3.5 h-3.5 text-[#00E5FF]" />
+                <span>{showHudPanels ? 'HIDE HUD TELEMETRY' : 'SHOW HUD TELEMETRY'}</span>
+                {showHudPanels ? (
+                  <ChevronUp className="w-3.5 h-3.5 text-cyan-300" />
+                ) : (
+                  <ChevronDown className="w-3.5 h-3.5 text-cyan-300" />
+                )}
+              </button>
+            </div>
+
+            <AnimatePresence initial={false}>
+              {showHudPanels && (
+                <motion.section
+                  id="home-hud-panels-grid"
+                  data-testid="home-hud-panels-grid"
+                  aria-label="Interactive HUD Telemetry Panels"
+                  initial={reducedMotion ? false : { opacity: 0, height: 0 }}
+                  animate={{ opacity: 1, height: 'auto' }}
+                  exit={reducedMotion ? { opacity: 0 } : { opacity: 0, height: 0 }}
+                  transition={{ duration: reducedMotion ? 0 : 0.28, ease: [0.16, 1, 0.3, 1] }}
+                  className="overflow-hidden"
+                >
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 pt-1">
+                    {/* Panel 1: System Telemetry */}
+                    <motion.button
+                      type="button"
+                      onClick={() => onNavigate('telemetry', { navKey: 'telemetry' })}
+                      whileHover={
+                        reducedMotion
+                          ? undefined
+                          : {
+                              y: -4,
+                              borderColor: 'rgba(0, 229, 255, 0.78)',
+                              boxShadow:
+                                '0 18px 42px rgba(0, 0, 0, 0.56), 0 0 28px rgba(0, 229, 255, 0.34), inset 0 1px 0 rgba(0, 229, 255, 0.32)',
+                            }
+                      }
+                      transition={{
+                        type: 'spring',
+                        stiffness: 320,
+                        damping: 24,
+                        borderColor: { duration: 0.22, ease: 'easeOut' },
+                        boxShadow: { duration: 0.25, ease: 'easeOut' },
+                      }}
+                      className="text-left rounded-2xl hud-panel-interactive hud-corner-brackets p-3.5 space-y-2 cursor-pointer"
+                    >
+                      <div className="flex items-center justify-between">
+                        <span className="font-mono-hud text-[10px] font-bold tracking-[0.16em] text-cyan-300 flex items-center gap-1.5">
+                          <Activity className="w-3.5 h-3.5 text-[#00E5FF]" />
+                          TELEMETRY
+                        </span>
+                        <span
+                          className={`font-mono-hud text-[9px] px-1.5 py-0.5 rounded border ${
+                            telemetry.online
+                              ? 'border-emerald-400/45 bg-emerald-500/12 text-emerald-300'
+                              : 'border-amber-400/45 bg-amber-500/12 text-amber-200'
+                          }`}
+                        >
+                          {telemetry.online ? 'ONLINE' : 'OFFLINE'}
+                        </span>
+                      </div>
+                      <div className="font-mono-hud text-xs text-slate-100 space-y-1">
+                        <div className="flex justify-between">
+                          <span className="text-slate-400">CPU Cores</span>
+                          <span className="text-cyan-200 font-bold">{telemetry.cpuCores}</span>
+                        </div>
+                        <div className="flex justify-between">
+                          <span className="text-slate-400">JS Heap</span>
+                          <span className="text-sky-200">
+                            {telemetry.heapUsedMb !== null
+                              ? `${telemetry.heapUsedMb} MB`
+                              : telemetry.deviceMemoryGb !== null
+                                ? `${telemetry.deviceMemoryGb} GB`
+                                : 'Restricted'}
+                          </span>
+                        </div>
+                        <div className="flex justify-between">
+                          <span className="text-slate-400">Power</span>
+                          <span className="text-emerald-300">
+                            {telemetry.batteryPercent !== null
+                              ? `${telemetry.batteryPercent}%${telemetry.isCharging ? ' +' : ''}`
+                              : 'AC / N/A'}
+                          </span>
+                        </div>
+                      </div>
+                    </motion.button>
+
+                    {/* Panel 2: AI Core & Agents */}
+                    <motion.button
+                      type="button"
+                      onClick={() => onNavigate('multi_agent', { navKey: 'multi_agent' })}
+                      whileHover={
+                        reducedMotion
+                          ? undefined
+                          : {
+                              y: -4,
+                              borderColor: 'rgba(0, 229, 255, 0.78)',
+                              boxShadow:
+                                '0 18px 42px rgba(0, 0, 0, 0.56), 0 0 28px rgba(0, 229, 255, 0.34), inset 0 1px 0 rgba(0, 229, 255, 0.32)',
+                            }
+                      }
+                      transition={{
+                        type: 'spring',
+                        stiffness: 320,
+                        damping: 24,
+                        borderColor: { duration: 0.22, ease: 'easeOut' },
+                        boxShadow: { duration: 0.25, ease: 'easeOut' },
+                      }}
+                      className="text-left rounded-2xl hud-panel-interactive hud-corner-brackets p-3.5 space-y-2 cursor-pointer"
+                    >
+                      <div className="flex items-center justify-between">
+                        <span className="font-mono-hud text-[10px] font-bold tracking-[0.16em] text-cyan-300 flex items-center gap-1.5">
+                          <Bot className="w-3.5 h-3.5 text-[#00E5FF]" />
+                          NEURAL CORE
+                        </span>
+                        <span className="font-mono-hud text-[9px] px-1.5 py-0.5 rounded border border-cyan-400/40 bg-cyan-500/12 text-cyan-200">
+                          {reactorState}
+                        </span>
+                      </div>
+                      <div className="font-mono-hud text-xs text-slate-100 space-y-1">
+                        <div className="flex justify-between gap-2">
+                          <span className="text-slate-400">Engine</span>
+                          <span className="text-cyan-200 font-bold truncate">{activeEngine}</span>
+                        </div>
+                        <div className="flex justify-between">
+                          <span className="text-slate-400">Agents</span>
+                          <span className="text-sky-200">{6 + customAgents.length} Active</span>
+                        </div>
+                        <div className="flex justify-between">
+                          <span className="text-slate-400">DEFCON</span>
+                          <span
+                            className={
+                              securityReport.defconLevel === 1
+                                ? 'text-rose-300 font-bold'
+                                : 'text-emerald-300'
+                            }
+                          >
+                            LVL {securityReport.defconLevel}
+                          </span>
+                        </div>
+                      </div>
+                    </motion.button>
+
+                    {/* Panel 3: Memory Vault */}
+                    <motion.button
+                      type="button"
+                      onClick={() => onNavigate('memory', { navKey: 'memory_vault' })}
+                      whileHover={
+                        reducedMotion
+                          ? undefined
+                          : {
+                              y: -4,
+                              borderColor: 'rgba(0, 229, 255, 0.78)',
+                              boxShadow:
+                                '0 18px 42px rgba(0, 0, 0, 0.56), 0 0 28px rgba(0, 229, 255, 0.34), inset 0 1px 0 rgba(0, 229, 255, 0.32)',
+                            }
+                      }
+                      transition={{
+                        type: 'spring',
+                        stiffness: 320,
+                        damping: 24,
+                        borderColor: { duration: 0.22, ease: 'easeOut' },
+                        boxShadow: { duration: 0.25, ease: 'easeOut' },
+                      }}
+                      className="text-left rounded-2xl hud-panel-interactive hud-corner-brackets p-3.5 space-y-2 cursor-pointer"
+                    >
+                      <div className="flex items-center justify-between">
+                        <span className="font-mono-hud text-[10px] font-bold tracking-[0.16em] text-violet-300 flex items-center gap-1.5">
+                          <Database className="w-3.5 h-3.5 text-violet-300" />
+                          MEMORY VAULT
+                        </span>
+                        <span className="font-mono-hud text-[9px] text-cyan-200">
+                          {memories.length} items
+                        </span>
+                      </div>
+                      <div className="font-mono-hud text-xs text-slate-100 space-y-1">
+                        <div className="flex justify-between">
+                          <span className="text-slate-400">Sessions</span>
+                          <span className="text-cyan-200">{sessions.length}</span>
+                        </div>
+                        <div className="flex justify-between">
+                          <span className="text-slate-400">Tool Calls</span>
+                          <span className="text-emerald-300">{toolCallCount}</span>
+                        </div>
+                        <div className="flex justify-between">
+                          <span className="text-slate-400">Language</span>
+                          <span className="text-sky-200">{language}</span>
+                        </div>
+                      </div>
+                    </motion.button>
+
+                    {/* Panel 4: Interactive Mission Queue */}
+                    <motion.div
+                      whileHover={
+                        reducedMotion
+                          ? undefined
+                          : {
+                              y: -4,
+                              borderColor: 'rgba(0, 229, 255, 0.78)',
+                              boxShadow:
+                                '0 18px 42px rgba(0, 0, 0, 0.56), 0 0 28px rgba(0, 229, 255, 0.34), inset 0 1px 0 rgba(0, 229, 255, 0.32)',
+                            }
+                      }
+                      transition={{
+                        type: 'spring',
+                        stiffness: 320,
+                        damping: 24,
+                        borderColor: { duration: 0.22, ease: 'easeOut' },
+                        boxShadow: { duration: 0.25, ease: 'easeOut' },
+                      }}
+                      className="rounded-2xl hud-panel-interactive hud-corner-brackets p-3.5 space-y-2"
+                    >
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onNavigate('productivity', {
+                            navKey: 'tasks',
+                            productivityTab: 'tasks',
+                            productivityFilter: 'ALL',
+                          })
+                        }
+                        className="w-full flex items-center justify-between cursor-pointer"
+                      >
+                        <span className="font-mono-hud text-[10px] font-bold tracking-[0.16em] text-amber-300 flex items-center gap-1.5">
+                          <ListTodo className="w-3.5 h-3.5 text-amber-300" />
+                          MISSIONS
+                        </span>
+                        <span className="font-mono-hud text-[9px] text-cyan-200">
+                          {tasks.filter((t) => !t.isCompleted).length} open →
+                        </span>
+                      </button>
+
+                      {tasks.length === 0 ? (
+                        <p className="font-mono-hud text-[10px] text-slate-400 py-1">
+                          Queue clear — add a task or idea.
+                        </p>
+                      ) : (
+                        <div className="space-y-1.5">
+                          {tasks
+                            .slice()
+                            .sort((a, b) => Number(a.isCompleted) - Number(b.isCompleted))
+                            .slice(0, 2)
+                            .map((task) => (
+                              <button
+                                key={task.id}
+                                type="button"
+                                onClick={() => onToggleTask(task.id)}
+                                className="w-full flex items-center gap-2 text-left rounded-lg px-1.5 py-1 hover:bg-cyan-500/10 transition-colors cursor-pointer"
+                              >
+                                {task.isCompleted ? (
+                                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                                ) : (
+                                  <Circle className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
+                                )}
+                                <span
+                                  className={`text-[11px] truncate ${
+                                    task.isCompleted ? 'text-slate-500 line-through' : 'text-slate-100'
+                                  }`}
+                                >
+                                  {task.title}
+                                </span>
+                              </button>
+                            ))}
+                        </div>
+                      )}
+                    </motion.div>
+                  </div>
+                </motion.section>
+              )}
+            </AnimatePresence>
+          </div>
+
           {actionToast && (
-            <div
+            <motion.div
               role="status"
               aria-live="polite"
+              initial={reducedMotion ? false : { opacity: 0, y: 6 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: reducedMotion ? 0 : 0.2 }}
               className="px-4 py-2 rounded-xl bg-[#081329]/95 border border-cyan-400/60 shadow-[0_0_20px_rgba(6,182,212,0.3)] text-cyan-200 font-mono-hud text-xs flex items-center gap-2"
             >
               <Sparkles className="w-3.5 h-3.5 text-cyan-300 shrink-0" />
               <span>{actionToast}</span>
-            </div>
+            </motion.div>
           )}
         </main>
 
@@ -1041,15 +1379,24 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         </footer>
 
         {/* Compact User Info Modal */}
-        {showProfileModal && (
-          <div
-            className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4"
-            onClick={() => setShowProfileModal(false)}
-          >
-            <div
-              className="w-full max-w-sm rounded-2xl bg-[#071326] border border-cyan-400/45 p-5 space-y-4 shadow-2xl"
-              onClick={(e) => e.stopPropagation()}
+        <AnimatePresence>
+          {showProfileModal && (
+            <motion.div
+              initial={reducedMotion ? false : { opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: reducedMotion ? 0 : 0.18 }}
+              className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4"
+              onClick={() => setShowProfileModal(false)}
             >
+              <motion.div
+                initial={reducedMotion ? false : { opacity: 0, scale: 0.95, y: 10 }}
+                animate={{ opacity: 1, scale: 1, y: 0 }}
+                exit={reducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.96, y: 8 }}
+                transition={{ duration: reducedMotion ? 0 : 0.22, ease: [0.16, 1, 0.3, 1] }}
+                className="w-full max-w-sm rounded-2xl hud-corner-brackets bg-[#071326] border border-cyan-400/45 p-5 space-y-4 shadow-2xl"
+                onClick={(e) => e.stopPropagation()}
+              >
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2.5 min-w-0">
                   {currentUser?.avatarUrl ? (
@@ -1170,20 +1517,27 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   Settings
                 </button>
               </div>
-            </div>
-          </div>
-        )}
+              </motion.div>
+            </motion.div>
+          )}
+        </AnimatePresence>
         {/* Floating Action Toast Notification */}
-        {actionToast && (
-          <div
-            role="status"
-            aria-live="polite"
-            className="fixed top-20 left-1/2 -translate-x-1/2 z-50 bg-[#081329]/95 border border-cyan-400/60 shadow-[0_0_25px_rgba(6,182,212,0.4)] text-cyan-200 px-4 py-2.5 rounded-xl font-mono-hud text-xs flex items-center gap-2 backdrop-blur-md transition-all duration-300"
-          >
-            <Sparkles className="w-4 h-4 text-cyan-300 animate-spin" />
-            <span>{actionToast}</span>
-          </div>
-        )}
+        <AnimatePresence>
+          {actionToast && (
+            <motion.div
+              role="status"
+              aria-live="polite"
+              initial={reducedMotion ? false : { opacity: 0, y: -10 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={reducedMotion ? { opacity: 0 } : { opacity: 0, y: -8 }}
+              transition={{ duration: reducedMotion ? 0 : 0.2 }}
+              className="fixed top-20 left-1/2 -translate-x-1/2 z-50 bg-[#081329]/95 border border-cyan-400/60 shadow-[0_0_25px_rgba(6,182,212,0.4)] text-cyan-200 px-4 py-2.5 rounded-xl font-mono-hud text-xs flex items-center gap-2 backdrop-blur-md"
+            >
+              <Sparkles className="w-4 h-4 text-cyan-300 animate-spin" />
+              <span>{actionToast}</span>
+            </motion.div>
+          )}
+        </AnimatePresence>
 
         {/* Floating Quick-Action Buttons */}
         <aside

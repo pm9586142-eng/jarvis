@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -808,17 +809,10 @@ private fun VoiceMapsCitationsStrip(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         OutlinedButton(
-                            onClick = { onOpenCitationInAmMaps(cit) },
-                            modifier = Modifier.weight(1f),
-                            border = BorderStroke(1.dp, IceBlue.copy(alpha = 0.6f))
-                        ) {
-                            Icon(Icons.Default.Map, contentDescription = "View on AM Maps", tint = IceBlueBright, modifier = Modifier.size(13.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text("Map", fontSize = 10.sp, color = IceBlueBright)
-                        }
-                        OutlinedButton(
                             onClick = { onDirections(cit) },
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier
+                                .weight(1f)
+                                .defaultMinSize(minHeight = 48.dp),
                             border = BorderStroke(1.dp, SentinelEmerald.copy(alpha = 0.6f))
                         ) {
                             Icon(Icons.Default.Directions, contentDescription = "Directions", tint = SentinelEmerald, modifier = Modifier.size(13.dp))
@@ -827,7 +821,7 @@ private fun VoiceMapsCitationsStrip(
                         }
                         IconButton(
                             onClick = { onOpenExternal(cit) },
-                            modifier = Modifier.size(36.dp)
+                            modifier = Modifier.size(48.dp)
                         ) {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Filled.OpenInNew,

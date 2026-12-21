@@ -382,9 +382,10 @@ select:focus-visible,
 .am-cosmic-bg {
   background-color: var(--bg-obsidian);
   background-image:
-    radial-gradient(circle at 50% 24%, rgba(var(--accent-rgb), 0.12), transparent 46%),
-    radial-gradient(circle at 18% 82%, rgba(47, 139, 255, 0.09), transparent 42%),
-    linear-gradient(180deg, rgba(7, 19, 38, 0.82) 0%, var(--bg-obsidian) 100%);
+    radial-gradient(circle at 50% 22%, rgba(var(--accent-rgb), 0.16), transparent 46%),
+    radial-gradient(circle at 14% 82%, rgba(47, 139, 255, 0.12), transparent 44%),
+    radial-gradient(circle at 86% 74%, rgba(0, 229, 255, 0.08), transparent 40%),
+    linear-gradient(180deg, rgba(6, 18, 40, 0.92) 0%, rgba(3, 9, 22, 0.96) 52%, var(--bg-obsidian) 100%);
   transition: background-color 0.28s ease, box-shadow 0.28s ease;
 }
 
@@ -432,9 +433,100 @@ select:focus-visible,
 
 .hud-grid-bg {
   background-image:
-    linear-gradient(to right, rgba(var(--accent-rgb), 0.045) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(var(--accent-rgb), 0.045) 1px, transparent 1px);
+    linear-gradient(to right, rgba(var(--accent-rgb), 0.05) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(var(--accent-rgb), 0.05) 1px, transparent 1px);
   background-size: 48px 48px;
+}
+
+.hud-grid-fine {
+  background-image:
+    linear-gradient(to right, rgba(var(--accent-rgb), 0.065) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(var(--accent-rgb), 0.065) 1px, transparent 1px);
+  background-size: 36px 36px;
+  mask-image: radial-gradient(ellipse at 50% 42%, rgba(0, 0, 0, 0.85) 0%, rgba(0, 0, 0, 0.25) 62%, transparent 92%);
+  -webkit-mask-image: radial-gradient(ellipse at 50% 42%, rgba(0, 0, 0, 0.85) 0%, rgba(0, 0, 0, 0.25) 62%, transparent 92%);
+}
+
+.hud-text-glow {
+  text-shadow:
+    0 0 12px rgba(var(--accent-rgb), 0.62),
+    0 0 28px rgba(var(--accent-rgb), 0.24);
+}
+
+.hud-panel-interactive {
+  position: relative;
+  background: linear-gradient(160deg, rgba(7, 22, 46, 0.72) 0%, rgba(3, 10, 24, 0.86) 100%);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1px solid rgba(var(--accent-rgb), 0.26);
+  box-shadow:
+    0 12px 32px rgba(0, 0, 0, 0.45),
+    0 0 18px rgba(var(--accent-rgb), 0.08),
+    inset 0 1px 0 rgba(var(--accent-rgb), 0.14);
+  transition: border-color 0.22s ease, box-shadow 0.22s ease, background-color 0.22s ease;
+}
+
+.hud-panel-interactive:hover {
+  border-color: rgba(var(--accent-rgb), 0.56);
+  box-shadow:
+    0 16px 38px rgba(0, 0, 0, 0.52),
+    0 0 26px rgba(var(--accent-rgb), 0.2),
+    inset 0 1px 0 rgba(var(--accent-rgb), 0.24);
+}
+
+[data-theme='light'] .hud-panel-interactive {
+  background: rgba(255, 255, 255, 0.92);
+  border-color: #cbd5e1;
+  box-shadow: 0 10px 26px rgba(15, 23, 42, 0.08);
+}
+
+.hud-corner-brackets {
+  position: relative;
+}
+
+.hud-corner-brackets::before,
+.hud-corner-brackets::after {
+  content: '';
+  position: absolute;
+  inset: -1px;
+  pointer-events: none;
+  z-index: 2;
+  border-radius: inherit;
+}
+
+.hud-corner-brackets::before {
+  background:
+    linear-gradient(var(--am-cyan), var(--am-cyan)) top left / 14px 2px no-repeat,
+    linear-gradient(var(--am-cyan), var(--am-cyan)) top left / 2px 14px no-repeat,
+    linear-gradient(var(--am-cyan), var(--am-cyan)) top right / 14px 2px no-repeat,
+    linear-gradient(var(--am-cyan), var(--am-cyan)) top right / 2px 14px no-repeat;
+  opacity: 0.72;
+}
+
+.hud-corner-brackets::after {
+  background:
+    linear-gradient(var(--am-cyan), var(--am-cyan)) bottom left / 14px 2px no-repeat,
+    linear-gradient(var(--am-cyan), var(--am-cyan)) bottom left / 2px 14px no-repeat,
+    linear-gradient(var(--am-cyan), var(--am-cyan)) bottom right / 14px 2px no-repeat,
+    linear-gradient(var(--am-cyan), var(--am-cyan)) bottom right / 2px 14px no-repeat;
+  opacity: 0.72;
+}
+
+@keyframes am-halo-pulse {
+  0%,
+  100% {
+    transform: scale(0.96);
+    opacity: 0.42;
+  }
+  50% {
+    transform: scale(1.06);
+    opacity: 0.78;
+  }
+}
+
+.am-halo-pulse {
+  animation: am-halo-pulse 4.2s ease-in-out infinite;
+  will-change: transform, opacity;
 }
 
 /* Reference-matched Stark / Cosmic HUD mechanical frames & skewed quick tabs */
@@ -658,6 +750,7 @@ select:focus-visible,
 .reduced-motion .am-call-pulse-wave-delay-1,
 .reduced-motion .am-call-pulse-wave-delay-2,
 .reduced-motion .am-call-ring-glow,
+.reduced-motion .am-halo-pulse,
 .power-saving .animate-pulse,
 .power-saving .animate-spin,
 .power-saving .animate-bounce,
@@ -669,6 +762,7 @@ select:focus-visible,
 .power-saving .am-call-pulse-wave-delay-1,
 .power-saving .am-call-pulse-wave-delay-2,
 .power-saving .am-call-ring-glow,
+.power-saving .am-halo-pulse,
 [data-reduced-motion='true'] .animate-pulse,
 [data-reduced-motion='true'] .animate-spin,
 [data-reduced-motion='true'] .animate-bounce,
@@ -680,6 +774,7 @@ select:focus-visible,
 [data-reduced-motion='true'] .am-call-pulse-wave-delay-1,
 [data-reduced-motion='true'] .am-call-pulse-wave-delay-2,
 [data-reduced-motion='true'] .am-call-ring-glow,
+[data-reduced-motion='true'] .am-halo-pulse,
 [data-power-saving='true'] .animate-pulse,
 [data-power-saving='true'] .animate-spin,
 [data-power-saving='true'] .animate-bounce,
@@ -691,13 +786,15 @@ select:focus-visible,
 [data-power-saving='true'] .am-call-pulse-wave-delay-1,
 [data-power-saving='true'] .am-call-pulse-wave-delay-2,
 [data-power-saving='true'] .am-call-ring-glow,
+[data-power-saving='true'] .am-halo-pulse,
 [data-tab-hidden='true'] .am-spin-slow,
 [data-tab-hidden='true'] .am-spin-reverse,
 [data-tab-hidden='true'] .am-reactor-breathe,
 [data-tab-hidden='true'] .am-call-pulse-wave,
 [data-tab-hidden='true'] .am-call-pulse-wave-delay-1,
 [data-tab-hidden='true'] .am-call-pulse-wave-delay-2,
-[data-tab-hidden='true'] .am-call-ring-glow {
+[data-tab-hidden='true'] .am-call-ring-glow,
+[data-tab-hidden='true'] .am-halo-pulse {
   animation: none !important;
   animation-play-state: paused !important;
 }
@@ -725,7 +822,8 @@ select:focus-visible,
   .am-call-pulse-wave,
   .am-call-pulse-wave-delay-1,
   .am-call-pulse-wave-delay-2,
-  .am-call-ring-glow {
+  .am-call-ring-glow,
+  .am-halo-pulse {
     animation: none !important;
   }
 

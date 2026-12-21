@@ -445,11 +445,11 @@ class JarvisPreferencesRepository(context: Context) {
                 iconKey = "search"
             ),
             QuickCommandAction(
-                id = "qa_maps",
-                label = "AM Maps",
+                id = "qa_agent",
+                label = "Agent Control",
                 type = QuickActionType.NAVIGATE,
-                value = "MAPS_EXPLORER",
-                iconKey = "map"
+                value = "AGENT_CONTROL_CENTER",
+                iconKey = "rocket"
             )
         )
 
@@ -480,6 +480,7 @@ class JarvisPreferencesRepository(context: Context) {
                     val value = obj.optString("value").trim()
                     if (label.isBlank() || value.isBlank()) continue
                     val type = QuickActionType.fromKey(obj.optString("type"))
+                    if (type == QuickActionType.NAVIGATE && value.equals("MAPS_EXPLORER", ignoreCase = true)) continue
                     val iconKey = obj.optString("iconKey").trim().ifBlank { "bolt" }
                     out.add(
                         QuickCommandAction(

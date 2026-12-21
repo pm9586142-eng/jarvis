@@ -126,6 +126,27 @@ class AgentPreferencesStore(context: Context) {
             .apply()
     }
 
+    fun loadPresets(): List<String> {
+        val raw = prefs.getString(KEY_PRESETS_JSON, null) ?: return DEFAULT_PRESETS
+        return runCatching {
+            val arr = org.json.JSONArray(raw)
+            val list = buildList {
+                for (i in 0 until arr.length()) {
+                    val value = arr.optString(i).trim()
+                    if (value.isNotBlank()) add(value)
+                }
+            }
+            if (list.isEmpty()) DEFAULT_PRESETS else list
+        }.getOrElse { DEFAULT_PRESETS }
+    }
+
+    fun savePresets(presets: List<String>) {
+        val clean = presets.map { it.trim() }.filter { it.isNotBlank() }.distinct().take(20)
+        val arr = org.json.JSONArray()
+        clean.forEach { arr.put(it) }
+        prefs.edit().putString(KEY_PRESETS_JSON, arr.toString()).apply()
+    }
+
     companion object {
         private const val PREFS_NAME = "am_agent_settings"
         private const val KEY_ENABLED = "agent_enabled"
@@ -138,5 +159,14 @@ class AgentPreferencesStore(context: Context) {
         private const val KEY_SYNC_HISTORY = "sync_history_to_backend"
         private const val KEY_OLLAMA_URL = "ollama_base_url"
         private const val KEY_OLLAMA_MODEL = "ollama_model"
+        private const val KEY_PRESETS_JSON = "custom_presets_json"
+
+        val DEFAULT_PRESETS = listOf(
+            "Open Chrome and search Kotlin coroutines",
+            "WhatsApp par Amit ko message bhejo ki main kal aaunga",
+            "Instagram par Rahul ki ID search karo aur visible info batao",
+            "Read screen",
+            "Ye PDF WhatsApp par Amit ko bhejo"
+        )
     }
 }

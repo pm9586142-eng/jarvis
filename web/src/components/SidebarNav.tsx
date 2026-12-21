@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { AnimatePresence, motion } from 'framer-motion';
 import {
   Activity,
   BarChart3,
@@ -24,7 +25,6 @@ import {
   Settings,
   ShieldAlert,
   Smartphone,
-  StickyNote,
   UserCheck,
   Wrench,
   X,
@@ -196,9 +196,9 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
     return activeScreen === item.action.screen && item.key !== 'browser';
   };
 
-  const renderSidebarBody = (collapsed: boolean) => (
+  const renderSidebarBody = (collapsed: boolean, scope: 'desktop' | 'mobile') => (
     <div
-      className={`h-full flex flex-col bg-[#030916]/95 backdrop-blur-xl border-r border-cyan-500/20 shadow-[4px_0_32px_rgba(0,229,255,0.06)] transition-all duration-200 ${
+      className={`h-full flex flex-col bg-[#030916]/95 backdrop-blur-xl border-r border-cyan-500/25 shadow-[4px_0_36px_rgba(0,229,255,0.08)] transition-[width] duration-200 ${
         collapsed ? 'w-[74px]' : 'w-60'
       }`}
     >
@@ -240,7 +240,7 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
           type="button"
           onClick={onCloseMobile}
           aria-label="Close navigation menu"
-          className="lg:hidden p-1.5 rounded-lg text-slate-400 hover:text-white cursor-pointer"
+          className="lg:hidden min-w-[44px] min-h-[44px] flex items-center justify-center rounded-lg text-slate-400 hover:text-white hover:bg-cyan-500/10 cursor-pointer"
         >
           <X className="w-5 h-5" />
         </button>
@@ -252,39 +252,57 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
           const Icon = item.icon;
           const active = isCoreActive(item);
           return (
-            <button
+            <motion.button
               key={item.key}
               type="button"
               data-testid={`nav-core-${item.key}`}
+              aria-current={active ? 'page' : undefined}
               onClick={() => {
                 onSelect(item.action.screen, item.action, item.key);
                 onCloseMobile();
               }}
+              whileHover={reducedMotion ? undefined : { x: collapsed ? 0 : 3 }}
+              whileTap={reducedMotion ? undefined : { scale: 0.98 }}
+              transition={{ type: 'spring', stiffness: 420, damping: 28 }}
               title={item.label}
-              className={`w-full min-h-[44px] flex items-center ${
+              className={`relative w-full min-h-[44px] flex items-center ${
                 collapsed ? 'justify-center px-2' : 'gap-3 px-3.5'
-              } py-2.5 rounded-xl text-[13px] transition-all cursor-pointer ${
+              } py-2.5 rounded-xl text-[13px] transition-colors cursor-pointer ${
                 active
-                  ? 'bg-gradient-to-r from-[#00E5FF]/18 via-[#2F8BFF]/12 to-transparent text-white border border-[#00E5FF]/55 shadow-[0_0_20px_rgba(0,229,255,0.16)]'
+                  ? 'text-white'
                   : 'text-slate-300/90 hover:text-cyan-100 hover:bg-[#071326]/80 border border-transparent'
               }`}
             >
-              <Icon className={`w-4 h-4 shrink-0 ${active ? 'text-[#00E5FF]' : 'text-cyan-300/65'}`} />
-              {!collapsed && <span className="font-medium truncate">{item.label}</span>}
+              {active && (
+                <motion.span
+                  layoutId={`sidebarActivePill-${scope}`}
+                  aria-hidden="true"
+                  transition={
+                    reducedMotion
+                      ? { duration: 0 }
+                      : { type: 'spring', stiffness: 380, damping: 32 }
+                  }
+                  className="pointer-events-none absolute inset-0 rounded-xl bg-gradient-to-r from-[#00E5FF]/20 via-[#2F8BFF]/12 to-transparent border border-[#00E5FF]/55 shadow-[0_0_22px_rgba(0,229,255,0.18)]"
+                >
+                  <span className="absolute left-0 top-2 bottom-2 w-[3px] rounded-full bg-[#00E5FF] shadow-[0_0_10px_#00E5FF]" />
+                </motion.span>
+              )}
+              <Icon className={`relative z-10 w-4 h-4 shrink-0 ${active ? 'text-[#00E5FF]' : 'text-cyan-300/65'}`} />
+              {!collapsed && <span className="relative z-10 font-medium truncate">{item.label}</span>}
               {item.key === 'messages' && messagingUnreadCount > 0 && (
                 <span
                   data-testid="sidebar-messages-unread-badge"
                   className={`${
-                    collapsed ? 'absolute -top-1 -right-1' : 'ml-auto'
+                    collapsed ? 'absolute -top-1 -right-1' : 'relative z-10 ml-auto'
                   } min-w-[18px] h-[18px] px-1 rounded-full bg-gradient-to-r from-[#00E5FF] to-[#7C3AED] text-white font-mono-hud text-[9px] font-bold flex items-center justify-center`}
                 >
                   {messagingUnreadCount > 99 ? '99+' : messagingUnreadCount}
                 </span>
               )}
               {!collapsed && active && !(item.key === 'messages' && messagingUnreadCount > 0) && (
-                <span className="ml-auto w-1.5 h-1.5 rounded-full bg-[#00E5FF] shadow-[0_0_8px_#00E5FF]" />
+                <span className="relative z-10 ml-auto w-1.5 h-1.5 rounded-full bg-[#00E5FF] shadow-[0_0_8px_#00E5FF]" />
               )}
-            </button>
+            </motion.button>
           );
         })}
 
@@ -336,6 +354,8 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
           <button
             type="button"
             data-testid="nav-subsystems-toggle"
+            aria-expanded={subsystemsOpen}
+            aria-controls={`sidebar-subsystems-list-${scope}`}
             onClick={() => setSubsystemsOpen((v) => !v)}
             className={`w-full min-h-[40px] ${
               collapsed ? 'justify-center px-1' : 'justify-between px-3'
@@ -348,7 +368,7 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
               <>
                 <span>SUBSYSTEMS ({SUBSYSTEM_ITEMS.length})</span>
                 {subsystemsOpen ? (
-                  <ChevronDown className="w-3.5 h-3.5" />
+                  <ChevronDown className="w-3.5 h-3.5 text-[#00E5FF]" />
                 ) : (
                   <ChevronRight className="w-3.5 h-3.5" />
                 )}
@@ -356,36 +376,48 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
             )}
           </button>
 
-          {subsystemsOpen && (
-            <div className="space-y-1 mt-1">
-              {SUBSYSTEM_ITEMS.map((item) => {
-                const Icon = item.icon;
-                const active = activeScreen === item.id;
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    data-testid={`nav-sub-${item.id}`}
-                    onClick={() => {
-                      onSelect(item.id, undefined, item.id);
-                      onCloseMobile();
-                    }}
-                    title={item.label}
-                    className={`w-full min-h-[38px] flex items-center ${
-                      collapsed ? 'justify-center px-2' : 'gap-2.5 px-3'
-                    } py-1.5 rounded-xl text-xs transition-all cursor-pointer ${
-                      active
-                        ? 'bg-[#2F8BFF]/20 text-cyan-100 border border-[#2F8BFF]/45'
-                        : 'text-slate-400 hover:text-slate-100 hover:bg-[#071326]/70 border border-transparent'
-                    }`}
-                  >
-                    <Icon className={`w-3.5 h-3.5 shrink-0 ${active ? 'text-[#00E5FF]' : 'text-slate-400'}`} />
-                    {!collapsed && <span className="truncate">{item.label}</span>}
-                  </button>
-                );
-              })}
-            </div>
-          )}
+          <AnimatePresence initial={false}>
+            {subsystemsOpen && (
+              <motion.div
+                id={`sidebar-subsystems-list-${scope}`}
+                initial={reducedMotion ? false : { height: 0, opacity: 0 }}
+                animate={{ height: 'auto', opacity: 1 }}
+                exit={reducedMotion ? { opacity: 0 } : { height: 0, opacity: 0 }}
+                transition={{ duration: reducedMotion ? 0 : 0.22, ease: 'easeInOut' }}
+                className="overflow-hidden"
+              >
+                <div className="space-y-1 mt-1">
+                  {SUBSYSTEM_ITEMS.map((item) => {
+                    const Icon = item.icon;
+                    const active = activeScreen === item.id;
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        data-testid={`nav-sub-${item.id}`}
+                        aria-current={active ? 'page' : undefined}
+                        onClick={() => {
+                          onSelect(item.id, undefined, item.id);
+                          onCloseMobile();
+                        }}
+                        title={item.label}
+                        className={`w-full min-h-[40px] flex items-center ${
+                          collapsed ? 'justify-center px-2' : 'gap-2.5 px-3'
+                        } py-1.5 rounded-xl text-xs transition-all cursor-pointer ${
+                          active
+                            ? 'bg-[#2F8BFF]/20 text-cyan-100 border border-[#2F8BFF]/55 shadow-[0_0_14px_rgba(0,229,255,0.14)]'
+                            : 'text-slate-400 hover:text-slate-100 hover:bg-[#071326]/70 border border-transparent'
+                        }`}
+                      >
+                        <Icon className={`w-3.5 h-3.5 shrink-0 ${active ? 'text-[#00E5FF]' : 'text-slate-400'}`} />
+                        {!collapsed && <span className="truncate">{item.label}</span>}
+                      </button>
+                    );
+                  })}
+                </div>
+              </motion.div>
+            )}
+          </AnimatePresence>
         </div>
       </nav>
 
@@ -418,19 +450,37 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
   return (
     <>
       <aside className="hidden lg:block shrink-0 h-screen sticky top-0 z-20">
-        {renderSidebarBody(desktopCollapsed)}
+        {renderSidebarBody(desktopCollapsed, 'desktop')}
       </aside>
 
-      {isOpenMobile && (
-        <div className="fixed inset-0 z-50 lg:hidden flex">
-          <div
-            className="fixed inset-0 bg-black/80 backdrop-blur-sm"
-            onClick={onCloseMobile}
-            aria-hidden="true"
-          />
-          <div className="relative z-10 h-full">{renderSidebarBody(false)}</div>
-        </div>
-      )}
+      <AnimatePresence>
+        {isOpenMobile && (
+          <div className="fixed inset-0 z-50 lg:hidden flex">
+            <motion.div
+              initial={reducedMotion ? false : { opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: reducedMotion ? 0 : 0.2 }}
+              className="fixed inset-0 bg-black/80 backdrop-blur-sm"
+              onClick={onCloseMobile}
+              aria-hidden="true"
+            />
+            <motion.div
+              initial={reducedMotion ? false : { x: '-100%' }}
+              animate={{ x: 0 }}
+              exit={reducedMotion ? { opacity: 0 } : { x: '-100%' }}
+              transition={
+                reducedMotion
+                  ? { duration: 0 }
+                  : { type: 'spring', stiffness: 360, damping: 34 }
+              }
+              className="relative z-10 h-full"
+            >
+              {renderSidebarBody(false, 'mobile')}
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
 
       {/* Mobile Sticky Quick Nav Bar (48dp compliant touch targets) */}
       <nav
@@ -450,13 +500,26 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
             <button
               key={`mob-${item.key}`}
               type="button"
+              aria-current={active ? 'page' : undefined}
               onClick={() => onSelect(item.action.screen, item.action, item.key)}
-              className={`min-h-[48px] min-w-[56px] px-2 rounded-xl flex flex-col items-center justify-center gap-0.5 cursor-pointer ${
-                active ? 'text-[#00E5FF] bg-[#00E5FF]/12' : 'text-slate-400'
+              className={`relative min-h-[48px] min-w-[56px] px-2 rounded-xl flex flex-col items-center justify-center gap-0.5 cursor-pointer transition-colors ${
+                active ? 'text-[#00E5FF]' : 'text-slate-400 hover:text-cyan-200'
               }`}
             >
-              <Icon className="w-4 h-4" />
-              <span className="font-mono-hud text-[9px] font-bold">{item.shortLabel}</span>
+              {active && (
+                <motion.span
+                  layoutId="mobileDockActiveGlow"
+                  aria-hidden="true"
+                  transition={
+                    reducedMotion
+                      ? { duration: 0 }
+                      : { type: 'spring', stiffness: 420, damping: 32 }
+                  }
+                  className="pointer-events-none absolute inset-0 rounded-xl bg-[#00E5FF]/12 border border-[#00E5FF]/35 shadow-[0_0_16px_rgba(0,229,255,0.18)]"
+                />
+              )}
+              <Icon className="relative z-10 w-4 h-4" />
+              <span className="relative z-10 font-mono-hud text-[9px] font-bold">{item.shortLabel}</span>
             </button>
           );
         })}

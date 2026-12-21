@@ -1680,26 +1680,6 @@ fun SharedLocationBubbleCard(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            OutlinedButton(
-                onClick = onOpenInAmMaps,
-                shape = RoundedCornerShape(10.dp),
-                border = BorderStroke(1.dp, palette.emeraldBright.copy(alpha = 0.55f)),
-                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                modifier = Modifier
-                    .weight(1f)
-                    .defaultMinSize(minHeight = 40.dp)
-                    .testTag("message_location_open_maps_$messageId")
-            ) {
-                Icon(
-                    imageVector = Icons.Default.Map,
-                    contentDescription = "View in AM Maps",
-                    tint = palette.emeraldBright,
-                    modifier = Modifier.size(14.dp)
-                )
-                Spacer(Modifier.width(5.dp))
-                Text("AM Maps", color = palette.emeraldBright, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
-            }
-
             Button(
                 onClick = onDirections,
                 shape = RoundedCornerShape(10.dp),
@@ -1707,7 +1687,7 @@ fun SharedLocationBubbleCard(
                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                 modifier = Modifier
                     .weight(1f)
-                    .defaultMinSize(minHeight = 40.dp)
+                    .defaultMinSize(minHeight = 48.dp)
                     .testTag("message_location_directions_$messageId")
             ) {
                 Icon(

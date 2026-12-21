@@ -1,4 +1,5 @@
 import React from 'react';
+import { motion } from 'framer-motion';
 import {
   Activity,
   AlertTriangle,
@@ -26,6 +27,21 @@ import {
   TaskItem,
 } from '../types/jarvis';
 
+const HUD_PANEL_HOVER = {
+  y: -4,
+  borderColor: 'rgba(0, 229, 255, 0.78)',
+  boxShadow:
+    '0 18px 42px rgba(0, 0, 0, 0.56), 0 0 28px rgba(0, 229, 255, 0.34), inset 0 1px 0 rgba(0, 229, 255, 0.32)',
+};
+
+const HUD_PANEL_TRANSITION = {
+  type: 'spring' as const,
+  stiffness: 320,
+  damping: 24,
+  borderColor: { duration: 0.22, ease: 'easeOut' as const },
+  boxShadow: { duration: 0.25, ease: 'easeOut' as const },
+};
+
 export const SystemMonitorPanel: React.FC<{
   telemetry: BrowserTelemetry;
   onOpenTelemetry: () => void;
@@ -43,7 +59,11 @@ export const SystemMonitorPanel: React.FC<{
       : null;
 
   return (
-    <div className="glass-panel rounded-2xl p-4 space-y-3 border border-cyan-500/20">
+    <motion.div
+      whileHover={HUD_PANEL_HOVER}
+      transition={HUD_PANEL_TRANSITION}
+      className="glass-panel hud-panel-interactive hud-corner-brackets rounded-2xl p-4 space-y-3 border border-cyan-500/25"
+    >
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-2">
           <Activity className="w-4 h-4 text-cyan-300" />
@@ -124,7 +144,7 @@ export const SystemMonitorPanel: React.FC<{
           />
         </div>
       </div>
-    </div>
+    </motion.div>
   );
 };
 
@@ -145,7 +165,11 @@ export const MemoryInsightsPanel: React.FC<{
   const maxBar = Math.max(1, ...countsByCategory.map((c) => c.count));
 
   return (
-    <div className="glass-panel rounded-2xl p-4 space-y-3 border border-cyan-500/20">
+    <motion.div
+      whileHover={HUD_PANEL_HOVER}
+      transition={HUD_PANEL_TRANSITION}
+      className="glass-panel hud-panel-interactive hud-corner-brackets rounded-2xl p-4 space-y-3 border border-cyan-500/25"
+    >
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-2">
           <Database className="w-4 h-4 text-cyan-300" />
@@ -211,7 +235,7 @@ export const MemoryInsightsPanel: React.FC<{
           })}
         </svg>
       </div>
-    </div>
+    </motion.div>
   );
 };
 
@@ -245,7 +269,11 @@ export const LlmStatusPanel: React.FC<{
   ];
 
   return (
-    <div className="glass-panel rounded-2xl p-4 space-y-2.5 border border-cyan-500/20">
+    <motion.div
+      whileHover={HUD_PANEL_HOVER}
+      transition={HUD_PANEL_TRANSITION}
+      className="glass-panel hud-panel-interactive hud-corner-brackets rounded-2xl p-4 space-y-2.5 border border-cyan-500/25"
+    >
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-2">
           <Sparkles className="w-4 h-4 text-cyan-300" />
@@ -275,7 +303,7 @@ export const LlmStatusPanel: React.FC<{
           </div>
         ))}
       </div>
-    </div>
+    </motion.div>
   );
 };
 
@@ -343,7 +371,11 @@ export const LiveIntelligenceFeedPanel: React.FC<{
   const visible = feedItems.slice(0, 6);
 
   return (
-    <div className="glass-panel rounded-2xl p-4 space-y-2.5 border border-cyan-500/20">
+    <motion.div
+      whileHover={HUD_PANEL_HOVER}
+      transition={HUD_PANEL_TRANSITION}
+      className="glass-panel hud-panel-interactive hud-corner-brackets rounded-2xl p-4 space-y-2.5 border border-cyan-500/25"
+    >
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-2">
           <Globe className="w-4 h-4 text-cyan-300" />
@@ -391,7 +423,7 @@ export const LiveIntelligenceFeedPanel: React.FC<{
           ))}
         </div>
       )}
-    </div>
+    </motion.div>
   );
 };
 
@@ -405,7 +437,11 @@ export const MissionTimelinePanel: React.FC<{
     .slice(0, 5);
 
   return (
-    <div className="glass-panel rounded-2xl p-4 space-y-2.5 border border-cyan-500/20">
+    <motion.div
+      whileHover={HUD_PANEL_HOVER}
+      transition={HUD_PANEL_TRANSITION}
+      className="glass-panel hud-panel-interactive hud-corner-brackets rounded-2xl p-4 space-y-2.5 border border-cyan-500/25"
+    >
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-2">
           <Calendar className="w-4 h-4 text-amber-300" />
@@ -464,6 +500,6 @@ export const MissionTimelinePanel: React.FC<{
           ))}
         </div>
       )}
-    </div>
+    </motion.div>
   );
 };

@@ -366,4 +366,61 @@ class AutonomousAgentTest {
         orch.submitCommand("Bypass captcha")
         assertEquals(1, spoken.size)
     }
+
+    @Test
+    fun `default quick actions replace AM Maps with Agent Control and filter legacy MAPS_EXPLORER entries`() {
+        val defaults = com.example.data.preferences.JarvisPreferencesRepository.DEFAULT_QUICK_ACTIONS
+        assertTrue(defaults.any { it.id == "qa_agent" && it.value == "AGENT_CONTROL_CENTER" })
+        assertFalse(defaults.any { it.id == "qa_maps" || it.value == "MAPS_EXPLORER" })
+
+        val legacyJson = """
+            [
+              {"id":"qa_maps","label":"AM Maps","type":"navigate","value":"MAPS_EXPLORER","iconKey":"map"},
+              {"id":"qa_voice","label":"Voice HUD","type":"navigate","value":"VOICE_HUD","iconKey":"mic"}
+            ]
+        """.trimIndent()
+        val parsed = com.example.data.preferences.JarvisPreferencesRepository.parseQuickActionsJson(legacyJson)
+        assertEquals(1, parsed.size)
+        assertEquals("qa_voice", parsed.first().id)
+    }
+
+    @Test
+    fun `AgentControlCenterScreen supports editable presets dialog and interactive follow-up reply bar`() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val vm = JarvisViewModel(app)
+
+        composeTestRule.mainClock.autoAdvance = false
+        composeTestRule.setContent {
+            JarvisTheme {
+                AgentControlCenterScreen(viewModel = vm)
+            }
+        }
+        composeTestRule.mainClock.advanceTimeBy(300)
+
+        // Open Presets dialog, add a custom preset, verify state updated, then reset & close
+        composeTestRule.onNodeWithTag("agent_manage_presets_btn").performClick()
+        composeTestRule.mainClock.advanceTimeBy(300)
+        composeTestRule.onNodeWithTag("agent_presets_dialog").assertExists()
+        composeTestRule.onNodeWithTag("agent_preset_input").performTextInput("Read screen")
+        composeTestRule.onNodeWithTag("agent_preset_add_btn").performClick()
+        composeTestRule.mainClock.advanceTimeBy(200)
+        composeTestRule.onNodeWithTag("agent_preset_input").performTextInput("Open YouTube and search Android")
+        composeTestRule.onNodeWithTag("agent_preset_add_btn").performClick()
+        composeTestRule.mainClock.advanceTimeBy(200)
+        assertTrue(vm.agentOrchestrator.presets.value.contains("Open YouTube and search Android"))
+        composeTestRule.onNodeWithTag("agent_preset_reset_btn").performClick()
+        composeTestRule.mainClock.advanceTimeBy(200)
+        assertFalse(vm.agentOrchestrator.presets.value.contains("Open YouTube and search Android"))
+        composeTestRule.onNodeWithTag("agent_preset_done_btn").performClick()
+        composeTestRule.mainClock.advanceTimeBy(200)
+
+        // Trigger follow-up prompt and verify interactive FollowUpReplyCard appears
+        vm.agentOrchestrator.submitCommand("WhatsApp par Amit ko message bhejo")
+        composeTestRule.mainClock.advanceTimeBy(300)
+        composeTestRule.onNodeWithTag("agent_followup_card").assertExists()
+        composeTestRule.onNodeWithTag("agent_followup_input").performTextInput("Main kal aaunga")
+        composeTestRule.onNodeWithTag("agent_followup_send_btn").performClick()
+        composeTestRule.mainClock.advanceTimeBy(300)
+        assertEquals(null, vm.agentOrchestrator.taskState.value.pendingFollowUp)
+    }
 }

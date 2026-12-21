@@ -111,6 +111,9 @@ class AMAgentOrchestrator(
     private val _installedAppsCount = MutableStateFlow(runCatching { appAgent.discoverInstalledKnownApps().size }.getOrDefault(0))
     val installedAppsCount: StateFlow<Int> = _installedAppsCount.asStateFlow()
 
+    private val _presets = MutableStateFlow(preferencesStore?.loadPresets() ?: AgentPreferencesStore.DEFAULT_PRESETS)
+    val presets: StateFlow<List<String>> = _presets.asStateFlow()
+
     val recentHistory: StateFlow<List<AgentTaskEntity>> = (agentTaskDao?.observeRecentTasks() ?: emptyFlow())
         .stateIn(scope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
@@ -214,6 +217,31 @@ class AMAgentOrchestrator(
         scope.launch(Dispatchers.IO) {
             runCatching { agentTaskDao?.clearAll() }
         }
+    }
+
+    fun addPreset(command: String) {
+        val clean = command.trim()
+        if (clean.isBlank()) return
+        val next = (_presets.value + clean).distinct().take(20)
+        _presets.value = next
+        preferencesStore?.savePresets(next)
+    }
+
+    fun removePreset(command: String) {
+        val next = _presets.value.filterNot { it == command }
+        _presets.value = next
+        preferencesStore?.savePresets(next)
+    }
+
+    fun resetPresets() {
+        _presets.value = AgentPreferencesStore.DEFAULT_PRESETS
+        preferencesStore?.savePresets(AgentPreferencesStore.DEFAULT_PRESETS)
+    }
+
+    fun replayTask(command: String) {
+        val clean = command.trim()
+        if (clean.isBlank()) return
+        submitCommand(clean, isVoice = false)
     }
 
     fun submitCommand(rawInput: String, isVoice: Boolean = false) {

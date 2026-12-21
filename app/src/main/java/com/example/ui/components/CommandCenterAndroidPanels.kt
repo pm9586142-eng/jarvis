@@ -138,7 +138,6 @@ fun CommandCenterDrawerContent(
             CommandDrawerEntry("Agent Control", Icons.Default.RocketLaunch, ScreenDestination.AGENT_CONTROL_CENTER, "drawer_agent_control"),
             CommandDrawerEntry("AI Chat", Icons.AutoMirrored.Filled.Chat, ScreenDestination.CHAT, "drawer_ai_core"),
             CommandDrawerEntry("AM AI Messages", Icons.AutoMirrored.Filled.Chat, ScreenDestination.MESSAGES, "drawer_am_ai_messages"),
-            CommandDrawerEntry("AM Maps", Icons.Default.Map, ScreenDestination.MAPS_EXPLORER, "drawer_am_maps"),
             CommandDrawerEntry("Voice Assistant", Icons.Default.Mic, ScreenDestination.VOICE_HUD, "drawer_voice"),
             CommandDrawerEntry("AM Player", Icons.Default.PlayArrow, ScreenDestination.YOUTUBE_MEDIA, "drawer_youtube_media"),
             CommandDrawerEntry("Browser", Icons.Default.Public, ScreenDestination.AUTOMATION_HUB, "drawer_automation"),

@@ -65,6 +65,7 @@ import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.SmartToy
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Summarize
 import androidx.compose.material3.OutlinedButton
@@ -929,6 +930,27 @@ fun AiChatScreen(viewModel: JarvisViewModel) {
                                             imageVector = Icons.Default.GraphicEq,
                                             contentDescription = "Voice conversation mode",
                                             tint = Color.White
+                                        )
+                                    }
+
+                                    IconButton(
+                                        onClick = {
+                                            val handoff = inputText.trim()
+                                            if (handoff.isNotBlank()) inputText = ""
+                                            viewModel.handoffToAgent(handoff)
+                                        },
+                                        modifier = Modifier
+                                            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                                            .clip(CircleShape)
+                                            .background(IceBlue.copy(alpha = 0.16f))
+                                            .border(1.dp, IceBlue.copy(alpha = 0.45f), CircleShape)
+                                            .testTag("chat_agent_handoff_btn")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.SmartToy,
+                                            contentDescription = "Run command in Agent Control Center",
+                                            tint = IceBlueBright,
+                                            modifier = Modifier.size(20.dp)
                                         )
                                     }
 
@@ -1895,19 +1917,6 @@ fun MapsGroundingCitationsDeck(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        OutlinedButton(
-                            onClick = { onOpenInAmMaps(cit) },
-                            modifier = Modifier
-                                .weight(1f)
-                                .defaultMinSize(minHeight = 48.dp)
-                                .testTag("chat_maps_view_btn_${messageId}_$idx"),
-                            border = BorderStroke(1.dp, IceBlueBright.copy(alpha = 0.65f)),
-                            contentPadding = PaddingValues(horizontal = 6.dp)
-                        ) {
-                            Icon(Icons.Default.Map, contentDescription = "Open in AM Maps", tint = IceBlueBright, modifier = Modifier.size(13.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text("AM Maps", fontSize = 10.5.sp, color = IceBlueBright)
-                        }
                         OutlinedButton(
                             onClick = {
                                 MapsIntentHelper.openTurnByTurnDirections(
