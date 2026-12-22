@@ -11,6 +11,7 @@ import {
   Circle,
   Clock,
   Code2,
+  Command,
   Cpu,
   Database,
   FileText,
@@ -19,6 +20,7 @@ import {
   Menu,
   MessageSquare,
   Mic,
+  Palette,
   Paperclip,
   Play,
   PlayCircle,
@@ -48,7 +50,14 @@ import {
   MissionTimelinePanel,
   SystemMonitorPanel,
 } from '../components/CommandCenterPanels';
+import { CommandPaletteModal } from '../components/CommandPaletteModal';
 import { DashboardLayoutMode } from '../components/HeaderHud';
+import {
+  HOLO_SCHEMES,
+  HoloSchemeSwitcher,
+  getHoloSchemeMeta,
+  useHoloScheme,
+} from '../components/HoloSchemeSwitcher';
 import { HologramSphere3D } from '../components/HologramSphere3D';
 import { QuantumCoreCanvas } from '../components/QuantumCoreCanvas';
 import type { PendingChatAttachment } from './ChatView';
@@ -242,11 +251,30 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const [attachmentError, setAttachmentError] = useState<string | null>(null);
   const [showProfileModal, setShowProfileModal] = useState(false);
   const [showHudPanels, setShowHudPanels] = useState(true);
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [mobileSchemeOpen, setMobileSchemeOpen] = useState(false);
+  const [holoScheme, setHoloScheme] = useHoloScheme();
+  const activeHoloMeta = getHoloSchemeMeta(holoScheme);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const [focusActive, setFocusActive] = useState(false);
   const [focusSecondsLeft, setFocusSecondsLeft] = useState(600);
   const [actionToast, setActionToast] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (classicMode) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setMobileSchemeOpen(false);
+        setPaletteOpen((v) => !v);
+      } else if (e.key === 'Escape' && mobileSchemeOpen) {
+        setMobileSchemeOpen(false);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [classicMode, mobileSchemeOpen]);
 
   const resolvedQuickActions = quickActions ?? localQuickActions;
   const handleQuickActionsChange = (next: QuickActionItem[]) => {
@@ -615,15 +643,15 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             }`}
             style={{
               background:
-                'radial-gradient(circle, rgba(0,229,255,0.24) 0%, rgba(47,139,255,0.14) 38%, rgba(124,58,237,0.08) 58%, rgba(2,5,11,0) 76%)',
+                'radial-gradient(circle, rgba(var(--accent-rgb),0.24) 0%, rgba(47,139,255,0.12) 38%, rgba(124,58,237,0.06) 58%, rgba(2,5,11,0) 76%)',
             }}
           />
           <div
             className="absolute inset-x-0 bottom-[-26%] h-[420px] rounded-[100%] opacity-55"
             style={{
               background:
-                'radial-gradient(ellipse at 50% 0%, rgba(0,229,255,0.24) 0%, rgba(47,139,255,0.1) 42%, rgba(2,5,11,0) 74%)',
-              borderTop: '1px solid rgba(0, 229, 255, 0.28)',
+                'radial-gradient(ellipse at 50% 0%, rgba(var(--accent-rgb),0.24) 0%, rgba(var(--accent-rgb),0.08) 42%, rgba(2,5,11,0) 74%)',
+              borderTop: '1px solid rgba(var(--accent-rgb), 0.32)',
             }}
           />
         </div>
@@ -662,7 +690,94 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             </p>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5 sm:gap-2">
+            <button
+              type="button"
+              data-testid="home-command-palette-btn"
+              onClick={() => {
+                setMobileSchemeOpen(false);
+                setPaletteOpen(true);
+              }}
+              aria-label="Open Command Palette (Ctrl+K)"
+              title="Command Palette (⌘K / Ctrl+K)"
+              className="min-h-[44px] min-w-[44px] px-2.5 rounded-full bg-[#071326]/85 border border-cyan-500/30 hover:border-[#00E5FF] text-cyan-200 flex items-center justify-center gap-1 font-mono-hud text-[10px] font-bold transition-colors cursor-pointer"
+            >
+              <Command className="w-4 h-4 text-[#00E5FF]" />
+              <span className="hidden md:inline">⌘K</span>
+            </button>
+
+            <div className="relative sm:hidden">
+              <button
+                type="button"
+                data-testid="home-mobile-scheme-btn"
+                onClick={() => setMobileSchemeOpen((v) => !v)}
+                aria-label={`Change holographic theme (current: ${activeHoloMeta.label})`}
+                aria-expanded={mobileSchemeOpen}
+                aria-haspopup="menu"
+                title={`Theme: ${activeHoloMeta.label}`}
+                className="min-w-[44px] min-h-[44px] rounded-full bg-[#071326]/85 border border-cyan-500/30 hover:border-[#00E5FF] flex items-center justify-center transition-colors cursor-pointer"
+              >
+                <Palette
+                  className="w-4 h-4"
+                  style={{ color: activeHoloMeta.primaryHex }}
+                />
+              </button>
+
+              <AnimatePresence>
+                {mobileSchemeOpen && (
+                  <motion.div
+                    role="menu"
+                    aria-label="Holographic color schemes"
+                    data-testid="home-mobile-scheme-menu"
+                    initial={reducedMotion ? false : { opacity: 0, y: -6, scale: 0.97 }}
+                    animate={{ opacity: 1, y: 0, scale: 1 }}
+                    exit={reducedMotion ? { opacity: 0 } : { opacity: 0, y: -4, scale: 0.97 }}
+                    transition={{ duration: reducedMotion ? 0 : 0.16, ease: 'easeOut' }}
+                    className="absolute right-0 mt-2 w-48 rounded-xl bg-[#040B17]/95 backdrop-blur-xl border border-cyan-400/50 shadow-[0_12px_36px_rgba(0,0,0,0.85),0_0_20px_rgba(var(--accent-rgb),0.18)] p-1.5 space-y-1 z-50"
+                  >
+                    <p className="px-2 py-1 font-mono-hud text-[9px] font-bold tracking-[0.16em] text-cyan-300/80 uppercase">
+                      Holo Scheme
+                    </p>
+                    {HOLO_SCHEMES.map((scheme) => {
+                      const isActive = holoScheme === scheme.id;
+                      return (
+                        <button
+                          key={scheme.id}
+                          type="button"
+                          role="menuitemradio"
+                          aria-checked={isActive}
+                          data-testid={`home-mobile-scheme-${scheme.id}`}
+                          onClick={() => {
+                            setHoloScheme(scheme.id);
+                            setMobileSchemeOpen(false);
+                          }}
+                          className={`w-full min-h-[40px] px-2.5 py-1.5 rounded-lg flex items-center gap-2 text-left text-xs font-medium cursor-pointer transition-colors ${
+                            isActive
+                              ? 'bg-cyan-500/20 text-white border border-cyan-400/45'
+                              : 'text-slate-200 hover:bg-slate-800/70 border border-transparent'
+                          }`}
+                        >
+                          <span
+                            aria-hidden="true"
+                            className="w-2.5 h-2.5 rounded-full border border-white/40 shrink-0"
+                            style={{
+                              backgroundColor:
+                                scheme.id === 'deep_obsidian' ? '#0B0F17' : scheme.primaryHex,
+                              boxShadow:
+                                scheme.id === 'deep_obsidian'
+                                  ? 'inset 0 0 0 1.5px #CBD5E1'
+                                  : `0 0 6px ${scheme.glowRgba}`,
+                            }}
+                          />
+                          <span>{scheme.label}</span>
+                        </button>
+                      );
+                    })}
+                  </motion.div>
+                )}
+              </AnimatePresence>
+            </div>
+
             {onOpenPhonePanel && (
               <button
                 type="button"
@@ -714,32 +829,36 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
         {/* B + C. CENTER HOLOGRAPHIC CORE + DYNAMIC GREETING */}
         <main className="relative z-10 flex-1 w-full max-w-5xl mx-auto flex flex-col items-center justify-center py-4 sm:py-6 space-y-5">
-          {/* Core Visual Switcher (Subtle Pill: Circular AMReactor default vs 3D Hologram) */}
-          <div className="inline-flex items-center gap-1 px-1.5 py-1 rounded-full bg-[#061121]/80 border border-cyan-500/25 backdrop-blur-md">
-            <button
-              type="button"
-              data-testid="core-mode-reactor-btn"
-              onClick={() => handleSelectCenterVisual('arc_reactor')}
-              className={`px-3 py-1 rounded-full font-mono-hud text-[10px] font-bold tracking-wider transition-colors cursor-pointer ${
-                activeCenterVisual === 'arc_reactor'
-                  ? 'bg-[#00E5FF] text-[#02050B]'
-                  : 'text-cyan-200/80 hover:text-white hover:bg-cyan-500/15'
-              }`}
-            >
-              ARC REACTOR
-            </button>
-            <button
-              type="button"
-              data-testid="core-mode-3d-btn"
-              onClick={() => handleSelectCenterVisual('hologram_3d')}
-              className={`px-3 py-1 rounded-full font-mono-hud text-[10px] font-bold tracking-wider transition-colors cursor-pointer ${
-                activeCenterVisual === 'hologram_3d'
-                  ? 'bg-[#00E5FF] text-[#02050B]'
-                  : 'text-cyan-200/80 hover:text-white hover:bg-cyan-500/15'
-              }`}
-            >
-              3D HOLOGRAM
-            </button>
+          {/* Core Visual & Holographic Color Scheme Switchers */}
+          <div className="flex flex-wrap items-center justify-center gap-2.5">
+            <div className="inline-flex items-center gap-1 px-1.5 py-1 rounded-full bg-[#061121]/80 border border-cyan-500/25 backdrop-blur-md">
+              <button
+                type="button"
+                data-testid="core-mode-reactor-btn"
+                onClick={() => handleSelectCenterVisual('arc_reactor')}
+                className={`px-3 py-1 rounded-full font-mono-hud text-[10px] font-bold tracking-wider transition-colors cursor-pointer ${
+                  activeCenterVisual === 'arc_reactor'
+                    ? 'bg-[#00E5FF] text-[#02050B]'
+                    : 'text-cyan-200/80 hover:text-white hover:bg-cyan-500/15'
+                }`}
+              >
+                ARC REACTOR
+              </button>
+              <button
+                type="button"
+                data-testid="core-mode-3d-btn"
+                onClick={() => handleSelectCenterVisual('hologram_3d')}
+                className={`px-3 py-1 rounded-full font-mono-hud text-[10px] font-bold tracking-wider transition-colors cursor-pointer ${
+                  activeCenterVisual === 'hologram_3d'
+                    ? 'bg-[#00E5FF] text-[#02050B]'
+                    : 'text-cyan-200/80 hover:text-white hover:bg-cyan-500/15'
+                }`}
+              >
+                3D HOLOGRAM
+              </button>
+            </div>
+
+            <HoloSchemeSwitcher reducedMotion={reducedMotion} layoutScope="dashboard" />
           </div>
 
           {/* Core & Dynamic Greeting Horizontal Centerpiece on Desktop / Stacked on Mobile */}
@@ -786,9 +905,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   ? undefined
                   : {
                       y: -4,
-                      borderColor: 'rgba(0, 229, 255, 0.78)',
+                      borderColor: 'rgba(var(--accent-rgb), 0.78)',
                       boxShadow:
-                        '0 18px 42px rgba(0, 0, 0, 0.56), 0 0 28px rgba(0, 229, 255, 0.34), inset 0 1px 0 rgba(0, 229, 255, 0.32)',
+                        '0 18px 42px rgba(0, 0, 0, 0.56), 0 0 28px rgba(var(--accent-rgb), 0.34), inset 0 1px 0 rgba(var(--accent-rgb), 0.32)',
                     }
               }
               transition={{
@@ -1004,9 +1123,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                       : {
                           y: -4,
                           scale: 1.02,
-                          borderColor: 'rgba(0, 229, 255, 0.78)',
+                          borderColor: 'rgba(var(--accent-rgb), 0.78)',
                           boxShadow:
-                            '0 16px 38px rgba(0, 0, 0, 0.52), 0 0 24px rgba(0, 229, 255, 0.3), inset 0 1px 0 rgba(0, 229, 255, 0.28)',
+                            '0 16px 38px rgba(0, 0, 0, 0.52), 0 0 24px rgba(var(--accent-rgb), 0.3), inset 0 1px 0 rgba(var(--accent-rgb), 0.28)',
                         }
                   }
                   whileTap={reducedMotion ? undefined : { scale: 0.97 }}
@@ -1079,9 +1198,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                           ? undefined
                           : {
                               y: -4,
-                              borderColor: 'rgba(0, 229, 255, 0.78)',
+                              borderColor: 'rgba(var(--accent-rgb), 0.78)',
                               boxShadow:
-                                '0 18px 42px rgba(0, 0, 0, 0.56), 0 0 28px rgba(0, 229, 255, 0.34), inset 0 1px 0 rgba(0, 229, 255, 0.32)',
+                                '0 18px 42px rgba(0, 0, 0, 0.56), 0 0 28px rgba(var(--accent-rgb), 0.34), inset 0 1px 0 rgba(var(--accent-rgb), 0.32)',
                             }
                       }
                       transition={{
@@ -1143,9 +1262,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                           ? undefined
                           : {
                               y: -4,
-                              borderColor: 'rgba(0, 229, 255, 0.78)',
+                              borderColor: 'rgba(var(--accent-rgb), 0.78)',
                               boxShadow:
-                                '0 18px 42px rgba(0, 0, 0, 0.56), 0 0 28px rgba(0, 229, 255, 0.34), inset 0 1px 0 rgba(0, 229, 255, 0.32)',
+                                '0 18px 42px rgba(0, 0, 0, 0.56), 0 0 28px rgba(var(--accent-rgb), 0.34), inset 0 1px 0 rgba(var(--accent-rgb), 0.32)',
                             }
                       }
                       transition={{
@@ -1199,9 +1318,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                           ? undefined
                           : {
                               y: -4,
-                              borderColor: 'rgba(0, 229, 255, 0.78)',
+                              borderColor: 'rgba(var(--accent-rgb), 0.78)',
                               boxShadow:
-                                '0 18px 42px rgba(0, 0, 0, 0.56), 0 0 28px rgba(0, 229, 255, 0.34), inset 0 1px 0 rgba(0, 229, 255, 0.32)',
+                                '0 18px 42px rgba(0, 0, 0, 0.56), 0 0 28px rgba(var(--accent-rgb), 0.34), inset 0 1px 0 rgba(var(--accent-rgb), 0.32)',
                             }
                       }
                       transition={{
@@ -1245,9 +1364,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                           ? undefined
                           : {
                               y: -4,
-                              borderColor: 'rgba(0, 229, 255, 0.78)',
+                              borderColor: 'rgba(var(--accent-rgb), 0.78)',
                               boxShadow:
-                                '0 18px 42px rgba(0, 0, 0, 0.56), 0 0 28px rgba(0, 229, 255, 0.34), inset 0 1px 0 rgba(0, 229, 255, 0.32)',
+                                '0 18px 42px rgba(0, 0, 0, 0.56), 0 0 28px rgba(var(--accent-rgb), 0.34), inset 0 1px 0 rgba(var(--accent-rgb), 0.32)',
                             }
                       }
                       transition={{
@@ -1318,20 +1437,6 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               )}
             </AnimatePresence>
           </div>
-
-          {actionToast && (
-            <motion.div
-              role="status"
-              aria-live="polite"
-              initial={reducedMotion ? false : { opacity: 0, y: 6 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: reducedMotion ? 0 : 0.2 }}
-              className="px-4 py-2 rounded-xl bg-[#081329]/95 border border-cyan-400/60 shadow-[0_0_20px_rgba(6,182,212,0.3)] text-cyan-200 font-mono-hud text-xs flex items-center gap-2"
-            >
-              <Sparkles className="w-3.5 h-3.5 text-cyan-300 shrink-0" />
-              <span>{actionToast}</span>
-            </motion.div>
-          )}
         </main>
 
         {/* 5. COMPACT SINGLE-ROW SYSTEM STATUS BAR (Real State Only) */}
@@ -1576,6 +1681,18 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             <span>Save Idea</span>
           </button>
         </aside>
+
+        <CommandPaletteModal
+          isOpen={paletteOpen}
+          onClose={() => setPaletteOpen(false)}
+          reducedMotion={reducedMotion}
+          onNavigate={onNavigate}
+          onActivateVoice={handleCorePrimaryAction}
+          onRunProtocol={onRunProtocol}
+          onToggleHudPanels={() => setShowHudPanels((v) => !v)}
+          onSelectCoreMode={handleSelectCenterVisual}
+          onStartFocusTimer={triggerFocusTimer}
+        />
       </div>
     );
   }

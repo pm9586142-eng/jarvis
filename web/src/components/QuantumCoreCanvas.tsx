@@ -1,4 +1,15 @@
 import React, { useEffect, useRef } from 'react';
+import { getHoloSchemeMeta, useHoloScheme } from './HoloSchemeSwitcher';
+
+function hexToRgbTuple(hex: string): string {
+  const clean = hex.replace('#', '');
+  const full = clean.length === 3 ? clean.split('').map((c) => c + c).join('') : clean;
+  const num = parseInt(full, 16);
+  const r = (num >> 16) & 255;
+  const g = (num >> 8) & 255;
+  const b = num & 255;
+  return `${r}, ${g}, ${b}`;
+}
 
 interface QuantumCoreCanvasProps {
   audioPulse?: number; // 0 to 1
@@ -18,6 +29,10 @@ export const QuantumCoreCanvas: React.FC<QuantumCoreCanvasProps> = ({
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const pulseRef = useRef(audioPulse);
   const tiltRef = useRef({ pitch: 0, yaw: 0, dragging: false, lastX: 0, lastY: 0 });
+  const [holoScheme] = useHoloScheme();
+  const schemeMeta = getHoloSchemeMeta(holoScheme);
+  const primaryRgb = hexToRgbTuple(schemeMeta.primaryHex);
+  const secondaryRgb = hexToRgbTuple(schemeMeta.secondaryHex);
 
   useEffect(() => {
     pulseRef.current = audioPulse;
@@ -70,9 +85,9 @@ export const QuantumCoreCanvas: React.FC<QuantumCoreCanvasProps> = ({
 
       // 1. Ambient Nebula & Core Magnetic Bloom
       const grad = ctx.createRadialGradient(cx, cy, 4, cx, cy, maxR * 1.45);
-      grad.addColorStop(0, `rgba(125, 211, 252, ${0.35 + audio * 0.25})`);
-      grad.addColorStop(0.45, 'rgba(0, 153, 255, 0.16)');
-      grad.addColorStop(0.75, 'rgba(124, 58, 237, 0.08)');
+      grad.addColorStop(0, `rgba(${primaryRgb}, ${0.35 + audio * 0.25})`);
+      grad.addColorStop(0.45, `rgba(${secondaryRgb}, 0.16)`);
+      grad.addColorStop(0.75, `rgba(${secondaryRgb}, 0.08)`);
       grad.addColorStop(1, 'rgba(2, 4, 10, 0)');
       ctx.fillStyle = grad;
       ctx.beginPath();
@@ -87,7 +102,7 @@ export const QuantumCoreCanvas: React.FC<QuantumCoreCanvasProps> = ({
       const r1 = maxR * 0.95;
       const r1Y = r1 * (0.42 + pitch * 0.25);
       ctx.save();
-      ctx.strokeStyle = 'rgba(0, 240, 255, 0.48)';
+      ctx.strokeStyle = `rgba(${primaryRgb}, 0.52)`;
       ctx.lineWidth = 1.6;
       ctx.beginPath();
       ctx.ellipse(cx, cy, r1, Math.max(8, r1Y), yaw * 0.35, 0, Math.PI * 2);
@@ -97,7 +112,7 @@ export const QuantumCoreCanvas: React.FC<QuantumCoreCanvasProps> = ({
         const ang = (i / 12) * Math.PI * 2 + r1Rot;
         const nx = cx + r1 * Math.cos(ang);
         const ny = cy + r1Y * Math.sin(ang);
-        ctx.fillStyle = '#7DD3FC';
+        ctx.fillStyle = schemeMeta.primaryHex;
         ctx.beginPath();
         ctx.arc(nx, ny, 2.2, 0, Math.PI * 2);
         ctx.fill();
@@ -108,7 +123,7 @@ export const QuantumCoreCanvas: React.FC<QuantumCoreCanvasProps> = ({
       const r2 = maxR * 0.72;
       const r2Y = r2 * (0.68 - pitch * 0.2);
       ctx.save();
-      ctx.strokeStyle = 'rgba(56, 189, 248, 0.55)';
+      ctx.strokeStyle = `rgba(${secondaryRgb}, 0.58)`;
       ctx.lineWidth = 1.5;
       ctx.beginPath();
       ctx.ellipse(cx, cy, r2, Math.max(8, r2Y), -0.35 + yaw * 0.3, 0, Math.PI * 2);
@@ -119,7 +134,7 @@ export const QuantumCoreCanvas: React.FC<QuantumCoreCanvasProps> = ({
       const r3 = maxR * 0.48;
       const r3Y = r3 * (0.82 + yaw * 0.15);
       ctx.save();
-      ctx.strokeStyle = `rgba(125, 211, 252, ${0.68 + audio * 0.3})`;
+      ctx.strokeStyle = `rgba(${primaryRgb}, ${0.68 + audio * 0.3})`;
       ctx.lineWidth = 2;
       ctx.beginPath();
       ctx.ellipse(cx, cy, r3, Math.max(8, r3Y), 0.25, 0, Math.PI * 2);
@@ -135,8 +150,8 @@ export const QuantumCoreCanvas: React.FC<QuantumCoreCanvasProps> = ({
         const ey = cy + fLen * Math.sin(fAng) * 0.85;
         const lineGrad = ctx.createLinearGradient(cx, cy, ex, ey);
         lineGrad.addColorStop(0, `rgba(255, 255, 255, ${0.85 + audio * 0.15})`);
-        lineGrad.addColorStop(0.45, `rgba(0, 240, 255, ${0.45 + audio * 0.3})`);
-        lineGrad.addColorStop(1, 'rgba(0, 240, 255, 0)');
+        lineGrad.addColorStop(0.45, `rgba(${primaryRgb}, ${0.45 + audio * 0.3})`);
+        lineGrad.addColorStop(1, `rgba(${primaryRgb}, 0)`);
         ctx.strokeStyle = lineGrad;
         ctx.lineWidth = 1.6 + audio * 1.8;
         ctx.beginPath();
@@ -155,7 +170,8 @@ export const QuantumCoreCanvas: React.FC<QuantumCoreCanvasProps> = ({
         const py = cy + rad * Math.sin(ang) * (0.55 + pitch * 0.2);
         projected.push({ x: px, y: py, ring: p.ring });
 
-        ctx.fillStyle = p.ring === 0 ? '#FFFFFF' : p.ring === 1 ? '#7DD3FC' : '#38BDF8';
+        ctx.fillStyle =
+          p.ring === 0 ? '#FFFFFF' : p.ring === 1 ? schemeMeta.primaryHex : schemeMeta.secondaryHex;
         ctx.beginPath();
         ctx.arc(px, py, 1.8 + audio * 1.4, 0, Math.PI * 2);
         ctx.fill();
@@ -168,7 +184,7 @@ export const QuantumCoreCanvas: React.FC<QuantumCoreCanvasProps> = ({
         const dx = a.x - b.x;
         const dy = a.y - b.y;
         if (dx * dx + dy * dy < maxR * maxR * 0.26) {
-          ctx.strokeStyle = `rgba(0, 240, 255, ${0.42 + audio * 0.3})`;
+          ctx.strokeStyle = `rgba(${primaryRgb}, ${0.42 + audio * 0.3})`;
           ctx.beginPath();
           ctx.moveTo(a.x, a.y);
           ctx.lineTo(b.x, b.y);
@@ -180,9 +196,9 @@ export const QuantumCoreCanvas: React.FC<QuantumCoreCanvasProps> = ({
       const coreR = (showCoreLabel ? 36 : 24) + audio * 26;
       const coreGrad = ctx.createRadialGradient(cx, cy, 1, cx, cy, coreR);
       coreGrad.addColorStop(0, showCoreLabel ? 'rgba(4, 12, 26, 0.85)' : '#FFFFFF');
-      coreGrad.addColorStop(0.45, 'rgba(56, 189, 248, 0.68)');
-      coreGrad.addColorStop(0.78, 'rgba(0, 240, 255, 0.35)');
-      coreGrad.addColorStop(1, 'rgba(0, 240, 255, 0)');
+      coreGrad.addColorStop(0.45, `rgba(${secondaryRgb}, 0.68)`);
+      coreGrad.addColorStop(0.78, `rgba(${primaryRgb}, 0.35)`);
+      coreGrad.addColorStop(1, `rgba(${primaryRgb}, 0)`);
       ctx.fillStyle = coreGrad;
       ctx.beginPath();
       ctx.arc(cx, cy, coreR, 0, Math.PI * 2);
@@ -198,7 +214,7 @@ export const QuantumCoreCanvas: React.FC<QuantumCoreCanvasProps> = ({
       cancelAnimationFrame(animId);
       observer.disconnect();
     };
-  }, [nodeCount, reducedMotion, showCoreLabel]);
+  }, [nodeCount, reducedMotion, showCoreLabel, primaryRgb, secondaryRgb, schemeMeta.primaryHex, schemeMeta.secondaryHex]);
 
   return (
     <div className={`relative w-full h-full ${className}`}>

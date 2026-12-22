@@ -29,9 +29,9 @@ import {
 
 const HUD_PANEL_HOVER = {
   y: -4,
-  borderColor: 'rgba(0, 229, 255, 0.78)',
+  borderColor: 'rgba(var(--accent-rgb), 0.78)',
   boxShadow:
-    '0 18px 42px rgba(0, 0, 0, 0.56), 0 0 28px rgba(0, 229, 255, 0.34), inset 0 1px 0 rgba(0, 229, 255, 0.32)',
+    '0 18px 42px rgba(0, 0, 0, 0.56), 0 0 28px rgba(var(--accent-rgb), 0.34), inset 0 1px 0 rgba(var(--accent-rgb), 0.32)',
 };
 
 const HUD_PANEL_TRANSITION = {

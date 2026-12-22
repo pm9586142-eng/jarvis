@@ -1,5 +1,6 @@
 import React, { useEffect, useId, useMemo, useState } from 'react';
 import { motion } from 'framer-motion';
+import { getHoloSchemeMeta, useHoloScheme } from './HoloSchemeSwitcher';
 
 export type AMReactorState =
   | 'BOOT'
@@ -213,8 +214,19 @@ export const AMReactor: React.FC<AMReactorProps> = ({
   }, []);
 
   const animationsDisabled = reducedMotion || powerSaving || tabHidden;
+  const [holoScheme] = useHoloScheme();
+  const schemeMeta = getHoloSchemeMeta(holoScheme);
   const px = SIZE_MAP[size];
-  const palette = getPaletteForState(state);
+  const basePalette = getPaletteForState(state);
+  const palette =
+    state === 'ERROR' || holoScheme === 'classic_cyan'
+      ? basePalette
+      : {
+          ...basePalette,
+          primary: schemeMeta.primaryHex,
+          secondary: schemeMeta.secondaryHex,
+          glow: schemeMeta.glowRgba,
+        };
   const clampedAudio = Math.max(0, Math.min(1, audioLevel));
   const isReference = hudVariant === 'reference' && size !== 'xs';
   const cx = isReference ? 210 : 150;
@@ -632,9 +644,9 @@ export const AMReactor: React.FC<AMReactorProps> = ({
                 animation: `am-spin-reverse ${Math.max(4, palette.reverseDurationSec - 1)}s linear infinite`,
               }}
             >
-              <circle cx={cx} cy={cy - (isReference ? 92 : 90)} r="3.2" fill="#00E5FF" opacity="0.95" />
-              <circle cx={cx + 78} cy={cy + 46} r="2.6" fill="#2F8BFF" opacity="0.88" />
-              <circle cx={cx - 78} cy={cy + 46} r="2.4" fill="#7DEEFF" opacity="0.82" />
+              <circle cx={cx} cy={cy - (isReference ? 92 : 90)} r="3.2" fill={palette.primary} opacity="0.95" />
+              <circle cx={cx + 78} cy={cy + 46} r="2.6" fill={palette.secondary} opacity="0.88" />
+              <circle cx={cx - 78} cy={cy + 46} r="2.4" fill={palette.primary} opacity="0.82" />
             </g>
           )}
 

@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { RotateCcw } from 'lucide-react';
 import { useSharedAiState } from '../context/SharedAiStateContext';
+import { getHoloSchemeMeta, useHoloScheme } from './HoloSchemeSwitcher';
 import { SharedAiState } from '../types/jarvis';
 
 interface HologramSphere3DProps {
@@ -60,6 +61,20 @@ export const HologramSphere3D: React.FC<HologramSphere3DProps> = ({
     reducedMotion,
     themePreset,
   } = useSharedAiState();
+  const [holoScheme] = useHoloScheme();
+  const schemeMeta = getHoloSchemeMeta(holoScheme);
+  const activeColors =
+    holoScheme === 'classic_cyan'
+      ? {
+          primary: themePreset.primaryHex,
+          secondary: themePreset.secondaryHex,
+          particle: themePreset.particleHex,
+        }
+      : {
+          primary: schemeMeta.primaryHex,
+          secondary: schemeMeta.secondaryHex,
+          particle: holoScheme === 'stark_gold' ? '#FDE68A' : '#F1F5F9',
+        };
 
   const containerRef = useRef<HTMLDivElement | null>(null);
   const [webglFallback, setWebglFallback] = useState(false);
@@ -67,11 +82,7 @@ export const HologramSphere3D: React.FC<HologramSphere3DProps> = ({
   const stateRef = useRef<SharedAiState>(aiState);
   const audioRef = useRef<number>(audioLevel);
   const reducedRef = useRef<boolean>(reducedMotion || powerSaving);
-  const colorsRef = useRef({
-    primary: themePreset.primaryHex,
-    secondary: themePreset.secondaryHex,
-    particle: themePreset.particleHex,
-  });
+  const colorsRef = useRef(activeColors);
 
   const dragRef = useRef({
     active: false,
@@ -101,13 +112,9 @@ export const HologramSphere3D: React.FC<HologramSphere3DProps> = ({
   }, [reducedMotion, powerSaving]);
 
   useEffect(() => {
-    colorsRef.current = {
-      primary: themePreset.primaryHex,
-      secondary: themePreset.secondaryHex,
-      particle: themePreset.particleHex,
-    };
+    colorsRef.current = activeColors;
     dragRef.current.needsRender = true;
-  }, [themePreset.primaryHex, themePreset.secondaryHex, themePreset.particleHex]);
+  }, [activeColors.primary, activeColors.secondary, activeColors.particle]);
 
   useEffect(() => {
     const host = containerRef.current;
@@ -440,7 +447,7 @@ export const HologramSphere3D: React.FC<HologramSphere3DProps> = ({
         >
           <span
             className="w-1.5 h-1.5 rounded-full"
-            style={{ backgroundColor: themePreset.primaryHex }}
+            style={{ backgroundColor: activeColors.primary }}
           />
           <span>AI: {stateLabel}</span>
         </span>
@@ -521,11 +528,11 @@ export const HologramSphere3D: React.FC<HologramSphere3DProps> = ({
           <div className="w-full h-full flex flex-col items-center justify-center rounded-2xl border border-cyan-500/30 bg-[#040B17]/70 p-4 text-center">
             <div
               className="w-32 h-32 rounded-full border-2 border-dashed flex items-center justify-center animate-spin"
-              style={{ borderColor: themePreset.primaryHex }}
+              style={{ borderColor: activeColors.primary }}
             >
               <div
                 className="w-20 h-20 rounded-full border"
-                style={{ borderColor: themePreset.secondaryHex }}
+                style={{ borderColor: activeColors.secondary }}
               />
             </div>
             <p className="mt-2 font-mono-hud text-[10px] text-cyan-200">

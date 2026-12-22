@@ -3,6 +3,7 @@ import { AnimatePresence, motion } from 'framer-motion';
 import {
   Bell,
   Clock,
+  Command,
   Cpu,
   Download,
   Globe,
@@ -42,7 +43,15 @@ import {
 } from '../types/jarvis';
 import { ReactorHudState } from '../types/media';
 import { PhoneBridgeSessionSummary } from '../services/phoneBridgeClient';
+import { CommandPaletteModal } from './CommandPaletteModal';
 import { GlobalAudioVisualizer } from './GlobalAudioVisualizer';
+import {
+  HOLO_SCHEMES,
+  HoloSchemeId,
+  HoloSchemeSwitcher,
+  getHoloSchemeMeta,
+  useHoloScheme,
+} from './HoloSchemeSwitcher';
 import { MediaEqualizer } from './MediaEqualizer';
 
 export type DashboardLayoutMode = 'command' | 'compact' | 'focus';
@@ -139,14 +148,40 @@ export const HeaderHud: React.FC<HeaderHudProps> = ({
   messagingUnreadCount = 0,
 }) => {
   const { aiState, stateLabel, stateDetail, themePreset } = useSharedAiState();
+  const [holoScheme, setHoloScheme] = useHoloScheme();
+  const activeHoloMeta = getHoloSchemeMeta(holoScheme);
   const [now, setNow] = useState(() => new Date());
   const [searchQuery, setSearchQuery] = useState('');
   const [showNotifs, setShowNotifs] = useState(false);
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [mobileSchemeOpen, setMobileSchemeOpen] = useState(false);
+
+  const syncSchemeToPreset = (scheme: HoloSchemeId) => {
+    setHoloScheme(scheme);
+    if (hudThemePreset !== 'light_hud') {
+      onSelectHudThemePreset?.(scheme === 'stark_gold' ? 'stark_gold' : 'cosmic');
+    }
+  };
 
   useEffect(() => {
     const timer = window.setInterval(() => setNow(new Date()), 1000);
     return () => window.clearInterval(timer);
   }, []);
+
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setMobileSchemeOpen(false);
+        setShowNotifs(false);
+        setPaletteOpen((v) => !v);
+      } else if (e.key === 'Escape' && mobileSchemeOpen) {
+        setMobileSchemeOpen(false);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [mobileSchemeOpen]);
 
   const isOptimal =
     connectionState === 'online' &&
@@ -527,6 +562,114 @@ export const HeaderHud: React.FC<HeaderHudProps> = ({
             <span>{layoutLabel}</span>
           </button>
 
+          <button
+            type="button"
+            data-testid="header-command-palette-btn"
+            onClick={() => {
+              setMobileSchemeOpen(false);
+              setShowNotifs(false);
+              setPaletteOpen(true);
+            }}
+            aria-label="Open Command Palette (Ctrl+K)"
+            title="Command Palette (⌘K / Ctrl+K)"
+            className="min-h-[40px] min-w-[40px] inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#071326] border border-cyan-500/30 hover:border-cyan-400/70 font-mono-hud text-[10px] font-bold text-cyan-200 cursor-pointer transition-colors"
+          >
+            <Command className="w-3.5 h-3.5 text-[#00E5FF]" />
+            <span className="hidden md:inline">⌘K</span>
+          </button>
+
+          <HoloSchemeSwitcher
+            compact
+            reducedMotion={reducedMotion}
+            layoutScope="header"
+            className="hidden xl:inline-flex"
+            onSelectScheme={syncSchemeToPreset}
+          />
+
+          {/* Compact Mobile / Tablet Holographic Scheme Switcher Popover */}
+          <div className="relative xl:hidden">
+            <button
+              type="button"
+              data-testid="header-mobile-scheme-btn"
+              onClick={() => {
+                setShowNotifs(false);
+                setMobileSchemeOpen((v) => !v);
+              }}
+              aria-label={`Change holographic theme (current: ${activeHoloMeta.label})`}
+              aria-expanded={mobileSchemeOpen}
+              aria-haspopup="menu"
+              title={`Theme: ${activeHoloMeta.label}`}
+              className="min-h-[40px] min-w-[40px] px-2 rounded-lg bg-[#071326] border border-slate-800 hover:border-cyan-400/50 inline-flex items-center justify-center gap-1.5 cursor-pointer"
+            >
+              <span
+                aria-hidden="true"
+                className="w-3 h-3 rounded-full border border-white/50 shrink-0"
+                style={{
+                  backgroundColor:
+                    activeHoloMeta.id === 'deep_obsidian' ? '#0B0F17' : activeHoloMeta.primaryHex,
+                  boxShadow:
+                    activeHoloMeta.id === 'deep_obsidian'
+                      ? 'inset 0 0 0 1.5px #CBD5E1, 0 0 6px rgba(203,213,225,0.65)'
+                      : `0 0 8px ${activeHoloMeta.glowRgba}`,
+                }}
+              />
+            </button>
+
+            <AnimatePresence>
+              {mobileSchemeOpen && (
+                <motion.div
+                  role="menu"
+                  aria-label="Holographic color schemes"
+                  data-testid="header-mobile-scheme-menu"
+                  initial={reducedMotion ? false : { opacity: 0, y: -6, scale: 0.97 }}
+                  animate={{ opacity: 1, y: 0, scale: 1 }}
+                  exit={reducedMotion ? { opacity: 0 } : { opacity: 0, y: -4, scale: 0.97 }}
+                  transition={{ duration: reducedMotion ? 0 : 0.16, ease: 'easeOut' }}
+                  className="absolute right-0 mt-2 w-48 rounded-xl bg-[#040B17]/95 backdrop-blur-xl border border-cyan-400/50 shadow-[0_12px_36px_rgba(0,0,0,0.85),0_0_20px_rgba(var(--accent-rgb),0.18)] p-1.5 space-y-1 z-50"
+                >
+                  <p className="px-2 py-1 font-mono-hud text-[9px] font-bold tracking-[0.16em] text-cyan-300/80 uppercase">
+                    Holo Scheme
+                  </p>
+                  {HOLO_SCHEMES.map((scheme) => {
+                    const isActive = holoScheme === scheme.id;
+                    return (
+                      <button
+                        key={scheme.id}
+                        type="button"
+                        role="menuitemradio"
+                        aria-checked={isActive}
+                        data-testid={`header-mobile-scheme-${scheme.id}`}
+                        onClick={() => {
+                          syncSchemeToPreset(scheme.id);
+                          setMobileSchemeOpen(false);
+                        }}
+                        className={`w-full min-h-[40px] px-2.5 py-1.5 rounded-lg flex items-center gap-2 text-left text-xs font-medium cursor-pointer transition-colors ${
+                          isActive
+                            ? 'bg-cyan-500/20 text-white border border-cyan-400/45'
+                            : 'text-slate-200 hover:bg-slate-800/70 border border-transparent'
+                        }`}
+                      >
+                        <span
+                          aria-hidden="true"
+                          className="w-2.5 h-2.5 rounded-full border border-white/40 shrink-0"
+                          style={{
+                            backgroundColor:
+                              scheme.id === 'deep_obsidian' ? '#0B0F17' : scheme.primaryHex,
+                            boxShadow:
+                              scheme.id === 'deep_obsidian'
+                                ? 'inset 0 0 0 1.5px #CBD5E1'
+                                : `0 0 6px ${scheme.glowRgba}`,
+                          }}
+                        />
+                        <span>{scheme.label}</span>
+                      </button>
+                    );
+                  })}
+                </motion.div>
+              )}
+            </AnimatePresence>
+          </div>
+
           {onSelectHudThemePreset && (
             <div className="flex items-center gap-1 px-2 py-1.5 rounded-lg bg-[#071326] border border-slate-800 hover:border-cyan-400/50">
               <Palette className="w-3.5 h-3.5 text-[#00E5FF] shrink-0" />
@@ -534,7 +677,15 @@ export const HeaderHud: React.FC<HeaderHudProps> = ({
                 data-testid="header-theme-preset-select"
                 aria-label="Select HUD Theme Preset"
                 value={hudThemePreset}
-                onChange={(e) => onSelectHudThemePreset(e.target.value as HudThemePresetId)}
+                onChange={(e) => {
+                  const next = e.target.value as HudThemePresetId;
+                  onSelectHudThemePreset(next);
+                  if (next === 'stark_gold') {
+                    setHoloScheme('stark_gold');
+                  } else if (next === 'cosmic' || next === 'arc_cyan') {
+                    setHoloScheme('classic_cyan');
+                  }
+                }}
                 className="bg-transparent font-mono-hud text-[10px] text-cyan-200 focus:outline-none cursor-pointer"
               >
                 {HUD_THEME_PRESET_LIST.map((preset) => (
@@ -708,6 +859,14 @@ export const HeaderHud: React.FC<HeaderHudProps> = ({
           </button>
         </div>
       </div>
+
+      <CommandPaletteModal
+        isOpen={paletteOpen}
+        onClose={() => setPaletteOpen(false)}
+        reducedMotion={reducedMotion}
+        onNavigate={onNavigate}
+        onSyncHudThemePreset={syncSchemeToPreset}
+      />
     </header>
   );
 };
