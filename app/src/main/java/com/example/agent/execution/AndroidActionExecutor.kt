@@ -142,12 +142,21 @@ class AndroidActionExecutor(
                     "instagram_profile_read" -> instagramAgent.readPublicVisibleProfile(screenContext)
                     else -> {
                         if (screenContext == null) {
-                            AgentExecutionOutcome(
-                                ok = false,
-                                message = "Enable AM AI Accessibility Service to observe visible text on the active screen.",
-                                missingPermission = AgentPermissionChecker.PERM_ACCESSIBILITY,
-                                code = "ACCESSIBILITY_REQUIRED"
-                            )
+                            if (lastExtractedText.isNotBlank()) {
+                                val lineCount = lastExtractedText.lineSequence().count { it.isNotBlank() }
+                                AgentExecutionOutcome(
+                                    ok = true,
+                                    message = "Using $lineCount line(s) from captured on-device OCR text.",
+                                    extractedText = lastExtractedText
+                                )
+                            } else {
+                                AgentExecutionOutcome(
+                                    ok = false,
+                                    message = "Enable AM AI Accessibility Service or scan screen OCR to observe visible text.",
+                                    missingPermission = AgentPermissionChecker.PERM_ACCESSIBILITY,
+                                    code = "ACCESSIBILITY_REQUIRED"
+                                )
+                            }
                         } else {
                             AgentExecutionOutcome(
                                 ok = true,

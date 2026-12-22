@@ -182,6 +182,7 @@ class AMAgentOrchestrator(
                         _ocrStatus.value = "OCR scan finished — no readable text detected on screen."
                     } else {
                         _lastOcrText.value = extracted
+                        defaultExecutor.setExtractedDocumentText(extracted)
                         val lineCount = extracted.lineSequence().count { it.isNotBlank() }
                         _ocrStatus.value = "Captured $lineCount line${if (lineCount == 1) "" else "s"} via ${visionProvider.capabilities.providerName}."
                         _screenSnapshot.update { curr ->
@@ -205,6 +206,35 @@ class AMAgentOrchestrator(
                 }
             } finally {
                 _ocrRunning.value = false
+            }
+        }
+    }
+
+    fun clearOcrResult() {
+        _lastOcrText.value = null
+        _ocrStatus.value = null
+        defaultExecutor.setExtractedDocumentText("")
+    }
+
+    fun summarizeLastOcr() {
+        val text = _lastOcrText.value?.trim().orEmpty()
+        if (text.isBlank()) {
+            _ocrStatus.value = "No captured OCR text to summarize yet."
+            return
+        }
+        _ocrStatus.value = "Summarizing captured OCR text…"
+        scope.launch {
+            val summary = reasoningProvider.summarize(
+                prompt = "Summarize the captured screen OCR text clearly with key facts and action items.",
+                untrustedContent = text,
+                language = _taskState.value.language
+            ).getOrElse { "Summary unavailable: ${it.message}" }
+            _ocrStatus.value = "OCR summary ready."
+            _taskState.update { state ->
+                state.copy(
+                    resultSummary = summary,
+                    updatedAt = System.currentTimeMillis()
+                )
             }
         }
     }

@@ -169,6 +169,15 @@ fun MainDashboardScreen(viewModel: JarvisViewModel) {
     val locationContext by viewModel.locationContext.collectAsState()
     val mapsExplorerState by viewModel.mapsExplorerState.collectAsState()
     val savedPlaces by viewModel.savedPlaces.collectAsState()
+    val commandHistory by viewModel.commandHistory.collectAsState()
+    val agentRecentHistory by viewModel.agentOrchestrator.recentHistory.collectAsState()
+    val recentQuickCommands = remember(commandHistory, agentRecentHistory) {
+        (agentRecentHistory.map { it.rawCommand } + commandHistory.map { it.rawText })
+            .map { it.trim() }
+            .filter { it.isNotBlank() }
+            .distinct()
+            .take(6)
+    }
     val effectiveReducedMotion = userPrefs.reducedMotion || userPrefs.powerSaving
     val hasVoiceError = !voiceErrorMessage.isNullOrBlank() || micPermissionDenied
 
@@ -721,13 +730,22 @@ fun MainDashboardScreen(viewModel: JarvisViewModel) {
     if (showQuickCommandSheet) {
         QuickCommandSheet(
             currentPreset = userPrefs.hudThemePreset,
+            recentCommands = recentQuickCommands,
             onDismiss = { showQuickCommandSheet = false },
             onNavigate = { dest -> viewModel.navigateTo(dest) },
             onSelectTheme = { preset -> viewModel.updateHudThemePreset(preset) },
             onSelectCoreMode = { mode -> viewModel.updateCoreVisualMode(mode) },
             onActivateVoice = handleVoiceActivation,
             onStartFocusTimer = toggleFocusTimer,
-            onSaveIdea = triggerSaveIdea
+            onSaveIdea = triggerSaveIdea,
+            onRunInAgent = { prompt ->
+                viewModel.agentOrchestrator.submitCommand(prompt)
+                viewModel.navigateTo(ScreenDestination.AGENT_CONTROL_CENTER)
+            },
+            onAskAiChat = { prompt ->
+                viewModel.sendMessage(prompt)
+                viewModel.navigateTo(ScreenDestination.CHAT)
+            }
         )
     }
 

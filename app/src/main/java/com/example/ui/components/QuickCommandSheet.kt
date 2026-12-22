@@ -18,11 +18,15 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Chat
+import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DocumentScanner
+import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Palette
@@ -35,6 +39,7 @@ import androidx.compose.material.icons.filled.SmartToy
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.TaskAlt
 import androidx.compose.material.icons.filled.Timer
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -85,13 +90,16 @@ data class QuickCommandEntry(
 @Composable
 fun QuickCommandSheet(
     currentPreset: HudThemePreset,
+    recentCommands: List<String> = emptyList(),
     onDismiss: () -> Unit,
     onNavigate: (ScreenDestination) -> Unit,
     onSelectTheme: (HudThemePreset) -> Unit,
     onSelectCoreMode: (CoreVisualMode) -> Unit,
     onActivateVoice: () -> Unit,
     onStartFocusTimer: () -> Unit,
-    onSaveIdea: () -> Unit
+    onSaveIdea: () -> Unit,
+    onRunInAgent: (String) -> Unit = {},
+    onAskAiChat: (String) -> Unit = {}
 ) {
     val tokens = LocalJarvisTokens.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -349,12 +357,14 @@ fun QuickCommandSheet(
                 }
             }
 
+            val trimmedQuery = query.trim()
+
             OutlinedTextField(
                 value = query,
                 onValueChange = { query = it },
                 placeholder = {
                     Text(
-                        text = "Search screens, themes, OCR, voice…",
+                        text = "Search or type a prompt for Agent / Chat…",
                         color = tokens.textMuted,
                         fontSize = 13.sp
                     )
@@ -366,7 +376,30 @@ fun QuickCommandSheet(
                         tint = tokens.accentBright
                     )
                 },
+                trailingIcon = {
+                    if (query.isNotEmpty()) {
+                        IconButton(
+                            onClick = { query = "" },
+                            modifier = Modifier.testTag("quick_command_clear_search_btn")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Close,
+                                contentDescription = "Clear search",
+                                tint = tokens.textMuted
+                            )
+                        }
+                    }
+                },
                 singleLine = true,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                keyboardActions = KeyboardActions(
+                    onSend = {
+                        if (trimmedQuery.isNotBlank()) {
+                            onDismiss()
+                            onAskAiChat(trimmedQuery)
+                        }
+                    }
+                ),
                 shape = RoundedCornerShape(14.dp),
                 colors = OutlinedTextFieldDefaults.colors(
                     focusedBorderColor = tokens.accentBright,
@@ -386,82 +419,177 @@ fun QuickCommandSheet(
                     .heightIn(max = 380.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                if (filtered.isEmpty()) {
+                if (trimmedQuery.isNotBlank()) {
+                    item(key = "section_run_now") {
+                        Text(
+                            text = "RUN TYPED COMMAND",
+                            color = tokens.textMuted,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            fontFamily = JetBrainsMonoFontFamily,
+                            modifier = Modifier.padding(top = 2.dp, start = 4.dp)
+                        )
+                    }
+                    item(key = "run_in_agent") {
+                        QuickCommandRow(
+                            title = "Run in Autonomous Agent",
+                            subtitle = trimmedQuery,
+                            category = "AGENT",
+                            icon = Icons.Default.SmartToy,
+                            tint = tokens.accentBright,
+                            tag = "quick_command_run_agent",
+                            onClick = {
+                                onDismiss()
+                                onRunInAgent(trimmedQuery)
+                            }
+                        )
+                    }
+                    item(key = "run_in_chat") {
+                        QuickCommandRow(
+                            title = "Ask AI Chat",
+                            subtitle = trimmedQuery,
+                            category = "CHAT",
+                            icon = Icons.AutoMirrored.Filled.Send,
+                            tint = tokens.accentBright,
+                            tag = "quick_command_run_chat",
+                            onClick = {
+                                onDismiss()
+                                onAskAiChat(trimmedQuery)
+                            }
+                        )
+                    }
+                } else if (recentCommands.isNotEmpty()) {
+                    item(key = "section_recent") {
+                        Text(
+                            text = "RECENT COMMANDS",
+                            color = tokens.textMuted,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            fontFamily = JetBrainsMonoFontFamily,
+                            modifier = Modifier.padding(top = 2.dp, start = 4.dp)
+                        )
+                    }
+                    items(recentCommands.take(4).withIndex().toList(), key = { "recent_${it.index}_${it.value.hashCode()}" }) { (idx, cmd) ->
+                        QuickCommandRow(
+                            title = cmd,
+                            subtitle = "Tap to load & run in Agent or AI Chat",
+                            category = "RECENT",
+                            icon = Icons.Default.History,
+                            tint = tokens.textMuted,
+                            tag = "quick_command_recent_$idx",
+                            onClick = { query = cmd }
+                        )
+                    }
+                }
+
+                if (filtered.isEmpty() && trimmedQuery.isBlank()) {
                     item {
                         Text(
-                            text = "No commands match \"$query\".",
+                            text = "No commands available.",
                             color = tokens.textMuted,
                             fontSize = 12.sp,
                             fontFamily = JetBrainsMonoFontFamily,
                             modifier = Modifier.padding(vertical = 24.dp, horizontal = 8.dp)
                         )
                     }
-                } else {
+                } else if (filtered.isNotEmpty()) {
+                    item(key = "section_actions") {
+                        Text(
+                            text = if (trimmedQuery.isBlank()) "ACTIONS & NAVIGATION" else "MATCHING ACTIONS",
+                            color = tokens.textMuted,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            fontFamily = JetBrainsMonoFontFamily,
+                            modifier = Modifier.padding(top = 4.dp, start = 4.dp)
+                        )
+                    }
                     items(filtered, key = { it.id }) { action ->
                         val tint = action.accentColor ?: tokens.accentBright
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = tokens.glassBg,
-                            border = BorderStroke(1.dp, tokens.glassBorder),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .defaultMinSize(minHeight = 52.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .clickable {
-                                    onDismiss()
-                                    action.onRun()
-                                }
-                                .testTag("quick_command_item_${action.id}")
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(34.dp)
-                                        .clip(CircleShape)
-                                        .background(tint.copy(alpha = 0.16f)),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(
-                                        imageVector = action.icon,
-                                        contentDescription = null,
-                                        tint = tint,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                }
-                                Spacer(modifier = Modifier.width(12.dp))
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = action.title,
-                                        color = tokens.textPrimary,
-                                        fontSize = 13.5.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Text(
-                                        text = action.subtitle,
-                                        color = tokens.textMuted,
-                                        fontSize = 11.sp,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text(
-                                    text = action.category,
-                                    color = tint,
-                                    fontSize = 9.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    fontFamily = JetBrainsMonoFontFamily
-                                )
+                        QuickCommandRow(
+                            title = action.title,
+                            subtitle = action.subtitle,
+                            category = action.category,
+                            icon = action.icon,
+                            tint = tint,
+                            tag = "quick_command_item_${action.id}",
+                            onClick = {
+                                onDismiss()
+                                action.onRun()
                             }
-                        }
+                        )
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun QuickCommandRow(
+    title: String,
+    subtitle: String,
+    category: String,
+    icon: ImageVector,
+    tint: Color,
+    tag: String,
+    onClick: () -> Unit
+) {
+    val tokens = LocalJarvisTokens.current
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = tokens.glassBg,
+        border = BorderStroke(1.dp, tokens.glassBorder),
+        modifier = Modifier
+            .fillMaxWidth()
+            .defaultMinSize(minHeight = 52.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(onClick = onClick)
+            .testTag(tag)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(CircleShape)
+                    .background(tint.copy(alpha = 0.16f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = tint,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+            Spacer(modifier = Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    color = tokens.textPrimary,
+                    fontSize = 13.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = subtitle,
+                    color = tokens.textMuted,
+                    fontSize = 11.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+                text = category,
+                color = tint,
+                fontSize = 9.sp,
+                fontWeight = FontWeight.Bold,
+                fontFamily = JetBrainsMonoFontFamily
+            )
         }
     }
 }

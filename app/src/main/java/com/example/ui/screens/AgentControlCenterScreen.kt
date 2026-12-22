@@ -106,9 +106,26 @@ import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.LocalJarvisTokens
 import com.example.ui.theme.QuantumGold
 import com.example.ui.theme.SentinelEmerald
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.BookmarkAdd
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Email
+import androidx.compose.material.icons.filled.Link
+import androidx.compose.material.icons.filled.Phone
+import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Tune
+import com.example.agent.observation.OcrActionParser
+import com.example.agent.observation.OcrEntity
+import com.example.agent.observation.OcrEntityType
+import com.example.ui.ScreenDestination
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -263,6 +280,20 @@ fun AgentControlCenterScreen(viewModel: JarvisViewModel) {
                                         showSettingsDialog = true
                                     }
                                 },
+                                onAskAiWithOcr = { ocrText ->
+                                    viewModel.sendMessage("Analyze this captured screen text and highlight key details or actions:\n\n$ocrText")
+                                    viewModel.navigateTo(ScreenDestination.CHAT)
+                                },
+                                onSaveOcrNote = { ocrText ->
+                                    val titleHint = ocrText.lineSequence().firstOrNull { it.isNotBlank() }?.take(42) ?: "Screen OCR Capture"
+                                    viewModel.addNote(
+                                        title = titleHint,
+                                        content = ocrText,
+                                        category = "OCR"
+                                    )
+                                },
+                                onSummarizeOcr = { orchestrator.summarizeLastOcr() },
+                                onClearOcr = { orchestrator.clearOcrResult() },
                                 onRefresh = {
                                     permissionVersion += 1
                                     orchestrator.refreshScreenSnapshot()
@@ -355,6 +386,20 @@ fun AgentControlCenterScreen(viewModel: JarvisViewModel) {
                                     showSettingsDialog = true
                                 }
                             },
+                            onAskAiWithOcr = { ocrText ->
+                                viewModel.sendMessage("Analyze this captured screen text and highlight key details or actions:\n\n$ocrText")
+                                viewModel.navigateTo(ScreenDestination.CHAT)
+                            },
+                            onSaveOcrNote = { ocrText ->
+                                val titleHint = ocrText.lineSequence().firstOrNull { it.isNotBlank() }?.take(42) ?: "Screen OCR Capture"
+                                viewModel.addNote(
+                                    title = titleHint,
+                                    content = ocrText,
+                                    category = "OCR"
+                                )
+                            },
+                            onSummarizeOcr = { orchestrator.summarizeLastOcr() },
+                            onClearOcr = { orchestrator.clearOcrResult() },
                             onRefresh = {
                                 permissionVersion += 1
                                 orchestrator.refreshScreenSnapshot()
@@ -944,9 +989,26 @@ private fun AgentScreenPreviewCard(
     ocrStatus: String?,
     lastOcrText: String?,
     onRunOcrScan: () -> Unit,
+    onAskAiWithOcr: (String) -> Unit,
+    onSaveOcrNote: (String) -> Unit,
+    onSummarizeOcr: () -> Unit,
+    onClearOcr: () -> Unit,
     onRefresh: () -> Unit
 ) {
     val tokens = LocalJarvisTokens.current
+    val context = LocalContext.current
+    var ocrActionFeedback by remember(lastOcrText) { mutableStateOf<String?>(null) }
+    val extractedEntities = remember(lastOcrText) {
+        if (lastOcrText.isNullOrBlank()) emptyList()
+        else OcrActionParser.extractEntities(lastOcrText)
+    }
+    val copyToClipboard: (String, String) -> Unit = { label, value ->
+        runCatching {
+            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+            cm?.setPrimaryClip(ClipData.newPlainText(label, value))
+        }
+        ocrActionFeedback = "Copied $label"
+    }
     Surface(
         shape = RoundedCornerShape(16.dp),
         color = tokens.glassBg,
@@ -1058,7 +1120,176 @@ private fun AgentScreenPreviewCard(
                         overflow = TextOverflow.Ellipsis
                     )
                 }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = { copyToClipboard("OCR text", lastOcrText) },
+                        modifier = Modifier
+                            .defaultMinSize(minHeight = 48.dp)
+                            .testTag("agent_ocr_copy_btn")
+                    ) {
+                        Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Copy", fontSize = 12.sp)
+                    }
+                    OutlinedButton(
+                        onClick = { onAskAiWithOcr(lastOcrText) },
+                        modifier = Modifier
+                            .defaultMinSize(minHeight = 48.dp)
+                            .testTag("agent_ocr_ask_ai_btn")
+                    ) {
+                        Icon(Icons.AutoMirrored.Filled.Chat, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Ask AI", fontSize = 12.sp)
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            onSaveOcrNote(lastOcrText)
+                            ocrActionFeedback = "Saved OCR capture to Notes"
+                        },
+                        modifier = Modifier
+                            .defaultMinSize(minHeight = 48.dp)
+                            .testTag("agent_ocr_save_note_btn")
+                    ) {
+                        Icon(Icons.Default.BookmarkAdd, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Save Note", fontSize = 12.sp)
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            onSummarizeOcr()
+                            ocrActionFeedback = "Requested Agent summary"
+                        },
+                        modifier = Modifier
+                            .defaultMinSize(minHeight = 48.dp)
+                            .testTag("agent_ocr_summarize_btn")
+                    ) {
+                        Icon(Icons.Default.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Summarize", fontSize = 12.sp)
+                    }
+                    OutlinedButton(
+                        onClick = onClearOcr,
+                        modifier = Modifier
+                            .defaultMinSize(minHeight = 48.dp)
+                            .testTag("agent_ocr_clear_btn")
+                    ) {
+                        Icon(Icons.Default.Close, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Clear", fontSize = 12.sp)
+                    }
+                }
+                if (extractedEntities.isNotEmpty()) {
+                    Text(
+                        text = "DETECTED ACTIONS",
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = JetBrainsMonoFontFamily,
+                        color = tokens.textMuted
+                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        extractedEntities.forEachIndexed { idx, entity ->
+                            OcrEntityChip(
+                                entity = entity,
+                                tag = "agent_ocr_entity_${entity.type.name.lowercase()}_$idx",
+                                onClick = {
+                                    when (entity.type) {
+                                        OcrEntityType.URL -> {
+                                            val launched = runCatching {
+                                                context.startActivity(
+                                                    Intent(Intent.ACTION_VIEW, Uri.parse(entity.value))
+                                                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                                )
+                                            }.isSuccess
+                                            ocrActionFeedback = if (launched) "Opening link…" else "No browser available"
+                                        }
+                                        OcrEntityType.EMAIL -> {
+                                            val launched = runCatching {
+                                                context.startActivity(
+                                                    Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:${entity.value}"))
+                                                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                                )
+                                            }.isSuccess
+                                            if (!launched) copyToClipboard("email", entity.value)
+                                        }
+                                        OcrEntityType.PHONE -> {
+                                            val launched = runCatching {
+                                                context.startActivity(
+                                                    Intent(Intent.ACTION_DIAL, Uri.parse("tel:${entity.value}"))
+                                                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                                )
+                                            }.isSuccess
+                                            if (!launched) copyToClipboard("phone", entity.value)
+                                        }
+                                        OcrEntityType.DATE_TIME -> {
+                                            copyToClipboard("date/time", entity.value)
+                                        }
+                                    }
+                                }
+                            )
+                        }
+                    }
+                }
+                if (!ocrActionFeedback.isNullOrBlank()) {
+                    Text(
+                        text = ocrActionFeedback.orEmpty(),
+                        fontSize = 11.sp,
+                        fontFamily = JetBrainsMonoFontFamily,
+                        color = SentinelEmerald,
+                        modifier = Modifier.testTag("agent_ocr_action_feedback")
+                    )
+                }
             }
+        }
+    }
+}
+
+@Composable
+private fun OcrEntityChip(
+    entity: OcrEntity,
+    tag: String,
+    onClick: () -> Unit
+) {
+    val tokens = LocalJarvisTokens.current
+    val (icon, tint, prefix) = when (entity.type) {
+        OcrEntityType.URL -> Triple(Icons.Default.Link, tokens.accentBright, "Open")
+        OcrEntityType.EMAIL -> Triple(Icons.Default.Email, SentinelEmerald, "Email")
+        OcrEntityType.PHONE -> Triple(Icons.Default.Phone, QuantumGold, "Call")
+        OcrEntityType.DATE_TIME -> Triple(Icons.Default.Schedule, AtmosphericVioletGlow, "Copy")
+    }
+    Surface(
+        shape = RoundedCornerShape(10.dp),
+        color = tint.copy(alpha = 0.14f),
+        border = BorderStroke(1.dp, tint.copy(alpha = 0.45f)),
+        modifier = Modifier
+            .defaultMinSize(minHeight = 48.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .clickable(onClick = onClick)
+            .testTag(tag)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(16.dp))
+            Text(
+                text = "$prefix: ${entity.displayLabel}",
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Medium,
+                color = tokens.textPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }
