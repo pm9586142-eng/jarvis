@@ -165,7 +165,8 @@ class JarvisDatabaseMigrationTest {
                 JarvisDatabase.MIGRATION_8_9,
                 JarvisDatabase.MIGRATION_9_10,
                 JarvisDatabase.MIGRATION_10_11,
-                JarvisDatabase.MIGRATION_11_12
+                JarvisDatabase.MIGRATION_11_12,
+                JarvisDatabase.MIGRATION_12_13
             )
             .allowMainThreadQueries()
             .build()
