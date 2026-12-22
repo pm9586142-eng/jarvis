@@ -76,6 +76,10 @@ jobs:
           set -euo pipefail
           SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
           SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" -maxdepth 3 -type f -name sdkmanager | sort -V | tail -n 1 || true)"
+          if [ -z "$SDKMANAGER" ]; then
+            echo "::error::Android sdkmanager not found under $SDK_ROOT/cmdline-tools"
+            exit 1
+          fi
           set +o pipefail
           yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses >/dev/null 2>&1 || true
           yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --install "platform-tools" "platforms;android-36.1" "build-tools;36.0.0"
@@ -95,7 +99,7 @@ jobs:
         run: |
           umask 077
           KEYSTORE_FILE="${{ runner.temp }}/am-ai-release.jks"
-          printf '%s' "$RELEASE_KEYSTORE_BASE64" | base64 -d > "$KEYSTORE_FILE"
+          printf '%s' "$RELEASE_KEYSTORE_BASE64" | tr -d '\r\n\t ' | base64 -d > "$KEYSTORE_FILE"
           echo "KEYSTORE_PATH=$KEYSTORE_FILE" >> "$GITHUB_ENV"
 
       - name: Restore & Verify google-services.json (Web OAuth client_type 3)
@@ -107,7 +111,7 @@ jobs:
           set -euo pipefail
           umask 077
           if [ -n "$GOOGLE_SERVICES_JSON_BASE64" ]; then
-            printf '%s' "$GOOGLE_SERVICES_JSON_BASE64" | base64 -d > app/google-services.json
+            printf '%s' "$GOOGLE_SERVICES_JSON_BASE64" | tr -d '\r\n\t ' | base64 -d > app/google-services.json
             echo "from_secret=true" >> "$GITHUB_OUTPUT"
           else
             echo "from_secret=false" >> "$GITHUB_OUTPUT"
@@ -248,6 +252,10 @@ jobs:
           set -euo pipefail
           SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
           SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" -maxdepth 3 -type f -name sdkmanager | sort -V | tail -n 1 || true)"
+          if [ -z "$SDKMANAGER" ]; then
+            echo "::error::Android sdkmanager not found under $SDK_ROOT/cmdline-tools"
+            exit 1
+          fi
           set +o pipefail
           yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses >/dev/null 2>&1 || true
           yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --install "platform-tools" "platforms;android-36.1" "build-tools;36.0.0"
@@ -262,7 +270,7 @@ jobs:
         run: |
           if [ ! -f debug.keystore ]; then
             if [ -f debug.keystore.base64 ]; then
-              base64 -d debug.keystore.base64 > debug.keystore
+              tr -d '\r\n\t ' < debug.keystore.base64 | base64 -d > debug.keystore
             else
               keytool -genkeypair -v \
                 -keystore debug.keystore \
@@ -284,7 +292,7 @@ jobs:
           set -euo pipefail
           umask 077
           if [ -n "$GOOGLE_SERVICES_JSON_BASE64" ]; then
-            printf '%s' "$GOOGLE_SERVICES_JSON_BASE64" | base64 -d > app/google-services.json
+            printf '%s' "$GOOGLE_SERVICES_JSON_BASE64" | tr -d '\r\n\t ' | base64 -d > app/google-services.json
             echo "from_secret=true" >> "$GITHUB_OUTPUT"
           else
             echo "from_secret=false" >> "$GITHUB_OUTPUT"

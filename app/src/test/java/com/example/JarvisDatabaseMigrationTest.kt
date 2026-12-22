@@ -4,6 +4,7 @@ import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
+import com.example.data.db.AgentTaskEntity
 import com.example.data.db.ChatSessionEntity
 import com.example.data.db.CommandHistoryEntity
 import com.example.data.db.ConversationEntity
@@ -255,5 +256,23 @@ class JarvisDatabaseMigrationTest {
         )
         assertTrue(placeId > 0L)
         assertEquals(1, migratedDb.savedPlaceDao().getAllActive().first().size)
+
+        migratedDb.agentTaskDao().upsertTask(
+            AgentTaskEntity(
+                id = "agent_task_migration_1",
+                rawCommand = "Open YouTube",
+                language = "en",
+                status = "COMPLETED",
+                activeApp = "YouTube",
+                resultSummary = "Opened YouTube",
+                stepsJson = "[]",
+                stepCount = 1,
+                startedAt = 1_700_000_000_000L,
+                finishedAt = 1_700_000_002_000L
+            )
+        )
+        val agentTasks = migratedDb.agentTaskDao().observeRecentTasks().first()
+        assertEquals(1, agentTasks.size)
+        assertEquals("agent_task_migration_1", agentTasks.first().id)
     }
 }

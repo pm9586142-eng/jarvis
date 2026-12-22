@@ -53,6 +53,7 @@ import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDrawerState
@@ -111,6 +112,8 @@ import com.example.ui.components.MemoryInsightsAndroidPanel
 import com.example.ui.components.MissionTimelinePanel
 import com.example.ui.components.NeuralGlassCard
 import com.example.ui.components.QuickCommandsPanel
+import com.example.ui.components.QuickCommandSheet
+import com.example.ui.components.QuickHoloThemePill
 import com.example.ui.components.QuickNewTaskDialog
 import com.example.ui.components.ReactorCoreModeSelector
 import com.example.ui.components.ReactorStatusBadge
@@ -174,6 +177,7 @@ fun MainDashboardScreen(viewModel: JarvisViewModel) {
     var showSearchDialog by remember { mutableStateOf(false) }
     var showNotificationsDialog by remember { mutableStateOf(false) }
     var showProfileDialog by remember { mutableStateOf(false) }
+    var showQuickCommandSheet by remember { mutableStateOf(false) }
 
     val locationPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions()
@@ -423,11 +427,23 @@ fun MainDashboardScreen(viewModel: JarvisViewModel) {
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(14.dp)
                         ) {
-                            // 1. Arc Reactor / 3D Hologram Mode Selector
-                            ReactorCoreModeSelector(
-                                selectedMode = userPrefs.coreVisualMode,
-                                onSelectMode = { viewModel.updateCoreVisualMode(it) }
-                            )
+                            // 1. Arc Reactor / 3D Hologram Mode Selector + Quick Holographic Theme Pill
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                ReactorCoreModeSelector(
+                                    selectedMode = userPrefs.coreVisualMode,
+                                    onSelectMode = { viewModel.updateCoreVisualMode(it) }
+                                )
+                                QuickHoloThemePill(
+                                    currentPreset = userPrefs.hudThemePreset,
+                                    onSelectPreset = { viewModel.updateHudThemePreset(it) }
+                                )
+                            }
 
                             // 2. Central Holographic Core + Status Badge + Greeting + Voice/Focus Cluster
                             Box(
@@ -638,6 +654,30 @@ fun MainDashboardScreen(viewModel: JarvisViewModel) {
                                 }
                             }
                         }
+
+                        // Floating Quick Command Sheet Trigger
+                        Surface(
+                            shape = CircleShape,
+                            color = tokens.glassBg.copy(alpha = 0.96f),
+                            border = BorderStroke(1.2.dp, tokens.accentBright.copy(alpha = 0.7f)),
+                            shadowElevation = 8.dp,
+                            modifier = Modifier
+                                .align(Alignment.BottomEnd)
+                                .padding(end = 16.dp, bottom = 14.dp)
+                                .defaultMinSize(minWidth = 52.dp, minHeight = 52.dp)
+                                .clip(CircleShape)
+                                .clickable { showQuickCommandSheet = true }
+                                .testTag("home_quick_command_fab")
+                        ) {
+                            Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
+                                Icon(
+                                    imageVector = Icons.Default.AutoAwesome,
+                                    contentDescription = "Open Quick Commands",
+                                    tint = tokens.accentBright,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
+                        }
                     }
 
                     // 7. Fixed 5-Tab Bottom Navigation Bar (HOME | CHAT | VOICE | PLAYER | TASKS)
@@ -675,6 +715,19 @@ fun MainDashboardScreen(viewModel: JarvisViewModel) {
                 viewModel.navigateTo(dest)
             },
             onDismiss = { showSearchDialog = false }
+        )
+    }
+
+    if (showQuickCommandSheet) {
+        QuickCommandSheet(
+            currentPreset = userPrefs.hudThemePreset,
+            onDismiss = { showQuickCommandSheet = false },
+            onNavigate = { dest -> viewModel.navigateTo(dest) },
+            onSelectTheme = { preset -> viewModel.updateHudThemePreset(preset) },
+            onSelectCoreMode = { mode -> viewModel.updateCoreVisualMode(mode) },
+            onActivateVoice = handleVoiceActivation,
+            onStartFocusTimer = toggleFocusTimer,
+            onSaveIdea = triggerSaveIdea
         )
     }
 

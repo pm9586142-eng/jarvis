@@ -18,7 +18,6 @@ import com.example.agent.core.AgentSettings
 import com.example.agent.core.AgentStepRecord
 import com.example.agent.core.AgentTaskState
 import com.example.agent.core.AgentTaskStatus
-import com.example.agent.core.ConsentGatedVisionProvider
 import com.example.agent.core.LocalExtractiveReasoningProvider
 import com.example.agent.core.OllamaReasoningProvider
 import com.example.agent.core.PromptInjectionFence
@@ -28,6 +27,7 @@ import com.example.agent.core.StepVerificationStatus
 import com.example.agent.core.ToolExecutionProvider
 import com.example.agent.core.VisionProvider
 import com.example.agent.execution.AndroidActionExecutor
+import com.example.agent.observation.MlKitScreenOcrProvider
 import com.example.agent.observation.ScreenContext
 import com.example.agent.planning.AgentIntent
 import com.example.agent.planning.AgentNluEngine
@@ -66,7 +66,7 @@ class AMAgentOrchestrator(
     private val scope: CoroutineScope,
     private val agentTaskDao: AgentTaskDao? = null,
     private val reasoningProviderOverride: ReasoningProvider? = null,
-    val visionProvider: VisionProvider = ConsentGatedVisionProvider(),
+    val visionProvider: VisionProvider = MlKitScreenOcrProvider(),
     val memoryManager: AgentMemoryManager = AgentMemoryManager(),
     private val preferencesStore: AgentPreferencesStore? = AgentPreferencesStore(context),
     private val toolExecutorOverride: ToolExecutionProvider? = null,
@@ -107,6 +107,15 @@ class AMAgentOrchestrator(
 
     private val _screenSnapshot = MutableStateFlow<ScreenContext?>(null)
     val screenSnapshot: StateFlow<ScreenContext?> = _screenSnapshot.asStateFlow()
+
+    private val _ocrRunning = MutableStateFlow(false)
+    val ocrRunning: StateFlow<Boolean> = _ocrRunning.asStateFlow()
+
+    private val _lastOcrText = MutableStateFlow<String?>(null)
+    val lastOcrText: StateFlow<String?> = _lastOcrText.asStateFlow()
+
+    private val _ocrStatus = MutableStateFlow<String?>(null)
+    val ocrStatus: StateFlow<String?> = _ocrStatus.asStateFlow()
 
     private val _installedAppsCount = MutableStateFlow(runCatching { appAgent.discoverInstalledKnownApps().size }.getOrDefault(0))
     val installedAppsCount: StateFlow<Int> = _installedAppsCount.asStateFlow()
@@ -153,6 +162,51 @@ class AMAgentOrchestrator(
             }
         }
         return snap
+    }
+
+    fun runScreenOcrScan() {
+        if (_ocrRunning.value) return
+        val consent = _settings.value.visualOcrConsent
+        if (!consent) {
+            _ocrStatus.value = "Enable Visual OCR Fallback Consent in Agent Settings to scan the screen."
+            return
+        }
+        _ocrRunning.value = true
+        _ocrStatus.value = "Scanning current screen with on-device ML Kit OCR…"
+        scope.launch {
+            try {
+                val result = visionProvider.extractTextFromCurrentScreen(consentGranted = true)
+                result.onSuccess { extracted ->
+                    if (extracted.isBlank()) {
+                        _lastOcrText.value = null
+                        _ocrStatus.value = "OCR scan finished — no readable text detected on screen."
+                    } else {
+                        _lastOcrText.value = extracted
+                        val lineCount = extracted.lineSequence().count { it.isNotBlank() }
+                        _ocrStatus.value = "Captured $lineCount line${if (lineCount == 1) "" else "s"} via ${visionProvider.capabilities.providerName}."
+                        _screenSnapshot.update { curr ->
+                            if (curr == null) null
+                            else {
+                                val merged = (curr.visibleText + extracted.lineSequence().map { it.trim() }.filter { it.isNotBlank() })
+                                    .distinct()
+                                    .take(80)
+                                curr.copy(visibleText = merged, source = "accessibility+ocr")
+                            }
+                        }
+                        _taskState.update { state ->
+                            state.copy(
+                                resultSummary = "Screen OCR captured $lineCount line(s) locally.",
+                                updatedAt = System.currentTimeMillis()
+                            )
+                        }
+                    }
+                }.onFailure { err ->
+                    _ocrStatus.value = err.message ?: "Screen OCR failed."
+                }
+            } finally {
+                _ocrRunning.value = false
+            }
+        }
     }
 
     fun setFilePickerCallback(callback: () -> Unit) {

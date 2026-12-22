@@ -4,11 +4,14 @@ import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
 import android.content.ComponentName
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.Path
 import android.graphics.Rect
+import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.text.TextUtils
+import android.view.Display
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import com.example.agent.observation.RawScreenNode
@@ -282,6 +285,63 @@ class AMAccessibilityService : AccessibilityService() {
             screenHeightPx = dm.heightPixels,
             source = "accessibility"
         )
+    }
+
+    /**
+     * Captures a single display screenshot (API 30+) using AccessibilityService.takeScreenshot
+     * for consent-gated on-device ML Kit OCR. Never stores screenshots to disk or network.
+     */
+    fun captureScreenshotBitmap(onResult: (Result<Bitmap>) -> Unit) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+            onResult(
+                Result.failure(
+                    UnsupportedOperationException(
+                        "Screen OCR screenshot capture requires Android 11 (API 30) or higher. Using Accessibility tree text instead."
+                    )
+                )
+            )
+            return
+        }
+        try {
+            takeScreenshot(
+                Display.DEFAULT_DISPLAY,
+                mainExecutor,
+                object : TakeScreenshotCallback {
+                    override fun onSuccess(screenshot: ScreenshotResult) {
+                        val buffer = screenshot.hardwareBuffer
+                        val colorSpace = screenshot.colorSpace
+                        try {
+                            val hwBitmap = Bitmap.wrapHardwareBuffer(buffer, colorSpace)
+                            if (hwBitmap == null) {
+                                onResult(Result.failure(IllegalStateException("Failed to wrap screenshot buffer.")))
+                                return
+                            }
+                            val softwareCopy = hwBitmap.copy(Bitmap.Config.ARGB_8888, false)
+                            hwBitmap.recycle()
+                            if (softwareCopy == null) {
+                                onResult(Result.failure(IllegalStateException("Failed to convert screenshot for OCR.")))
+                            } else {
+                                onResult(Result.success(softwareCopy))
+                            }
+                        } catch (e: Exception) {
+                            onResult(Result.failure(e))
+                        } finally {
+                            buffer.close()
+                        }
+                    }
+
+                    override fun onFailure(errorCode: Int) {
+                        onResult(
+                            Result.failure(
+                                IllegalStateException("Screenshot capture failed (code $errorCode). Ensure screen is unlocked and not FLAG_SECURE.")
+                            )
+                        )
+                    }
+                }
+            )
+        } catch (e: Exception) {
+            onResult(Result.failure(e))
+        }
     }
 
     fun longPressElementByText(targetText: String): AccessibilityActionResult {

@@ -35,6 +35,7 @@ import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.DocumentScanner
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Mic
@@ -122,6 +123,9 @@ fun AgentControlCenterScreen(viewModel: JarvisViewModel) {
     val taskState by orchestrator.taskState.collectAsState()
     val settings by orchestrator.settings.collectAsState()
     val screenSnapshot by orchestrator.screenSnapshot.collectAsState()
+    val ocrRunning by orchestrator.ocrRunning.collectAsState()
+    val lastOcrText by orchestrator.lastOcrText.collectAsState()
+    val ocrStatus by orchestrator.ocrStatus.collectAsState()
     val installedAppsCount by orchestrator.installedAppsCount.collectAsState()
     val presets by orchestrator.presets.collectAsState()
     val history by orchestrator.recentHistory.collectAsState()
@@ -248,6 +252,17 @@ fun AgentControlCenterScreen(viewModel: JarvisViewModel) {
                                 activeAppLabel = taskState.activeAppLabel,
                                 installedAppsCount = installedAppsCount,
                                 reasoningProviderName = orchestrator.reasoningProvider.capabilities.providerName,
+                                ocrConsentGranted = settings.visualOcrConsent,
+                                ocrRunning = ocrRunning,
+                                ocrStatus = ocrStatus,
+                                lastOcrText = lastOcrText,
+                                onRunOcrScan = {
+                                    if (settings.visualOcrConsent) {
+                                        orchestrator.runScreenOcrScan()
+                                    } else {
+                                        showSettingsDialog = true
+                                    }
+                                },
                                 onRefresh = {
                                     permissionVersion += 1
                                     orchestrator.refreshScreenSnapshot()
@@ -329,6 +344,17 @@ fun AgentControlCenterScreen(viewModel: JarvisViewModel) {
                             activeAppLabel = taskState.activeAppLabel,
                             installedAppsCount = installedAppsCount,
                             reasoningProviderName = orchestrator.reasoningProvider.capabilities.providerName,
+                            ocrConsentGranted = settings.visualOcrConsent,
+                            ocrRunning = ocrRunning,
+                            ocrStatus = ocrStatus,
+                            lastOcrText = lastOcrText,
+                            onRunOcrScan = {
+                                if (settings.visualOcrConsent) {
+                                    orchestrator.runScreenOcrScan()
+                                } else {
+                                    showSettingsDialog = true
+                                }
+                            },
                             onRefresh = {
                                 permissionVersion += 1
                                 orchestrator.refreshScreenSnapshot()
@@ -913,6 +939,11 @@ private fun AgentScreenPreviewCard(
     activeAppLabel: String,
     installedAppsCount: Int,
     reasoningProviderName: String,
+    ocrConsentGranted: Boolean,
+    ocrRunning: Boolean,
+    ocrStatus: String?,
+    lastOcrText: String?,
+    onRunOcrScan: () -> Unit,
     onRefresh: () -> Unit
 ) {
     val tokens = LocalJarvisTokens.current
@@ -928,7 +959,7 @@ private fun AgentScreenPreviewCard(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Default.Visibility, contentDescription = null, tint = tokens.accentBright, modifier = Modifier.size(18.dp))
                 Spacer(modifier = Modifier.width(6.dp))
-                Text("Live Screen Context", style = MaterialTheme.typography.titleMedium, color = tokens.textPrimary, modifier = Modifier.weight(1f))
+                Text("Live Screen Context & OCR", style = MaterialTheme.typography.titleMedium, color = tokens.textPrimary, modifier = Modifier.weight(1f))
                 IconButton(onClick = onRefresh, modifier = Modifier.testTag("agent_refresh_screen_btn")) {
                     Icon(Icons.Default.Refresh, contentDescription = "Refresh screen snapshot", tint = tokens.accentBright)
                 }
@@ -936,6 +967,19 @@ private fun AgentScreenPreviewCard(
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
                 StatusPill("$installedAppsCount APPS VISIBLE", SentinelEmerald, "agent_apps_count_pill")
                 StatusPill(reasoningProviderName.uppercase(), tokens.accentBright, "agent_reasoning_pill")
+                StatusPill(
+                    label = when {
+                        ocrRunning -> "OCR SCANNING…"
+                        ocrConsentGranted -> "ML KIT OCR READY"
+                        else -> "OCR CONSENT OFF"
+                    },
+                    color = when {
+                        ocrRunning -> QuantumGold
+                        ocrConsentGranted -> SentinelEmerald
+                        else -> tokens.textMuted
+                    },
+                    tag = "agent_ocr_status_pill"
+                )
             }
             if (snapshot == null) {
                 Text(
@@ -960,6 +1004,57 @@ private fun AgentScreenPreviewCard(
                         fontSize = 11.sp,
                         color = tokens.textMuted,
                         maxLines = 4,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+            OutlinedButton(
+                enabled = !ocrRunning,
+                onClick = onRunOcrScan,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .defaultMinSize(minHeight = 48.dp)
+                    .testTag("agent_run_ocr_btn")
+            ) {
+                Icon(
+                    imageVector = Icons.Default.DocumentScanner,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = when {
+                        ocrRunning -> "Scanning Screen OCR…"
+                        ocrConsentGranted -> "Scan Screen with On-Device OCR"
+                        else -> "Enable OCR Consent in Settings"
+                    }
+                )
+            }
+            if (!ocrStatus.isNullOrBlank()) {
+                Text(
+                    text = ocrStatus,
+                    fontSize = 11.sp,
+                    fontFamily = JetBrainsMonoFontFamily,
+                    color = if (ocrConsentGranted) tokens.accentBright else QuantumGold,
+                    modifier = Modifier.testTag("agent_ocr_status_text")
+                )
+            }
+            if (!lastOcrText.isNullOrBlank()) {
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = tokens.surfaceBg,
+                    border = BorderStroke(1.dp, tokens.glassBorder),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("agent_ocr_result_box")
+                ) {
+                    Text(
+                        text = lastOcrText.take(600),
+                        modifier = Modifier.padding(10.dp),
+                        fontSize = 11.sp,
+                        fontFamily = JetBrainsMonoFontFamily,
+                        color = tokens.textPrimary,
+                        maxLines = 6,
                         overflow = TextOverflow.Ellipsis
                     )
                 }

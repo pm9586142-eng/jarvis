@@ -287,6 +287,99 @@ private fun CockpitActionPill(
     }
 }
 
+/**
+ * Compact holographic theme switcher pill for one-tap switching between
+ * Classic Cyan (Cosmic), Stark Gold, and Deep Obsidian on the home dashboard.
+ */
+@Composable
+fun QuickHoloThemePill(
+    currentPreset: HudThemePreset,
+    onSelectPreset: (HudThemePreset) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val tokens = LocalJarvisTokens.current
+    val featuredPresets = listOf(
+        HudThemePreset.COSMIC_DEFAULT,
+        HudThemePreset.STARK_GOLD,
+        HudThemePreset.DEEP_OBSIDIAN
+    )
+    Row(
+        modifier = modifier
+            .clip(RoundedCornerShape(999.dp))
+            .background(tokens.glassBg.copy(alpha = 0.88f))
+            .border(1.dp, tokens.glassBorder, RoundedCornerShape(999.dp))
+            .padding(horizontal = 4.dp, vertical = 2.dp)
+            .testTag("quick_holo_theme_pill"),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(2.dp)
+    ) {
+        featuredPresets.forEach { preset ->
+            val selected = preset == currentPreset
+            val label = when (preset) {
+                HudThemePreset.COSMIC_DEFAULT -> "CYAN"
+                HudThemePreset.STARK_GOLD -> "GOLD"
+                HudThemePreset.DEEP_OBSIDIAN -> "OBSIDIAN"
+                else -> preset.shortLabel
+            }
+            val pillScale by animateFloatAsState(
+                targetValue = if (selected) 1.03f else 1.0f,
+                animationSpec = spring(
+                    dampingRatio = Spring.DampingRatioMediumBouncy,
+                    stiffness = Spring.StiffnessMediumLow
+                ),
+                label = "quick_holo_scale_${preset.id}"
+            )
+            val pillBg by animateColorAsState(
+                targetValue = if (selected) preset.primaryColor.copy(alpha = 0.22f) else Color.Transparent,
+                animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow),
+                label = "quick_holo_bg_${preset.id}"
+            )
+            val borderCol by animateColorAsState(
+                targetValue = if (selected) preset.primaryColor else Color.Transparent,
+                animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow),
+                label = "quick_holo_border_${preset.id}"
+            )
+            Row(
+                modifier = Modifier
+                    .graphicsLayer {
+                        scaleX = pillScale
+                        scaleY = pillScale
+                    }
+                    .defaultMinSize(minHeight = 48.dp)
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(pillBg)
+                    .border(1.dp, borderCol, RoundedCornerShape(999.dp))
+                    .clickable { onSelectPreset(preset) }
+                    .padding(horizontal = 10.dp, vertical = 6.dp)
+                    .testTag("quick_holo_theme_${preset.id}"),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(9.dp)
+                        .background(
+                            if (preset == HudThemePreset.DEEP_OBSIDIAN) Color(0xFF0B0F17) else preset.primaryColor,
+                            CircleShape
+                        )
+                        .border(
+                            1.dp,
+                            if (preset == HudThemePreset.DEEP_OBSIDIAN) preset.primaryColor else preset.bgColor.copy(alpha = 0.6f),
+                            CircleShape
+                        )
+                )
+                Text(
+                    text = label,
+                    color = if (selected) tokens.textPrimary else tokens.textMuted,
+                    fontSize = 10.sp,
+                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                    fontFamily = FontFamily.Monospace
+                )
+            }
+        }
+    }
+}
+
 @Composable
 fun CosmicHudThemeAndLayoutBar(
     currentPreset: HudThemePreset,

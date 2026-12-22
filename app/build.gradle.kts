@@ -141,6 +141,7 @@ dependencies {
   implementation(libs.play.services.location)
   implementation(libs.retrofit)
   implementation("com.google.ai.edge.litertlm:litertlm-android:0.16.1")
+  implementation(libs.mlkit.text.recognition)
   testImplementation(platform(libs.androidx.compose.bom))
   testImplementation(libs.androidx.compose.ui.test.junit4)
   testImplementation(libs.androidx.core)

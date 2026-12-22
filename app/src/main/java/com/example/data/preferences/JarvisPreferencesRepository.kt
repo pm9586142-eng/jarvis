@@ -102,6 +102,21 @@ enum class HudThemePreset(
         textPrimary = Color(0xFFFEF3C7),
         textMuted = Color(0xFFD6B98C)
     ),
+    DEEP_OBSIDIAN(
+        id = "deep_obsidian",
+        label = "Deep Obsidian",
+        shortLabel = "OBSIDIAN",
+        isLight = false,
+        bgColor = Color(0xFF030407),
+        surfaceColor = Color(0xFF0B0F17),
+        glassColor = Color(0xFF101622),
+        borderColor = Color(0xFF334155),
+        primaryColor = Color(0xFFCBD5E1),
+        brightColor = Color(0xFFF1F5F9),
+        glowColor = Color(0xFF38BDF8),
+        textPrimary = Color(0xFFF8FAFC),
+        textMuted = Color(0xFF94A3B8)
+    ),
     LIGHT_HUD(
         id = "light_hud",
         label = "Light HUD",
