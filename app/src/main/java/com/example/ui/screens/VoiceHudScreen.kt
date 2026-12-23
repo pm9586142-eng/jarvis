@@ -29,6 +29,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.HelpOutline
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
@@ -75,6 +76,7 @@ import com.example.ui.JarvisViewModel
 import com.example.ui.components.AudioWaveVisualizer
 import com.example.ui.components.NeuralIntelligenceCanvas
 import com.example.ui.components.VisualizerMode
+import com.example.ui.components.VoiceCommandsHelpModal
 import com.example.ui.theme.AlertCrimson
 import com.example.ui.theme.IceBlue
 import com.example.ui.theme.IceBlueBright
@@ -106,6 +108,7 @@ fun VoiceHudScreen(viewModel: JarvisViewModel) {
     val voiceMapsCitations by viewModel.latestVoiceMapsCitations.collectAsState()
 
     var pendingHandsFreeRequest by remember { mutableStateOf(false) }
+    var showHelpModal by remember { mutableStateOf(false) }
 
     val visualizerMode = when {
         isSpeaking -> VisualizerMode.SPEAKING
@@ -175,7 +178,7 @@ fun VoiceHudScreen(viewModel: JarvisViewModel) {
             )
         }
 
-        // Mute toggle + Language badge Top Right
+        // Help + Mute toggle + Language badge Top Right
         Row(
             modifier = Modifier
                 .align(Alignment.TopEnd)
@@ -183,6 +186,21 @@ fun VoiceHudScreen(viewModel: JarvisViewModel) {
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
+            IconButton(
+                onClick = { showHelpModal = true },
+                modifier = Modifier
+                    .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                    .background(ObsidianGlass, RoundedCornerShape(10.dp))
+                    .border(1.dp, ObsidianGlassBorder, RoundedCornerShape(10.dp))
+                    .testTag("voice_hud_help_btn")
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.HelpOutline,
+                    contentDescription = "Voice commands help",
+                    tint = IceBlueBright,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
             IconButton(
                 onClick = { viewModel.toggleVoiceMuted() },
                 modifier = Modifier
@@ -698,13 +716,41 @@ fun VoiceHudScreen(viewModel: JarvisViewModel) {
                 modifier = Modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Text(
-                    text = "INSTANT OFFLINE VOICE COMMANDS",
-                    color = MetallicSilverMuted,
-                    fontSize = 10.sp,
-                    fontFamily = FontFamily.Monospace,
-                    letterSpacing = 1.sp
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = "INSTANT OFFLINE VOICE COMMANDS",
+                        color = MetallicSilverMuted,
+                        fontSize = 10.sp,
+                        fontFamily = FontFamily.Monospace,
+                        letterSpacing = 1.sp,
+                        maxLines = 1,
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(end = 8.dp)
+                    )
+                    Box(
+                        modifier = Modifier
+                            .defaultMinSize(minHeight = 48.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable { showHelpModal = true }
+                            .padding(horizontal = 8.dp, vertical = 6.dp)
+                            .testTag("voice_hud_all_commands_btn"),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "ALL COMMANDS ?",
+                            color = IceBlueBright,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            fontFamily = FontFamily.Monospace,
+                            letterSpacing = 0.8.sp
+                        )
+                    }
+                }
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -712,12 +758,11 @@ fun VoiceHudScreen(viewModel: JarvisViewModel) {
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     listOf(
-                        "open maps",
-                        "cafes near me",
                         "open security",
                         "toggle lockdown",
                         "what's my battery",
                         "new chat",
+                        "turn on power saving",
                         "stop"
                     ).forEach { cmd ->
                         QuickVoicePill(
@@ -727,6 +772,16 @@ fun VoiceHudScreen(viewModel: JarvisViewModel) {
                     }
                 }
             }
+        }
+
+        if (showHelpModal) {
+            VoiceCommandsHelpModal(
+                onDismiss = { showHelpModal = false },
+                onTryCommand = { phrase ->
+                    showHelpModal = false
+                    viewModel.processVoiceInput(phrase)
+                }
+            )
         }
     }
 }
