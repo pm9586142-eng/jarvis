@@ -185,7 +185,9 @@ class ScreenMirrorService : Service() {
             var image: android.media.Image? = null
             try {
                 image = r.acquireLatestImage() ?: return@setOnImageAvailableListener
-                if (now - lastFrameSentAtMs < MIN_FRAME_INTERVAL_MS) {
+                if (!com.example.agent.observation.LiveFrameStreamer.shouldCaptureNow(now) &&
+                    (now - lastFrameSentAtMs < MIN_FRAME_INTERVAL_MS || frameSink == null)
+                ) {
                     return@setOnImageAvailableListener
                 }
                 val planes = image.planes
@@ -214,7 +216,16 @@ class ScreenMirrorService : Service() {
                 cropped.recycle()
                 val base64 = Base64.encodeToString(bytes, Base64.NO_WRAP)
                 lastFrameSentAtMs = now
-                frameSink?.invoke(base64, targetW, targetH)
+                val snap = com.example.agent.observation.LiveFrameStreamer.onFrameCaptured(
+                    jpegBytes = bytes,
+                    width = targetW,
+                    height = targetH,
+                    base64Jpeg = base64,
+                    nowMs = now
+                )
+                if (snap != null) {
+                    frameSink?.invoke(base64, targetW, targetH)
+                }
             } catch (_: Exception) {
                 // Ignore transient capture buffer / concurrent reader close error
             } finally {
@@ -237,6 +248,7 @@ class ScreenMirrorService : Service() {
 
     private fun stopMirroringInternal() {
         _isMirroring.value = false
+        com.example.agent.observation.LiveFrameStreamer.onStreamingStopped()
         val currentDisplay = virtualDisplay
         virtualDisplay = null
         runCatching { currentDisplay?.release() }
@@ -292,8 +304,15 @@ class ScreenMirrorService : Service() {
 
         fun stop(context: Context) {
             _isMirroring.value = false
-            runCatching {
-                context.stopService(Intent(context, ScreenMirrorService::class.java))
+            com.example.agent.observation.LiveFrameStreamer.onStreamingStopped()
+            val stopIntent = Intent(context, ScreenMirrorService::class.java).apply {
+                action = ACTION_STOP_MIRROR
+            }
+            val delivered = runCatching { context.startService(stopIntent) != null }.getOrDefault(false)
+            if (!delivered) {
+                runCatching {
+                    context.stopService(Intent(context, ScreenMirrorService::class.java))
+                }
             }
         }
     }

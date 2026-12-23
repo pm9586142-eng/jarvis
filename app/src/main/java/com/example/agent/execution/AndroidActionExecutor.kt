@@ -2,15 +2,23 @@ package com.example.agent.execution
 
 import android.content.Context
 import com.example.agent.applications.ApplicationAgent
+import com.example.agent.applications.ChromeAgent
+import com.example.agent.applications.DeviceUtilityAgent
 import com.example.agent.applications.FileAgent
+import com.example.agent.applications.GmailAgent
 import com.example.agent.applications.InstagramAgent
 import com.example.agent.applications.WhatsAppAgent
+import com.example.agent.applications.YouTubeAgent
 import com.example.agent.core.AgentAction
 import com.example.agent.core.AgentActionType
+import com.example.agent.core.AgentErrorClassifier
+import com.example.agent.core.AgentErrorKind
 import com.example.agent.core.AgentExecutionOutcome
 import com.example.agent.core.AgentLanguage
 import com.example.agent.core.AgentMemoryManager
 import com.example.agent.core.AgentPermissionChecker
+import com.example.agent.core.AgentToolRegistry
+import com.example.agent.core.PromptInjectionFence
 import com.example.agent.core.ReasoningProvider
 import com.example.agent.core.ToolExecutionProvider
 import com.example.agent.observation.ScreenContext
@@ -34,36 +42,79 @@ class AndroidActionExecutor(
 ) : ToolExecutionProvider {
 
     private var lastExtractedText: String = ""
+    @Volatile
+    private var cancelled: Boolean = false
+    private val chromeAgent = ChromeAgent(context)
+    private val gmailAgent = GmailAgent(context, appAgent)
+    private val youTubeAgent = YouTubeAgent(appAgent)
+    private val deviceUtilityAgent = DeviceUtilityAgent(context)
+
+    fun cancelInFlight() {
+        cancelled = true
+    }
 
     override suspend fun execute(
         action: AgentAction,
         screenContext: ScreenContext?,
         confirmed: Boolean
     ): AgentExecutionOutcome {
+        cancelled = false
+        val safeAction = action.copy(
+            parameters = PromptInjectionFence.sanitizeActionParameters(action.parameters)
+        )
         // Hard block guard
-        if (action.type == AgentActionType.HARD_BLOCKED) {
+        if (safeAction.type == AgentActionType.HARD_BLOCKED) {
             return AgentExecutionOutcome(
                 ok = false,
-                message = action.description,
-                code = "HARD_BLOCKED"
+                message = safeAction.description,
+                code = "HARD_BLOCKED",
+                errorKind = AgentErrorKind.TOOL_FAILURE
+            )
+        }
+
+        val validation = AgentToolRegistry.validate(safeAction)
+        if (!validation.valid) {
+            return AgentExecutionOutcome(
+                ok = false,
+                message = validation.errors.joinToString(" "),
+                code = "INVALID_TOOL_INPUT",
+                errorKind = AgentErrorKind.TOOL_FAILURE
             )
         }
 
         // Permission check
-        val missing = AgentPermissionChecker.findMissingPermission(context, action.requiredPermissions)
-        if (missing != null && action.type != AgentActionType.READ_VISIBLE_TEXT) {
+        val missing = AgentPermissionChecker.findMissingPermission(context, safeAction.requiredPermissions)
+        if (missing != null && safeAction.type != AgentActionType.READ_VISIBLE_TEXT) {
             return AgentExecutionOutcome(
                 ok = false,
                 message = AgentPermissionChecker.humanExplanation(missing),
                 missingPermission = missing,
-                code = "PERMISSION_REQUIRED"
+                code = "PERMISSION_REQUIRED",
+                errorKind = AgentErrorClassifier.classify("PERMISSION_REQUIRED", missing)
             )
         }
 
-        return when (action.type) {
+        if (cancelled) {
+            return AgentExecutionOutcome(
+                ok = false,
+                message = "Cancelled before executing ${safeAction.description}.",
+                code = "CANCELLED",
+                errorKind = AgentErrorKind.USER_INTERRUPTION
+            )
+        }
+
+        return when (safeAction.type) {
             AgentActionType.OPEN_APP -> {
-                val app = action.parameters["appName"] ?: action.targetApp.orEmpty()
-                val res = appAgent.launchApp(app)
+                val app = safeAction.parameters["appName"] ?: safeAction.targetApp.orEmpty()
+                val lowerApp = app.lowercase()
+                val res = when {
+                    lowerApp.startsWith("settings:") -> deviceUtilityAgent.openSettingsPanel(app.substringAfter(':'))
+                    lowerApp == "settings" || lowerApp == "android settings" -> deviceUtilityAgent.openSettingsPanel("")
+                    lowerApp == "gmail" -> gmailAgent.openInbox()
+                    lowerApp == "youtube" -> youTubeAgent.open()
+                    !safeAction.parameters["url"].isNullOrBlank() -> chromeAgent.openUrl(safeAction.parameters["url"].orEmpty())
+                    else -> appAgent.launchApp(app)
+                }
                 if (res.ok) {
                     memoryManager.updateContext { it.copy(lastAppLabel = app, lastAppPackage = res.targetAppOpened) }
                 }
@@ -95,15 +146,25 @@ class AndroidActionExecutor(
                     )
                 }
                 val ctx = memoryManager.taskContext.value
-                if (channel == "instagram") {
-                    instagramAgent.prepareConfirmedDm(recipient.ifBlank { ctx.lastInstagramHandle.orEmpty() }, body)
-                } else {
-                    val phone = if (recipient.isBlank() || ctx.lastContactName.equals(recipient, ignoreCase = true)) {
-                        ctx.lastContactPhone.orEmpty()
-                    } else {
-                        ""
+                when (channel) {
+                    "instagram" -> instagramAgent.prepareConfirmedDm(recipient.ifBlank { ctx.lastInstagramHandle.orEmpty() }, body)
+                    "gmail", "email" -> gmailAgent.composeDraft(recipient, action.parameters["subject"].orEmpty(), body)
+                    "sms", "messages" -> {
+                        val phone = if (recipient.isBlank() || ctx.lastContactName.equals(recipient, ignoreCase = true)) {
+                            ctx.lastContactPhone.orEmpty().ifBlank { recipient }
+                        } else {
+                            recipient
+                        }
+                        deviceUtilityAgent.openSmsDraft(phone, body)
                     }
-                    whatsAppAgent.sendConfirmedMessage(recipient, phone, body)
+                    else -> {
+                        val phone = if (recipient.isBlank() || ctx.lastContactName.equals(recipient, ignoreCase = true)) {
+                            ctx.lastContactPhone.orEmpty()
+                        } else {
+                            ""
+                        }
+                        whatsAppAgent.sendConfirmedMessage(recipient, phone, body)
+                    }
                 }
             }
 
@@ -136,7 +197,12 @@ class AndroidActionExecutor(
                     }
                     instagramAgent.openProfileOrSearch(query)
                 } else {
-                    appAgent.searchInApp(action.targetApp ?: "Chrome", query)
+                    val target = action.targetApp ?: "Chrome"
+                    when (target.lowercase()) {
+                        "chrome", "google", "web" -> chromeAgent.searchWeb(query)
+                        "youtube" -> youTubeAgent.search(query)
+                        else -> appAgent.searchInApp(target, query)
+                    }
                 }
             }
 
@@ -296,7 +362,12 @@ class AndroidActionExecutor(
                         code = "CONFIRMATION_REQUIRED"
                     )
                 }
-                fileAgent.shareDocument(uri, "application/pdf", action.targetPackage)
+                val resolvedMime = action.parameters["mimeType"]
+                    ?.takeIf { it.isNotBlank() }
+                    ?: memoryManager.taskContext.value.lastFileMimeType
+                    ?: context.contentResolver.getType(android.net.Uri.parse(uri))
+                    ?: "application/octet-stream"
+                fileAgent.shareDocument(uri, resolvedMime, action.targetPackage)
             }
 
             AgentActionType.WAIT_FOR_SCREEN -> {

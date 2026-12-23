@@ -20,9 +20,12 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         CommandHistoryEntity::class,
         MediaItemEntity::class,
         SavedPlaceEntity::class,
-        AgentTaskEntity::class
+        AgentTaskEntity::class,
+        AgentCheckpointEntity::class,
+        AgentEpisodeEntity::class,
+        AgentLearnedWorkflowEntity::class
     ],
-    version = 13,
+    version = 14,
     exportSchema = false
 )
 abstract class JarvisDatabase : RoomDatabase() {
@@ -38,6 +41,9 @@ abstract class JarvisDatabase : RoomDatabase() {
     abstract fun mediaItemDao(): MediaItemDao
     abstract fun savedPlaceDao(): SavedPlaceDao
     abstract fun agentTaskDao(): AgentTaskDao
+    abstract fun agentCheckpointDao(): AgentCheckpointDao
+    abstract fun agentEpisodeDao(): AgentEpisodeDao
+    abstract fun agentLearnedWorkflowDao(): AgentLearnedWorkflowDao
 
     companion object {
         @Volatile
@@ -295,6 +301,61 @@ abstract class JarvisDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_13_14 = object : Migration(13, 14) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `agent_checkpoints` (
+                        `taskId` TEXT NOT NULL,
+                        `rawCommand` TEXT NOT NULL,
+                        `language` TEXT NOT NULL,
+                        `stepIndex` INTEGER NOT NULL,
+                        `planJson` TEXT NOT NULL,
+                        `activeApp` TEXT NOT NULL,
+                        `pauseReason` TEXT NOT NULL,
+                        `updatedAt` INTEGER NOT NULL,
+                        PRIMARY KEY(`taskId`)
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `agent_episodes` (
+                        `id` TEXT NOT NULL,
+                        `taskId` TEXT NOT NULL,
+                        `appPackage` TEXT NOT NULL,
+                        `commandSummary` TEXT NOT NULL,
+                        `status` TEXT NOT NULL,
+                        `errorKind` TEXT NOT NULL,
+                        `planSource` TEXT NOT NULL,
+                        `durationMs` INTEGER NOT NULL,
+                        `verifiedSteps` INTEGER NOT NULL,
+                        `totalSteps` INTEGER NOT NULL,
+                        `timestamp` INTEGER NOT NULL,
+                        PRIMARY KEY(`id`)
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `agent_learned_workflows` (
+                        `id` TEXT NOT NULL,
+                        `triggerNormalized` TEXT NOT NULL,
+                        `displayTitle` TEXT NOT NULL,
+                        `targetPackage` TEXT NOT NULL,
+                        `stepsJson` TEXT NOT NULL,
+                        `successCount` INTEGER NOT NULL,
+                        `failureCount` INTEGER NOT NULL,
+                        `confidence` REAL NOT NULL,
+                        `enabled` INTEGER NOT NULL,
+                        `lastUsedAt` INTEGER NOT NULL,
+                        PRIMARY KEY(`id`)
+                    )
+                    """.trimIndent()
+                )
+            }
+        }
+
         fun getDatabase(context: Context): JarvisDatabase {
             return INSTANCE ?: synchronized(this) {
                 val instance = Room.databaseBuilder(
@@ -314,7 +375,8 @@ abstract class JarvisDatabase : RoomDatabase() {
                         MIGRATION_9_10,
                         MIGRATION_10_11,
                         MIGRATION_11_12,
-                        MIGRATION_12_13
+                        MIGRATION_12_13,
+                        MIGRATION_13_14
                     )
                     .build()
                 INSTANCE = instance

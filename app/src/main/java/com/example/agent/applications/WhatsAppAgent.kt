@@ -148,9 +148,11 @@ class WhatsAppAgent(
             }
             context.startActivity(intent)
 
-            // Only tap Send if Accessibility is enabled AND a Send button is unambiguously present
+            // Fix race bug: never click "Send" before WhatsApp is actually the active foreground window.
             val service = AMAccessibilityService.current()
-            val tappedSend = if (service != null && normalizedPhone.length >= 8) {
+            val activePkg = AMAccessibilityService.activePackage.value
+            val isTargetForeground = activePkg.equals(pkg, ignoreCase = true)
+            val tappedSend = if (service != null && normalizedPhone.length >= 8 && isTargetForeground) {
                 val res = service.clickElementByTextOrLabel("Send")
                 res.ok
             } else {
@@ -167,7 +169,9 @@ class WhatsAppAgent(
             } else {
                 AgentExecutionOutcome(
                     ok = true,
-                    message = "Prepared WhatsApp message to $recipientName. Please tap Send in WhatsApp to finish (final send could not be automatically verified).",
+                    message = "Opened WhatsApp message composer for $recipientName. Please tap Send in WhatsApp to finish (final send cannot be verified before WhatsApp finishes rendering).",
+                    code = "UNCERTAIN_RESULT",
+                    errorKind = com.example.agent.core.AgentErrorKind.UNCERTAIN_RESULT,
                     targetAppOpened = pkg,
                     verifiedByObservation = false
                 )
@@ -176,7 +180,8 @@ class WhatsAppAgent(
             AgentExecutionOutcome(
                 ok = false,
                 message = "Could not open WhatsApp message composer: ${e.message}",
-                code = "WHATSAPP_SEND_FAILED"
+                code = "WHATSAPP_SEND_FAILED",
+                errorKind = com.example.agent.core.AgentErrorKind.TOOL_FAILURE
             )
         }
     }

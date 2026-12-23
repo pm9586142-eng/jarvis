@@ -57,6 +57,12 @@ object PromptInjectionFence {
     fun containsOtpOrVerificationCode(text: String): Boolean =
         OTP_PATTERN.containsMatchIn(text) ||
             Regex("(?i)\\b(?:your\\s+code\\s+is|otp\\s+is|do\\s+not\\s+share\\s+this\\s+code)\\b").containsMatchIn(text)
+
+    fun sanitizeActionParameters(params: Map<String, String>): Map<String, String> =
+        params.mapValues { (key, value) ->
+            val clean = if (key == "url") value.trim() else sanitizeUntrustedText(value)
+            clean.take(1_200)
+        }
 }
 
 /**

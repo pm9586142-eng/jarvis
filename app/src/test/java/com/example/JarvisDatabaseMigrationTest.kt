@@ -167,7 +167,8 @@ class JarvisDatabaseMigrationTest {
                 JarvisDatabase.MIGRATION_9_10,
                 JarvisDatabase.MIGRATION_10_11,
                 JarvisDatabase.MIGRATION_11_12,
-                JarvisDatabase.MIGRATION_12_13
+                JarvisDatabase.MIGRATION_12_13,
+                JarvisDatabase.MIGRATION_13_14
             )
             .allowMainThreadQueries()
             .build()
@@ -274,5 +275,52 @@ class JarvisDatabaseMigrationTest {
         val agentTasks = migratedDb.agentTaskDao().observeRecentTasks().first()
         assertEquals(1, agentTasks.size)
         assertEquals("agent_task_migration_1", agentTasks.first().id)
+
+        migratedDb.agentCheckpointDao().upsert(
+            com.example.data.db.AgentCheckpointEntity(
+                taskId = "cp_mig_1",
+                rawCommand = "Open Chrome",
+                language = "en",
+                stepIndex = 0,
+                planJson = "{\"steps\":[]}",
+                activeApp = "Chrome",
+                pauseReason = "User switched app",
+                updatedAt = 1_700_000_003_000L
+            )
+        )
+        assertEquals(1, migratedDb.agentCheckpointDao().observeCheckpoints().first().size)
+
+        migratedDb.agentEpisodeDao().insert(
+            com.example.data.db.AgentEpisodeEntity(
+                id = "ep_mig_1",
+                taskId = "agent_task_migration_1",
+                appPackage = "com.google.android.youtube",
+                commandSummary = "Open YouTube",
+                status = "SUCCEEDED",
+                errorKind = "",
+                planSource = "rules",
+                durationMs = 2000L,
+                verifiedSteps = 1,
+                totalSteps = 1,
+                timestamp = 1_700_000_004_000L
+            )
+        )
+        assertEquals(1, migratedDb.agentEpisodeDao().observeRecentEpisodes().first().size)
+
+        migratedDb.agentLearnedWorkflowDao().upsert(
+            com.example.data.db.AgentLearnedWorkflowEntity(
+                id = "wf_mig_1",
+                triggerNormalized = "open youtube",
+                displayTitle = "Open YouTube",
+                targetPackage = "com.google.android.youtube",
+                stepsJson = "{\"steps\":[]}",
+                successCount = 1,
+                failureCount = 0,
+                confidence = 0.85f,
+                enabled = true,
+                lastUsedAt = 1_700_000_005_000L
+            )
+        )
+        assertEquals(1, migratedDb.agentLearnedWorkflowDao().observeWorkflows().first().size)
     }
 }

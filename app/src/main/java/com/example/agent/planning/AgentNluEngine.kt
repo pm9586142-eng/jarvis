@@ -45,7 +45,8 @@ data class ParsedAgentCommand(
     val fileQuery: String? = null,
     val direction: String? = null,
     val blockedReason: String? = null,
-    val openProfileAndSummarize: Boolean = false
+    val openProfileAndSummarize: Boolean = false,
+    val confidence: Float = 0.90f
 )
 
 /**

@@ -147,6 +147,10 @@ fun AgentControlCenterScreen(viewModel: JarvisViewModel) {
     val installedAppsCount by orchestrator.installedAppsCount.collectAsState()
     val presets by orchestrator.presets.collectAsState()
     val history by orchestrator.recentHistory.collectAsState()
+    val checkpoints by orchestrator.checkpoints.collectAsState()
+    val recentEpisodes by orchestrator.recentEpisodes.collectAsState()
+    val learnedWorkflows by orchestrator.learnedWorkflows.collectAsState()
+    val frameMetrics by com.example.agent.observation.LiveFrameStreamer.metrics.collectAsState()
     val cloudSyncState by viewModel.cloudSyncState.collectAsState()
     val isListening by viewModel.voiceManager.isListening.collectAsState()
 
@@ -334,6 +338,13 @@ fun AgentControlCenterScreen(viewModel: JarvisViewModel) {
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     item {
+                        com.example.ui.components.AgentActiveCheckpointBanner(
+                            checkpoints = checkpoints,
+                            onResume = { orchestrator.resumeFromCheckpoint(it) },
+                            onDismiss = { orchestrator.dismissCheckpoint(it) }
+                        )
+                    }
+                    item {
                         AgentCommandCard(
                             commandText = commandText,
                             onCommandChange = { commandText = it },
@@ -430,6 +441,31 @@ fun AgentControlCenterScreen(viewModel: JarvisViewModel) {
                                 commandText = cmd
                                 orchestrator.replayTask(cmd)
                             }
+                        )
+                    }
+                    item {
+                        com.example.ui.components.AgentEngineDiagnosticsPanel(
+                            providerName = orchestrator.reasoningProvider.capabilities.providerName,
+                            planSource = taskState.planSource,
+                            planConfidence = taskState.planConfidence,
+                            settings = settings,
+                            frameMetrics = frameMetrics,
+                            onToggleCloudPlanning = { enabled ->
+                                orchestrator.updateSettings { it.copy(useCloudPlanning = enabled) }
+                            },
+                            onToggleLiveNotification = { enabled ->
+                                orchestrator.updateSettings { it.copy(liveNotificationEnabled = enabled) }
+                            },
+                            onEmergencyStop = { orchestrator.emergencyStop() }
+                        )
+                    }
+                    item {
+                        com.example.ui.components.AgentMemoryAndWorkflowsPanel(
+                            episodes = recentEpisodes,
+                            workflows = learnedWorkflows,
+                            onToggleWorkflow = { id, enabled -> orchestrator.toggleLearnedWorkflow(id, enabled) },
+                            onDeleteWorkflow = { id -> orchestrator.deleteLearnedWorkflow(id) },
+                            onClearAll = { orchestrator.clearAllLearnedMemory() }
                         )
                     }
                     item { Spacer(modifier = Modifier.height(24.dp)) }
@@ -564,8 +600,14 @@ private fun AgentCommandCard(
         AgentTaskStatus.UNVERIFIED -> QuantumGold
         AgentTaskStatus.FAILED -> AlertCrimson
         AgentTaskStatus.AWAITING_CONFIRMATION, AgentTaskStatus.AWAITING_CLARIFICATION -> QuantumGold
-        AgentTaskStatus.EXECUTING, AgentTaskStatus.OBSERVING, AgentTaskStatus.PLANNING, AgentTaskStatus.VERIFYING -> tokens.accentBright
-        AgentTaskStatus.PAUSED -> AtmosphericVioletGlow
+        AgentTaskStatus.EXECUTING,
+        AgentTaskStatus.OBSERVING,
+        AgentTaskStatus.UNDERSTANDING,
+        AgentTaskStatus.PLANNING,
+        AgentTaskStatus.VALIDATING,
+        AgentTaskStatus.VERIFYING,
+        AgentTaskStatus.RECOVERING -> tokens.accentBright
+        AgentTaskStatus.PAUSED, AgentTaskStatus.PAUSED_BY_USER -> AtmosphericVioletGlow
         else -> tokens.textMuted
     }
     val (syncLabel, syncColor) = when (cloudSyncStatus) {
@@ -652,9 +694,13 @@ private fun AgentCommandCard(
                 }
             }
 
-            if (taskState.isActive || taskState.status == AgentTaskStatus.PAUSED || taskState.status == AgentTaskStatus.AWAITING_CONFIRMATION) {
+            if (taskState.isActive ||
+                taskState.status == AgentTaskStatus.PAUSED ||
+                taskState.status == AgentTaskStatus.PAUSED_BY_USER ||
+                taskState.status == AgentTaskStatus.AWAITING_CONFIRMATION
+            ) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                    if (taskState.status == AgentTaskStatus.PAUSED) {
+                    if (taskState.status == AgentTaskStatus.PAUSED || taskState.status == AgentTaskStatus.PAUSED_BY_USER) {
                         OutlinedButton(
                             onClick = onResume,
                             modifier = Modifier

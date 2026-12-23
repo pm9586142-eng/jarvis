@@ -9,7 +9,11 @@ import com.example.agent.applications.WhatsAppAgent
 import com.example.agent.core.AgentAction
 import com.example.agent.core.AgentActionType
 import com.example.agent.core.AgentConfirmationRequest
+import com.example.agent.core.AgentErrorClassifier
+import com.example.agent.core.AgentErrorKind
+import com.example.agent.core.AgentIntelligenceProvider
 import com.example.agent.core.AgentLanguage
+import com.example.agent.core.AgentLearningStore
 import com.example.agent.core.AgentMemoryManager
 import com.example.agent.core.AgentPendingDialogPrompt
 import com.example.agent.core.AgentPreferencesStore
@@ -18,6 +22,7 @@ import com.example.agent.core.AgentSettings
 import com.example.agent.core.AgentStepRecord
 import com.example.agent.core.AgentTaskState
 import com.example.agent.core.AgentTaskStatus
+import com.example.agent.core.HybridAgentIntelligenceProvider
 import com.example.agent.core.LocalExtractiveReasoningProvider
 import com.example.agent.core.OllamaReasoningProvider
 import com.example.agent.core.PromptInjectionFence
@@ -27,13 +32,19 @@ import com.example.agent.core.StepVerificationStatus
 import com.example.agent.core.ToolExecutionProvider
 import com.example.agent.core.VisionProvider
 import com.example.agent.execution.AndroidActionExecutor
+import com.example.agent.observation.FrameSamplingMode
+import com.example.agent.observation.LiveFrameStreamer
 import com.example.agent.observation.MlKitScreenOcrProvider
 import com.example.agent.observation.ScreenContext
 import com.example.agent.planning.AgentIntent
 import com.example.agent.planning.AgentNluEngine
 import com.example.agent.planning.AgentRecoveryManager
 import com.example.agent.planning.AgentTaskPlanner
+import com.example.agent.planning.TaskPlan
 import com.example.agent.planning.TaskVerifier
+import com.example.data.db.AgentCheckpointEntity
+import com.example.data.db.AgentEpisodeEntity
+import com.example.data.db.AgentLearnedWorkflowEntity
 import com.example.data.db.AgentTaskDao
 import com.example.data.db.AgentTaskEntity
 import com.example.phone.AMAccessibilityService
@@ -73,7 +84,10 @@ class AMAgentOrchestrator(
     private val screenSnapshotProvider: () -> ScreenContext? = { AMAccessibilityService.current()?.captureScreenSnapshot() },
     private val onRequestFilePicker: () -> Unit = {},
     private val onSpeakFeedback: (String, AgentLanguage) -> Unit = { _, _ -> },
-    private val onTaskPersisted: (AgentTaskEntity) -> Unit = {}
+    private val onTaskPersisted: (AgentTaskEntity) -> Unit = {},
+    val learningStore: AgentLearningStore? = null,
+    private val optionalCloudPlanner: (suspend (String) -> Result<String>)? = null,
+    private val onEmergencyStopVoice: () -> Unit = {}
 ) {
     private val appAgent = ApplicationAgent(context)
     private val whatsAppAgent = WhatsAppAgent(context, appAgent)
@@ -83,11 +97,22 @@ class AMAgentOrchestrator(
     private val _settings = MutableStateFlow(preferencesStore?.load() ?: AgentSettings())
     val settings: StateFlow<AgentSettings> = _settings.asStateFlow()
 
-    val reasoningProvider: ReasoningProvider = reasoningProviderOverride ?: OllamaReasoningProvider(
+    private val ollamaProvider = OllamaReasoningProvider(
         baseUrlProvider = { _settings.value.ollamaBaseUrl },
         modelProvider = { _settings.value.ollamaModel },
         fallback = LocalExtractiveReasoningProvider()
     )
+
+    val intelligenceProvider: AgentIntelligenceProvider? = if (reasoningProviderOverride == null) {
+        HybridAgentIntelligenceProvider(
+            settingsProvider = { _settings.value },
+            ollamaProvider = ollamaProvider,
+            fallback = LocalExtractiveReasoningProvider(),
+            optionalCloudCompletion = optionalCloudPlanner
+        )
+    } else null
+
+    val reasoningProvider: ReasoningProvider = reasoningProviderOverride ?: intelligenceProvider ?: ollamaProvider
 
     private val defaultExecutor = AndroidActionExecutor(
         context = context,
@@ -127,8 +152,19 @@ class AMAgentOrchestrator(
     val recentHistory: StateFlow<List<AgentTaskEntity>> = (agentTaskDao?.observeRecentTasks() ?: emptyFlow())
         .stateIn(scope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
+    val checkpoints: StateFlow<List<AgentCheckpointEntity>> = (learningStore?.checkpoints ?: emptyFlow())
+        .stateIn(scope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val recentEpisodes: StateFlow<List<AgentEpisodeEntity>> = (learningStore?.recentEpisodes ?: emptyFlow())
+        .stateIn(scope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val learnedWorkflows: StateFlow<List<AgentLearnedWorkflowEntity>> = (learningStore?.learnedWorkflows ?: emptyFlow())
+        .stateIn(scope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
     private var activeJob: Job? = null
     private var paused = false
+    private var activeTaskPlan: TaskPlan? = null
+    private var expectedTargetPackage: String? = null
     private var pendingPlanActions: List<AgentAction> = emptyList()
     private var currentStepIndex: Int = 0
     private var awaitingConfirmationActionId: String? = null
@@ -139,11 +175,29 @@ class AMAgentOrchestrator(
     )
 
     init {
+        AgentForegroundNotification.attach(this)
         scope.launch {
             AMAccessibilityService.latestScreenEvent.collect {
                 if (_taskState.value.isActive) {
                     refreshScreenSnapshot()
                 }
+            }
+        }
+        scope.launch {
+            AMAccessibilityService.activePackage.collect { pkg ->
+                checkUserTakeover(pkg)
+            }
+        }
+        scope.launch {
+            _taskState.collect { state ->
+                AgentForegroundNotification.update(context, state, _settings.value.liveNotificationEnabled)
+                LiveFrameStreamer.setSamplingMode(
+                    when (state.status) {
+                        AgentTaskStatus.VERIFYING -> FrameSamplingMode.BURST_VERIFY
+                        AgentTaskStatus.EXECUTING, AgentTaskStatus.OBSERVING -> FrameSamplingMode.NORMAL
+                        else -> FrameSamplingMode.IDLE
+                    }
+                )
             }
         }
     }
@@ -255,7 +309,11 @@ class AMAgentOrchestrator(
         scope.launch {
             val info = fileAgent.inspectDocumentUri(uri)
             memoryManager.updateContext {
-                it.copy(lastFileName = info.displayName, lastFileUri = info.uri)
+                it.copy(
+                    lastFileName = info.displayName,
+                    lastFileUri = info.uri,
+                    lastFileMimeType = info.mimeType
+                )
             }
             if (info.previewText.isNotBlank()) {
                 defaultExecutor.setExtractedDocumentText(info.previewText)
@@ -466,6 +524,43 @@ class AMAgentOrchestrator(
 
         val plan = AgentTaskPlanner.buildPlan(parsed, _settings.value.stepTimeoutMs)
         if (plan.actions.isEmpty()) {
+            val aiPlanner = intelligenceProvider
+            if (aiPlanner != null &&
+                (OllamaReasoningProvider.normalizeBaseUrl(_settings.value.ollamaBaseUrl) != null || _settings.value.useCloudPlanning)
+            ) {
+                _taskState.value = AgentTaskState(
+                    taskId = taskId,
+                    rawCommand = effectiveCommand,
+                    language = parsed.language,
+                    status = AgentTaskStatus.UNDERSTANDING,
+                    currentScreenSummary = snap?.toSummaryLine() ?: "No active screen snapshot yet.",
+                    resultSummary = "Analyzing objective with hybrid AI planner…",
+                    startedAt = now,
+                    updatedAt = now
+                )
+                activeJob = scope.launch {
+                    val aiPlan = aiPlanner.plan(effectiveCommand, snap, parsed.language, _settings.value.stepTimeoutMs)
+                    aiPlan.onSuccess { structured ->
+                        startStructuredPlan(taskId, effectiveCommand, parsed.language, structured, snap, now)
+                    }.onFailure { err ->
+                        val msg = "I could not map \"$effectiveCommand\" to an authorized Android action yet. (${err.message ?: "No AI plan available"})"
+                        val fail = AgentTaskState(
+                            taskId = taskId,
+                            rawCommand = effectiveCommand,
+                            language = parsed.language,
+                            status = AgentTaskStatus.FAILED,
+                            currentScreenSummary = snap?.toSummaryLine() ?: "No active screen snapshot yet.",
+                            lastError = msg,
+                            lastErrorKind = AgentErrorKind.MODEL,
+                            startedAt = now,
+                            updatedAt = System.currentTimeMillis()
+                        )
+                        _taskState.value = fail
+                        persistTask(fail)
+                    }
+                }
+                return
+            }
             val msg = "I could not map \"$effectiveCommand\" to an authorized Android action yet. Try opening an app, searching, reading visible screen text, or messaging a contact."
             _taskState.value = AgentTaskState(
                 taskId = taskId,
@@ -474,35 +569,57 @@ class AMAgentOrchestrator(
                 status = AgentTaskStatus.FAILED,
                 currentScreenSummary = snap?.toSummaryLine() ?: "No active screen snapshot yet.",
                 lastError = msg,
+                lastErrorKind = AgentErrorKind.TOOL_FAILURE,
                 startedAt = now,
                 updatedAt = now
             )
             return
         }
 
-        pendingPlanActions = plan.actions.map { action ->
+        val structuredPlan = TaskPlan.fromActionGraph(
+            goal = effectiveCommand,
+            graph = plan,
+            source = "rules",
+            confidence = parsed.confidence
+        )
+        startStructuredPlan(taskId, effectiveCommand, parsed.language, structuredPlan, snap, now)
+    }
+
+    private fun startStructuredPlan(
+        taskId: String,
+        effectiveCommand: String,
+        language: AgentLanguage,
+        plan: TaskPlan,
+        snap: ScreenContext?,
+        startedAtMs: Long
+    ) {
+        activeTaskPlan = plan
+        pendingPlanActions = plan.steps.map { step ->
+            val action = step.action
             if (action.type == AgentActionType.SUMMARIZE_CONTENT) {
-                action.copy(parameters = action.parameters + ("language" to parsed.language.code))
+                action.copy(parameters = action.parameters + ("language" to language.code))
             } else {
                 action
             }
         }
         currentStepIndex = 0
+        expectedTargetPackage = pendingPlanActions.firstOrNull { !it.targetPackage.isNullOrBlank() }?.targetPackage
         val initialRecords = pendingPlanActions.map { AgentStepRecord(action = it) }
         _taskState.value = AgentTaskState(
             taskId = taskId,
             rawCommand = effectiveCommand,
-            language = parsed.language,
-            status = AgentTaskStatus.PLANNING,
-            activeAppLabel = parsed.targetApp ?: snap?.appLabel.orEmpty(),
+            language = language,
+            status = AgentTaskStatus.VALIDATING,
+            activeAppLabel = pendingPlanActions.firstOrNull()?.targetApp ?: snap?.appLabel.orEmpty(),
             activePackage = snap?.packageName.orEmpty(),
             currentScreenSummary = snap?.toSummaryLine() ?: "No active screen snapshot yet.",
             steps = initialRecords,
+            planSource = plan.source,
+            planConfidence = plan.confidence,
             isUntrustedContentPresent = snap?.hasUntrustedInjectionFlag == true,
-            startedAt = now,
-            updatedAt = now
+            startedAt = startedAtMs,
+            updatedAt = System.currentTimeMillis()
         )
-
         launchExecutionLoop(startIndex = 0, confirmedForStartIndex = false)
     }
 
@@ -610,21 +727,133 @@ class AMAgentOrchestrator(
         launchExecutionLoop(startIndex = idx, confirmedForStartIndex = true)
     }
 
-    fun pauseTask() {
+    fun pauseTask(reason: String? = null, byUserTakeover: Boolean = false) {
         if (!_taskState.value.isActive) return
         paused = true
-        _taskState.update { it.copy(status = AgentTaskStatus.PAUSED, updatedAt = System.currentTimeMillis()) }
+        val status = if (byUserTakeover) AgentTaskStatus.PAUSED_BY_USER else AgentTaskStatus.PAUSED
+        val state = _taskState.value.copy(
+            status = status,
+            resultSummary = reason ?: if (byUserTakeover) "Paused — you switched apps or took control. Tap Resume to continue." else "Paused by user.",
+            lastErrorKind = if (byUserTakeover) AgentErrorKind.USER_INTERRUPTION else null,
+            activeCheckpointId = _taskState.value.taskId.ifBlank { null },
+            updatedAt = System.currentTimeMillis()
+        )
+        _taskState.value = state
+        val plan = activeTaskPlan
+        if (plan != null && learningStore != null && state.taskId.isNotBlank()) {
+            scope.launch(Dispatchers.IO) {
+                runCatching {
+                    learningStore.saveCheckpoint(
+                        taskId = state.taskId,
+                        rawCommand = state.rawCommand,
+                        language = state.language,
+                        stepIndex = currentStepIndex,
+                        plan = plan,
+                        activeApp = state.activeAppLabel,
+                        pauseReason = state.resultSummary.orEmpty()
+                    )
+                }
+            }
+        }
     }
 
     fun resumeTask() {
-        if (_taskState.value.status != AgentTaskStatus.PAUSED) return
+        val status = _taskState.value.status
+        if (status != AgentTaskStatus.PAUSED && status != AgentTaskStatus.PAUSED_BY_USER) return
         paused = false
-        _taskState.update { it.copy(status = AgentTaskStatus.EXECUTING, updatedAt = System.currentTimeMillis()) }
+        _taskState.update { it.copy(status = AgentTaskStatus.EXECUTING, lastErrorKind = null, updatedAt = System.currentTimeMillis()) }
     }
 
-    fun stopTask() {
+    fun resumeFromCheckpoint(taskId: String) {
+        val store = learningStore ?: return
+        scope.launch {
+            val cp = store.loadCheckpoint(taskId) ?: return@launch
+            val plan = TaskPlan.fromActionsJson(cp.taskId, cp.rawCommand, "checkpoint", cp.planJson) ?: return@launch
+            val lang = AgentLanguage.entries.firstOrNull { it.code == cp.language } ?: AgentLanguage.ENGLISH
+            cancelActiveJobOnly()
+            paused = false
+            activeTaskPlan = plan
+            pendingPlanActions = plan.steps.map { it.action }
+            val safeIdx = cp.stepIndex.coerceIn(0, (pendingPlanActions.size - 1).coerceAtLeast(0))
+            currentStepIndex = safeIdx
+            val records = pendingPlanActions.mapIndexed { idx, action ->
+                AgentStepRecord(
+                    action = action,
+                    status = if (idx < safeIdx) StepVerificationStatus.VERIFIED else StepVerificationStatus.PENDING
+                )
+            }
+            _taskState.value = AgentTaskState(
+                taskId = cp.taskId,
+                rawCommand = cp.rawCommand,
+                language = lang,
+                status = AgentTaskStatus.EXECUTING,
+                activeAppLabel = cp.activeApp,
+                steps = records,
+                planSource = "checkpoint",
+                planConfidence = plan.confidence,
+                startedAt = System.currentTimeMillis(),
+                updatedAt = System.currentTimeMillis()
+            )
+            store.deleteCheckpoint(taskId)
+            launchExecutionLoop(startIndex = safeIdx, confirmedForStartIndex = false)
+        }
+    }
+
+    fun dismissCheckpoint(taskId: String) {
+        val store = learningStore ?: return
+        scope.launch(Dispatchers.IO) { runCatching { store.deleteCheckpoint(taskId) } }
+    }
+
+    fun toggleLearnedWorkflow(id: String, enabled: Boolean) {
+        val store = learningStore ?: return
+        scope.launch(Dispatchers.IO) { runCatching { store.setWorkflowEnabled(id, enabled) } }
+    }
+
+    fun deleteLearnedWorkflow(id: String) {
+        val store = learningStore ?: return
+        scope.launch(Dispatchers.IO) { runCatching { store.deleteWorkflow(id) } }
+    }
+
+    fun clearAllLearnedMemory() {
+        val store = learningStore ?: return
+        scope.launch(Dispatchers.IO) { runCatching { store.clearAllLearningData() } }
+    }
+
+    private fun checkUserTakeover(newPkg: String) {
+        val state = _taskState.value
+        if (state.status != AgentTaskStatus.EXECUTING || newPkg.isBlank()) return
+        val expected = expectedTargetPackage ?: return
+        val allowed = setOf(
+            context.packageName,
+            expected,
+            "com.android.systemui",
+            "com.android.permissioncontroller",
+            "com.google.android.permissioncontroller"
+        )
+        if (newPkg !in allowed && !newPkg.contains("launcher", ignoreCase = true)) {
+            pauseTask(
+                reason = "Paused — switched to another app ($newPkg). Tap Resume to continue AM AI task.",
+                byUserTakeover = true
+            )
+        }
+    }
+
+    /**
+     * Global Emergency STOP coordinating coroutine cancellation, ScreenMirrorService/LiveFrameStreamer
+     * halt, voice TTS/STT halt, tool cancellation, state cleanup, and notification dismissal.
+     */
+    fun emergencyStop() {
+        defaultExecutor.cancelInFlight()
+        LiveFrameStreamer.stopStreaming(context)
+        runCatching { onEmergencyStopVoice() }
+        stopTask(summary = "Emergency STOP activated — all active agent actions, capture, and voice halted.")
+        AgentForegroundNotification.dismiss(context)
+    }
+
+    fun stopTask(summary: String = "Stopped by user.") {
         cancelActiveJobOnly()
         paused = false
+        expectedTargetPackage = null
         awaitingConfirmationActionId = null
         awaitingDisambiguationIndex = -1
         val current = _taskState.value
@@ -634,12 +863,66 @@ class AMAgentOrchestrator(
             pendingCandidates = emptyList(),
             pendingCandidateQuestion = null,
             pendingFollowUp = null,
-            resultSummary = "Stopped by user.",
+            resultSummary = summary,
             updatedAt = System.currentTimeMillis()
         )
         _taskState.value = finalState
+        AgentForegroundNotification.dismiss(context)
         if (finalState.taskId.isNotBlank()) {
             persistTask(finalState)
+        }
+    }
+
+    /**
+     * Voice barge-in handler for hands-free agent control (Stop / Pause / Resume / Approve / Deny / Pick candidate).
+     * Returns true when the transcript was handled as an active agent control command.
+     */
+    fun handleVoiceAgentInput(rawTranscript: String): Boolean {
+        val clean = rawTranscript.trim().lowercase()
+        if (clean.isBlank()) return false
+        val state = _taskState.value
+        val hasPendingWork = state.isActive || state.pendingConfirmation != null ||
+            state.pendingCandidates.isNotEmpty() || state.status == AgentTaskStatus.PAUSED ||
+            state.status == AgentTaskStatus.PAUSED_BY_USER
+        if (!hasPendingWork) return false
+
+        return when {
+            clean in setOf("stop", "emergency stop", "stop agent", "ruko", "band karo", "cancel") -> {
+                emergencyStop()
+                true
+            }
+            clean in setOf("pause", "pause agent", "hold on") && state.isActive -> {
+                pauseTask()
+                true
+            }
+            clean in setOf("resume", "continue", "aage badho") &&
+                (state.status == AgentTaskStatus.PAUSED || state.status == AgentTaskStatus.PAUSED_BY_USER) -> {
+                resumeTask()
+                true
+            }
+            state.pendingConfirmation != null && clean in setOf("approve", "confirm", "yes", "send", "haan", "theek hai", "proceed") -> {
+                confirmPendingAction(approved = true)
+                true
+            }
+            state.pendingConfirmation != null && clean in setOf("deny", "reject", "no", "nahi", "mat bhejo", "dont send", "don't send") -> {
+                confirmPendingAction(approved = false)
+                true
+            }
+            state.pendingCandidates.isNotEmpty() -> {
+                val idx = when (clean) {
+                    "1", "one", "first", "pehla" -> 0
+                    "2", "two", "second", "dusra" -> 1
+                    "3", "three", "third", "teesra" -> 2
+                    else -> -1
+                }
+                if (idx in state.pendingCandidates.indices) {
+                    selectCandidate(state.pendingCandidates[idx].id)
+                    true
+                } else {
+                    false
+                }
+            }
+            else -> false
         }
     }
 
@@ -751,6 +1034,9 @@ class AMAgentOrchestrator(
                         return@launch
                     }
 
+                    if (!action.targetPackage.isNullOrBlank()) {
+                        expectedTargetPackage = action.targetPackage
+                    }
                     _taskState.update {
                         it.copy(status = AgentTaskStatus.EXECUTING, updatedAt = System.currentTimeMillis())
                     }
@@ -778,6 +1064,9 @@ class AMAgentOrchestrator(
                     // Bounded retry loop for transient errors or missed transitions
                     while (!report.verified && report.shouldRetry && !report.needsReplan && recoveryManager.canRetry(retries)) {
                         retries++
+                        _taskState.update {
+                            it.copy(status = AgentTaskStatus.RECOVERING, updatedAt = System.currentTimeMillis())
+                        }
                         if (toolExecutorOverride == null) {
                             delay(350)
                         }
@@ -821,6 +1110,7 @@ class AMAgentOrchestrator(
 
                     val stepEnd = System.currentTimeMillis()
                     if (!outcome.ok) {
+                        val errKind = outcome.errorKind ?: report.errorKind ?: AgentErrorClassifier.classify(outcome.code, outcome.message)
                         updateStep(idx) {
                             it.copy(
                                 status = StepVerificationStatus.FAILED,
@@ -828,10 +1118,11 @@ class AMAgentOrchestrator(
                                 detail = outcome.message,
                                 verificationNote = report.note,
                                 retryCount = retries,
-                                errorCode = outcome.code
+                                errorCode = outcome.code,
+                                errorKind = errKind
                             )
                         }
-                        failTaskAt(idx, outcome.message, outcome.code)
+                        failTaskAt(idx, outcome.message, outcome.code, errKind)
                         return@launch
                     }
 
@@ -953,10 +1244,12 @@ class AMAgentOrchestrator(
         }
     }
 
-    private fun failTaskAt(index: Int, errorMessage: String, errorCode: String?) {
+    private fun failTaskAt(index: Int, errorMessage: String, errorCode: String?, errorKind: AgentErrorKind? = null) {
+        val resolvedKind = errorKind ?: AgentErrorClassifier.classify(errorCode, errorMessage)
         val finalState = _taskState.value.copy(
             status = AgentTaskStatus.FAILED,
             lastError = errorMessage,
+            lastErrorKind = resolvedKind,
             resultSummary = errorMessage,
             pendingConfirmation = null,
             pendingCandidates = emptyList(),
@@ -968,7 +1261,8 @@ class AMAgentOrchestrator(
                 status = StepVerificationStatus.FAILED,
                 finishedAt = System.currentTimeMillis(),
                 detail = errorMessage,
-                errorCode = errorCode
+                errorCode = errorCode,
+                errorKind = resolvedKind
             )
             val saved = finalState.copy(steps = updatedSteps)
             _taskState.value = saved
@@ -1020,9 +1314,24 @@ class AMAgentOrchestrator(
             startedAt = state.startedAt,
             finishedAt = System.currentTimeMillis()
         )
+        val planSnapshot = activeTaskPlan
         scope.launch(Dispatchers.IO) {
             runCatching { dao.upsertTask(entity) }
             runCatching { onTaskPersisted(entity) }
+            runCatching { learningStore?.recordEpisode(state) }
+            if (planSnapshot != null && (state.status == AgentTaskStatus.SUCCEEDED || state.status == AgentTaskStatus.FAILED)) {
+                runCatching {
+                    learningStore?.recordWorkflowOutcome(
+                        rawCommand = state.rawCommand,
+                        plan = planSnapshot,
+                        targetPackage = state.activePackage,
+                        succeeded = state.status == AgentTaskStatus.SUCCEEDED
+                    )
+                }
+            }
+            if (state.status.isTerminal) {
+                runCatching { learningStore?.deleteCheckpoint(state.taskId) }
+            }
         }
     }
 }

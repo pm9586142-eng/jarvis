@@ -307,6 +307,35 @@
         "updatedAt"
       ]
     },
+    "SyncedAgentTask": {
+      "title": "Synced Agent Task",
+      "description": "Cross-platform autonomous agent task history record synchronized between Android and Web under the authenticated user.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "platform": { "type": "string", "enum": ["ANDROID", "WEB"] },
+        "rawCommand": { "type": "string" },
+        "language": { "type": "string" },
+        "status": { "type": "string" },
+        "activeApp": { "type": "string" },
+        "resultSummary": { "type": "string" },
+        "stepsJson": { "type": "string" },
+        "stepCount": { "type": "integer" },
+        "startedAt": { "type": "integer" },
+        "finishedAt": { "type": "integer" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId",
+        "platform",
+        "rawCommand",
+        "status",
+        "stepCount",
+        "startedAt",
+        "finishedAt",
+        "updatedAt"
+      ]
+    },
     "MessagingPublicProfile": {
       "title": "Messaging Public Profile",
       "description": "Authenticated user messaging identity, live presence state, and public privacy flags shared with verified AM AI participants.",
@@ -612,6 +641,12 @@
         "$ref": "#/entities/SyncedVoiceMacro"
       },
       "description": "User-scoped subcollection storing custom voice macros and ordered step sequences."
+    },
+    "/users/{userId}/agentTasks/{taskId}": {
+      "schema": {
+        "$ref": "#/entities/SyncedAgentTask"
+      },
+      "description": "User-scoped subcollection storing sanitized cross-platform Android/Web autonomous agent task summaries."
     },
     "/users/{userId}/private/{docId}": {
       "schema": { "$ref": "#/entities/PrivateMessagingConfig" },

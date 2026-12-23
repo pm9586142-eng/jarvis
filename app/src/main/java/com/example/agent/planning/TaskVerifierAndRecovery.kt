@@ -2,8 +2,19 @@ package com.example.agent.planning
 
 import com.example.agent.core.AgentAction
 import com.example.agent.core.AgentActionType
+import com.example.agent.core.AgentErrorClassifier
+import com.example.agent.core.AgentErrorKind
 import com.example.agent.core.AgentExecutionOutcome
 import com.example.agent.observation.ScreenContext
+
+enum class RecoveryDecision {
+    PROCEED,
+    RETRY,
+    FALLBACK_OCR,
+    REPLAN,
+    PAUSE_FOR_USER,
+    ABORT_HONESTLY
+}
 
 data class VerificationReport(
     val verified: Boolean,
@@ -11,7 +22,9 @@ data class VerificationReport(
     val shouldRetry: Boolean = false,
     val needsReplan: Boolean = false,
     val replanReason: String? = null,
-    val ocrFallbackRecommended: Boolean = false
+    val ocrFallbackRecommended: Boolean = false,
+    val errorKind: AgentErrorKind? = null,
+    val recoveryDecision: RecoveryDecision = if (verified) RecoveryDecision.PROCEED else RecoveryDecision.ABORT_HONESTLY
 )
 
 /**
@@ -39,12 +52,24 @@ object TaskVerifier {
         val sparseScreen = after == null || after.visibleText.size <= 2
 
         if (!outcome.ok) {
-            val isTransient = outcome.code in setOf("MAIN_THREAD_TIMEOUT", "WINDOW_UNAVAILABLE", "LOADING")
+            val classified = outcome.errorKind ?: AgentErrorClassifier.classify(outcome.code, outcome.message)
+            val isTransient = classified in setOf(AgentErrorKind.TIMEOUT, AgentErrorKind.STALE_UI, AgentErrorKind.NETWORK)
+            val decision = when (classified) {
+                AgentErrorKind.PERMISSION, AgentErrorKind.ACCESSIBILITY, AgentErrorKind.AUTH, AgentErrorKind.USER_INTERRUPTION ->
+                    RecoveryDecision.PAUSE_FOR_USER
+                AgentErrorKind.TIMEOUT, AgentErrorKind.STALE_UI, AgentErrorKind.NETWORK ->
+                    RecoveryDecision.RETRY
+                AgentErrorKind.SCREEN_MISMATCH ->
+                    RecoveryDecision.REPLAN
+                else -> if (sparseScreen) RecoveryDecision.FALLBACK_OCR else RecoveryDecision.ABORT_HONESTLY
+            }
             return VerificationReport(
                 verified = false,
                 note = outcome.message,
                 shouldRetry = isTransient,
-                ocrFallbackRecommended = sparseScreen
+                ocrFallbackRecommended = sparseScreen,
+                errorKind = classified,
+                recoveryDecision = decision
             )
         }
 
@@ -52,7 +77,9 @@ object TaskVerifier {
             if (after.hasOtpOrPasswordPrompt) {
                 return VerificationReport(
                     verified = false,
-                    note = "Paused at sensitive OTP/password screen — user control required."
+                    note = "Paused at sensitive OTP/password screen — user control required.",
+                    errorKind = AgentErrorKind.USER_INTERRUPTION,
+                    recoveryDecision = RecoveryDecision.PAUSE_FOR_USER
                 )
             }
             if (after.isPermissionDialog && action.type != AgentActionType.OPEN_APP) {
@@ -60,7 +87,9 @@ object TaskVerifier {
                     verified = false,
                     note = "Android permission dialog appeared; please approve or deny manually.",
                     needsReplan = true,
-                    replanReason = "permission_dialog"
+                    replanReason = "permission_dialog",
+                    errorKind = AgentErrorKind.PERMISSION,
+                    recoveryDecision = RecoveryDecision.PAUSE_FOR_USER
                 )
             }
             if (after.hasVisibleError && action.type in setOf(AgentActionType.TAP_ELEMENT, AgentActionType.SEND_MESSAGE, AgentActionType.SEARCH)) {
@@ -68,14 +97,17 @@ object TaskVerifier {
                     verified = false,
                     note = "Target app displayed an error message after action.",
                     needsReplan = true,
-                    replanReason = "visible_error"
+                    replanReason = "visible_error",
+                    errorKind = AgentErrorKind.TOOL_FAILURE,
+                    recoveryDecision = RecoveryDecision.REPLAN
                 )
             }
             if (before != null && after.structureHash != before.structureHash) {
                 return VerificationReport(
                     verified = true,
                     note = "Verified screen state change (${before.packageName.ifBlank { "unknown" }} → ${after.packageName.ifBlank { "unknown" }}).",
-                    ocrFallbackRecommended = sparseScreen
+                    ocrFallbackRecommended = sparseScreen,
+                    recoveryDecision = RecoveryDecision.PROCEED
                 )
             }
             if (before != null &&
@@ -91,7 +123,13 @@ object TaskVerifier {
                         shouldRetry = action.type in setOf(AgentActionType.TAP_ELEMENT, AgentActionType.SCROLL, AgentActionType.OPEN_APP),
                         needsReplan = action.type in setOf(AgentActionType.SEARCH, AgentActionType.TAP_ELEMENT),
                         replanReason = "no_screen_transition",
-                        ocrFallbackRecommended = sparseScreen
+                        ocrFallbackRecommended = sparseScreen,
+                        errorKind = AgentErrorKind.STALE_UI,
+                        recoveryDecision = if (action.type in setOf(AgentActionType.SEARCH, AgentActionType.TAP_ELEMENT)) {
+                            RecoveryDecision.REPLAN
+                        } else {
+                            RecoveryDecision.RETRY
+                        }
                     )
                 }
             }

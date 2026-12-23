@@ -300,7 +300,11 @@ class AMAccessibilityService : AccessibilityService() {
             pkg.substringAfterLast('.').ifBlank { "Active App" }
         }
         val nodes = mutableListOf<RawScreenNode>()
-        collectRawNodes(root, nodes, limit = 180)
+        collectRawNodes(root, nodes, limit = 180, depth = 0, maxDepth = 18)
+        val hasPassword = nodes.any { it.isPassword }
+        runCatching {
+            com.example.agent.observation.LiveFrameStreamer.updateActivePackageSensitivity(pkg, hasPassword)
+        }
         val dm = resources.displayMetrics
         return ScreenUnderstandingEngine.buildContext(
             packageName = pkg,
@@ -425,9 +429,11 @@ class AMAccessibilityService : AccessibilityService() {
     private fun collectRawNodes(
         node: AccessibilityNodeInfo,
         out: MutableList<RawScreenNode>,
-        limit: Int
+        limit: Int,
+        depth: Int = 0,
+        maxDepth: Int = 18
     ) {
-        if (out.size >= limit) return
+        if (out.size >= limit || depth > maxDepth) return
         val rect = Rect()
         node.getBoundsInScreen(rect)
         out.add(
@@ -446,37 +452,66 @@ class AMAccessibilityService : AccessibilityService() {
         for (i in 0 until node.childCount) {
             if (out.size >= limit) break
             val child = node.getChild(i) ?: continue
-            collectRawNodes(child, out, limit)
+            collectRawNodes(child, out, limit, depth + 1, maxDepth)
         }
     }
 
-    private fun findMatchingNodes(node: AccessibilityNodeInfo, cleanTarget: String, results: MutableList<AccessibilityNodeInfo>) {
+    private fun findMatchingNodes(
+        node: AccessibilityNodeInfo,
+        cleanTarget: String,
+        results: MutableList<AccessibilityNodeInfo>,
+        depth: Int = 0,
+        visited: IntArray = intArrayOf(0),
+        maxVisited: Int = 400,
+        maxDepth: Int = 18
+    ) {
+        if (depth > maxDepth || visited[0] >= maxVisited) return
+        visited[0]++
         val text = node.text?.toString()?.lowercase()
         val desc = node.contentDescription?.toString()?.lowercase()
         if ((text != null && text.contains(cleanTarget)) || (desc != null && desc.contains(cleanTarget))) {
             results.add(node)
         }
         for (i in 0 until node.childCount) {
+            if (visited[0] >= maxVisited) break
             val child = node.getChild(i) ?: continue
-            findMatchingNodes(child, cleanTarget, results)
+            findMatchingNodes(child, cleanTarget, results, depth + 1, visited, maxVisited, maxDepth)
         }
     }
 
-    private fun findFirstScrollable(node: AccessibilityNodeInfo): AccessibilityNodeInfo? {
+    private fun findFirstScrollable(
+        node: AccessibilityNodeInfo,
+        depth: Int = 0,
+        visited: IntArray = intArrayOf(0),
+        maxVisited: Int = 350,
+        maxDepth: Int = 18
+    ): AccessibilityNodeInfo? {
+        if (depth > maxDepth || visited[0] >= maxVisited) return null
+        visited[0]++
         if (node.isScrollable) return node
         for (i in 0 until node.childCount) {
+            if (visited[0] >= maxVisited) break
             val child = node.getChild(i) ?: continue
-            val found = findFirstScrollable(child)
+            val found = findFirstScrollable(child, depth + 1, visited, maxVisited, maxDepth)
             if (found != null) return found
         }
         return null
     }
 
-    private fun findFirstEditable(node: AccessibilityNodeInfo): AccessibilityNodeInfo? {
+    private fun findFirstEditable(
+        node: AccessibilityNodeInfo,
+        depth: Int = 0,
+        visited: IntArray = intArrayOf(0),
+        maxVisited: Int = 350,
+        maxDepth: Int = 18
+    ): AccessibilityNodeInfo? {
+        if (depth > maxDepth || visited[0] >= maxVisited) return null
+        visited[0]++
         if (node.isEditable) return node
         for (i in 0 until node.childCount) {
+            if (visited[0] >= maxVisited) break
             val child = node.getChild(i) ?: continue
-            val found = findFirstEditable(child)
+            val found = findFirstEditable(child, depth + 1, visited, maxVisited, maxDepth)
             if (found != null) return found
         }
         return null

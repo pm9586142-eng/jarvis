@@ -16,12 +16,16 @@ enum class AgentLanguage(val label: String, val code: String) {
 enum class AgentTaskStatus(val label: String, val isTerminal: Boolean = false) {
     IDLE("Ready"),
     OBSERVING("Observing"),
+    UNDERSTANDING("Understanding"),
     PLANNING("Planning"),
+    VALIDATING("Validating"),
     AWAITING_CLARIFICATION("Needs Clarification"),
     AWAITING_CONFIRMATION("Awaiting Confirmation"),
     EXECUTING("Executing"),
     PAUSED("Paused"),
+    PAUSED_BY_USER("Paused by User"),
     VERIFYING("Verifying"),
+    RECOVERING("Recovering"),
     SUCCEEDED("Completed", isTerminal = true),
     UNVERIFIED("Unverified", isTerminal = true),
     FAILED("Failed", isTerminal = true),
@@ -88,7 +92,8 @@ data class AgentStepRecord(
     val detail: String = "",
     val verificationNote: String = "",
     val retryCount: Int = 0,
-    val errorCode: String? = null
+    val errorCode: String? = null,
+    val errorKind: AgentErrorKind? = null
 ) {
     val durationMs: Long
         get() = if (startedAt > 0L && finishedAt >= startedAt) finishedAt - startedAt else 0L
@@ -119,6 +124,8 @@ data class AgentSettings(
     val confirmMediumRisk: Boolean = true,
     val visualOcrConsent: Boolean = false,
     val voiceFeedbackEnabled: Boolean = true,
+    val useCloudPlanning: Boolean = false,
+    val liveNotificationEnabled: Boolean = true,
     val maxStepsPerTask: Int = 12,
     val stepTimeoutMs: Long = 10_000L,
     val maxRetriesPerStep: Int = 2,
@@ -149,21 +156,29 @@ data class AgentTaskState(
     val pendingFollowUp: AgentPendingDialogPrompt? = null,
     val resultSummary: String? = null,
     val lastError: String? = null,
+    val lastErrorKind: AgentErrorKind? = null,
+    val planSource: String = "rules",
+    val planConfidence: Float = 1.0f,
+    val activeCheckpointId: String? = null,
     val isUntrustedContentPresent: Boolean = false,
     val startedAt: Long = 0L,
     val updatedAt: Long = 0L
 ) {
     val isActive: Boolean
         get() = status == AgentTaskStatus.OBSERVING ||
+            status == AgentTaskStatus.UNDERSTANDING ||
             status == AgentTaskStatus.PLANNING ||
+            status == AgentTaskStatus.VALIDATING ||
             status == AgentTaskStatus.EXECUTING ||
-            status == AgentTaskStatus.VERIFYING
+            status == AgentTaskStatus.VERIFYING ||
+            status == AgentTaskStatus.RECOVERING
 }
 
 data class AgentExecutionOutcome(
     val ok: Boolean,
     val message: String,
     val code: String? = null,
+    val errorKind: AgentErrorKind? = null,
     val missingPermission: String? = null,
     val candidates: List<AgentDisambiguationCandidate> = emptyList(),
     val requiresConfirmation: Boolean = false,

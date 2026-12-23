@@ -13,6 +13,7 @@ data class AgentTaskContext(
     val lastInstagramHandle: String? = null,
     val lastFileName: String? = null,
     val lastFileUri: String? = null,
+    val lastFileMimeType: String? = null,
     val lastSearchQuery: String? = null,
     val updatedAt: Long = 0L
 )
@@ -102,6 +103,8 @@ class AgentPreferencesStore(context: Context) {
         confirmMediumRisk = prefs.getBoolean(KEY_CONFIRM_MEDIUM, true),
         visualOcrConsent = prefs.getBoolean(KEY_OCR_CONSENT, false),
         voiceFeedbackEnabled = prefs.getBoolean(KEY_VOICE_FEEDBACK, true),
+        useCloudPlanning = prefs.getBoolean(KEY_CLOUD_PLANNING, false),
+        liveNotificationEnabled = prefs.getBoolean(KEY_LIVE_NOTIFICATION, true),
         maxStepsPerTask = prefs.getInt(KEY_MAX_STEPS, 12).coerceIn(3, 30),
         stepTimeoutMs = prefs.getLong(KEY_STEP_TIMEOUT, 10_000L).coerceIn(3_000L, 45_000L),
         maxRetriesPerStep = prefs.getInt(KEY_MAX_RETRIES, 2).coerceIn(0, 5),
@@ -117,6 +120,8 @@ class AgentPreferencesStore(context: Context) {
             .putBoolean(KEY_CONFIRM_MEDIUM, settings.confirmMediumRisk)
             .putBoolean(KEY_OCR_CONSENT, settings.visualOcrConsent)
             .putBoolean(KEY_VOICE_FEEDBACK, settings.voiceFeedbackEnabled)
+            .putBoolean(KEY_CLOUD_PLANNING, settings.useCloudPlanning)
+            .putBoolean(KEY_LIVE_NOTIFICATION, settings.liveNotificationEnabled)
             .putInt(KEY_MAX_STEPS, settings.maxStepsPerTask.coerceIn(3, 30))
             .putLong(KEY_STEP_TIMEOUT, settings.stepTimeoutMs.coerceIn(3_000L, 45_000L))
             .putInt(KEY_MAX_RETRIES, settings.maxRetriesPerStep.coerceIn(0, 5))
@@ -153,6 +158,8 @@ class AgentPreferencesStore(context: Context) {
         private const val KEY_CONFIRM_MEDIUM = "confirm_medium_risk"
         private const val KEY_OCR_CONSENT = "visual_ocr_consent"
         private const val KEY_VOICE_FEEDBACK = "voice_feedback_enabled"
+        private const val KEY_CLOUD_PLANNING = "use_cloud_planning"
+        private const val KEY_LIVE_NOTIFICATION = "live_notification_enabled"
         private const val KEY_MAX_STEPS = "max_steps_per_task"
         private const val KEY_STEP_TIMEOUT = "step_timeout_ms"
         private const val KEY_MAX_RETRIES = "max_retries_per_step"

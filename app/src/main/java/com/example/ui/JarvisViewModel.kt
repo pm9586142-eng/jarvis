@@ -436,6 +436,12 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
 
     val phoneActionExecutor = PhoneActionExecutor(application)
 
+    private val agentLearningStore = com.example.agent.core.AgentLearningStore(
+        checkpointDao = JarvisDatabase.getDatabase(application).agentCheckpointDao(),
+        episodeDao = JarvisDatabase.getDatabase(application).agentEpisodeDao(),
+        workflowDao = JarvisDatabase.getDatabase(application).agentLearnedWorkflowDao()
+    )
+
     val agentOrchestrator = AMAgentOrchestrator(
         context = application,
         phoneActionExecutor = phoneActionExecutor,
@@ -450,6 +456,19 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
             viewModelScope.launch {
                 pushAgentTaskToCloudIfSignedIn(entity)
             }
+        },
+        learningStore = agentLearningStore,
+        optionalCloudPlanner = { prompt ->
+            aiRepository.generateSimpleText(
+                prompt = prompt,
+                systemInstruction = "You are AM AI's autonomous Android planner. Output strictly JSON only.",
+                temperature = 0.2,
+                maxTokens = 800
+            )
+        },
+        onEmergencyStopVoice = {
+            voiceManager.stopSpeaking()
+            voiceManager.stopListening()
         }
     )
 
@@ -4994,7 +5013,9 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
                 val clean = recognized.trim()
                 if (clean.isNotBlank()) {
                     onTranscript(clean)
-                    agentOrchestrator.submitCommand(clean, isVoice = true)
+                    if (!agentOrchestrator.handleVoiceAgentInput(clean)) {
+                        agentOrchestrator.submitCommand(clean, isVoice = true)
+                    }
                 }
             },
             onError = { errorInfo ->

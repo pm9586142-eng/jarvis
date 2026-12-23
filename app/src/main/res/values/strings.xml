@@ -174,4 +174,10 @@
     <string name="messages_video_call_desc">Start video call</string>
     <string name="messages_back_desc">Back to conversations</string>
     <string name="messages_share_location_action">Share Place / Location</string>
+    <string name="agent_live_notif_channel">AM AI Autonomous Agent</string>
+    <string name="agent_notif_pause">Pause</string>
+    <string name="agent_notif_resume">Resume</string>
+    <string name="agent_notif_approve">Approve</string>
+    <string name="agent_notif_stop">STOP</string>
+    <string name="agent_emergency_stop_label">Emergency Stop</string>
 </resources>
