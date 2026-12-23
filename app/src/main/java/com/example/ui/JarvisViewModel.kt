@@ -445,6 +445,11 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
             if (userPreferences.value.voiceModeEnabled) {
                 voiceManager.speak(message)
             }
+        },
+        onTaskPersisted = { entity ->
+            viewModelScope.launch {
+                pushAgentTaskToCloudIfSignedIn(entity)
+            }
         }
     )
 
@@ -6032,6 +6037,22 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
                     )
                 }
             }
+
+            launch {
+                try {
+                    firestoreCloudSyncRepo.observeAgentTasksFlow(uid).collect { remoteTasks ->
+                        mergeRemoteAgentTasksIntoRoom(remoteTasks)
+                        markCloudSyncSucceeded(uid, agentTaskCount = remoteTasks.count { !it.second })
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    _cloudSyncState.value = _cloudSyncState.value.copy(
+                        status = CloudSyncStatus.ERROR,
+                        errorMessage = FirestoreErrorHandler.toUserFriendlyMessage(e)
+                    )
+                }
+            }
         }
     }
 
@@ -6086,6 +6107,12 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
             if (firestoreCloudSyncRepo.upsertSavedPlace(uid, place).isSuccess) {
                 savedPlaceDao.markSynced(place.id)
             }
+        }
+
+        val recentAgentTasks = agentOrchestrator.recentHistory.value.take(25)
+        for (agentTask in recentAgentTasks) {
+            val platform = if (agentTask.id.startsWith("web_") || agentTask.activeApp.startsWith("WEB • ")) "WEB" else "ANDROID"
+            firestoreCloudSyncRepo.upsertAgentTask(uid, agentTask, platform = platform)
         }
     }
 
@@ -6269,12 +6296,39 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    private suspend fun pushAgentTaskToCloudIfSignedIn(task: com.example.data.db.AgentTaskEntity) {
+        val uid = authRepository.currentFirebaseUid() ?: return
+        val platform = if (task.id.startsWith("web_") || task.activeApp.startsWith("WEB • ")) "WEB" else "ANDROID"
+        val res = firestoreCloudSyncRepo.upsertAgentTask(uid, task, platform = platform)
+        if (res.isSuccess) {
+            markCloudSyncSucceeded(uid)
+        }
+    }
+
+    private suspend fun mergeRemoteAgentTasksIntoRoom(
+        remoteTasks: List<Pair<com.example.data.db.AgentTaskEntity, Boolean>>
+    ) {
+        val dao = JarvisDatabase.getDatabase(getApplication()).agentTaskDao()
+        val localById = agentOrchestrator.recentHistory.value.associateBy { it.id }
+        for ((entity, deleted) in remoteTasks) {
+            if (deleted) {
+                dao.deleteTask(entity.id)
+            } else {
+                val existing = localById[entity.id]
+                if (existing == null || entity.finishedAt > existing.finishedAt) {
+                    dao.upsertTask(entity)
+                }
+            }
+        }
+    }
+
     private fun markCloudSyncSucceeded(
         uid: String,
         taskCount: Int? = null,
         noteCount: Int? = null,
         memoryCount: Int? = null,
-        macroCount: Int? = null
+        macroCount: Int? = null,
+        agentTaskCount: Int? = null
     ) {
         val prev = _cloudSyncState.value
         _cloudSyncState.value = prev.copy(
@@ -6285,6 +6339,7 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
             syncedNoteCount = noteCount ?: prev.syncedNoteCount,
             syncedMemoryCount = memoryCount ?: prev.syncedMemoryCount,
             syncedMacroCount = macroCount ?: prev.syncedMacroCount,
+            syncedAgentTaskCount = agentTaskCount ?: prev.syncedAgentTaskCount,
             errorMessage = null
         )
     }

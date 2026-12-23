@@ -72,7 +72,8 @@ class AMAgentOrchestrator(
     private val toolExecutorOverride: ToolExecutionProvider? = null,
     private val screenSnapshotProvider: () -> ScreenContext? = { AMAccessibilityService.current()?.captureScreenSnapshot() },
     private val onRequestFilePicker: () -> Unit = {},
-    private val onSpeakFeedback: (String, AgentLanguage) -> Unit = { _, _ -> }
+    private val onSpeakFeedback: (String, AgentLanguage) -> Unit = { _, _ -> },
+    private val onTaskPersisted: (AgentTaskEntity) -> Unit = {}
 ) {
     private val appAgent = ApplicationAgent(context)
     private val whatsAppAgent = WhatsAppAgent(context, appAgent)
@@ -647,10 +648,75 @@ class AMAgentOrchestrator(
         activeJob = null
     }
 
+    fun retryLastTask() {
+        val lastCmd = _taskState.value.rawCommand.trim()
+        if (lastCmd.isNotBlank() && !_taskState.value.isActive) {
+            submitCommand(lastCmd)
+        }
+    }
+
+    private suspend fun waitForScreenTransition(
+        action: AgentAction,
+        beforeSnap: ScreenContext?
+    ): ScreenContext? {
+        val expectsTransition = action.type in setOf(
+            AgentActionType.OPEN_APP,
+            AgentActionType.TAP_ELEMENT,
+            AgentActionType.SEARCH,
+            AgentActionType.SCROLL,
+            AgentActionType.SWIPE,
+            AgentActionType.NAVIGATE_BACK,
+            AgentActionType.NAVIGATE_HOME
+        )
+        if (!expectsTransition || toolExecutorOverride != null) {
+            return refreshScreenSnapshot()
+        }
+        val maxAttempts = if (action.type == AgentActionType.OPEN_APP) 4 else 3
+        var latest: ScreenContext? = null
+        repeat(maxAttempts) { attempt ->
+            delay(if (attempt == 0) 280L else 360L)
+            latest = refreshScreenSnapshot()
+            val changed = beforeSnap != null && latest != null &&
+                (latest!!.structureHash != beforeSnap.structureHash || latest!!.packageName != beforeSnap.packageName)
+            if (changed && latest?.isLoading != true) {
+                return latest
+            }
+        }
+        return latest
+    }
+
+    private suspend fun maybeEnrichWithConsentOcr(current: ScreenContext?): ScreenContext? {
+        if (!_settings.value.visualOcrConsent) return current
+        val sparse = current == null || current.visibleText.size <= 2
+        if (!sparse) return current
+        val ocrText = visionProvider.extractTextFromCurrentScreen(consentGranted = true).getOrNull()?.trim().orEmpty()
+        if (ocrText.isBlank()) return current
+        _lastOcrText.value = ocrText
+        defaultExecutor.setExtractedDocumentText(ocrText)
+        val ocrLines = ocrText.lineSequence().map { it.trim() }.filter { it.isNotBlank() }.distinct().take(60).toList()
+        _ocrStatus.value = "Auto OCR fallback captured ${ocrLines.size} line(s)."
+        val merged = if (current != null) {
+            current.copy(
+                visibleText = (current.visibleText + ocrLines).distinct().take(80),
+                source = "accessibility+ocr"
+            )
+        } else {
+            ScreenContext(
+                packageName = "ocr.screen",
+                appLabel = _taskState.value.activeAppLabel.ifBlank { "Active Screen" },
+                visibleText = ocrLines,
+                source = "ocr"
+            )
+        }
+        _screenSnapshot.value = merged
+        return merged
+    }
+
     private fun launchExecutionLoop(startIndex: Int, confirmedForStartIndex: Boolean) {
         activeJob = scope.launch {
             try {
                 var idx = startIndex
+                var anyUnverified = false
                 while (idx < pendingPlanActions.size) {
                     while (paused) {
                         delay(180)
@@ -693,20 +759,32 @@ class AMAgentOrchestrator(
                         it.copy(status = StepVerificationStatus.RUNNING, startedAt = stepStart)
                     }
 
-                    val beforeSnap = refreshScreenSnapshot()
+                    val beforeSnap = maybeEnrichWithConsentOcr(refreshScreenSnapshot())
                     var retries = 0
                     var outcome = toolExecutor.execute(action, beforeSnap, confirmed = isConfirmed)
-                    var afterSnap = refreshScreenSnapshot()
+
+                    _taskState.update {
+                        it.copy(status = AgentTaskStatus.VERIFYING, updatedAt = System.currentTimeMillis())
+                    }
+                    var afterSnap = waitForScreenTransition(action, beforeSnap)
                     var report = TaskVerifier.verify(action, beforeSnap, afterSnap, outcome)
 
-                    // Bounded retry loop for transient errors
-                    while (!report.verified && report.shouldRetry && recoveryManager.canRetry(retries)) {
-                        retries++
-                        delay(350)
-                        beforeSnap?.let { _screenSnapshot.value = it }
-                        outcome = toolExecutor.execute(action, afterSnap ?: beforeSnap, confirmed = isConfirmed)
-                        afterSnap = refreshScreenSnapshot()
+                    // Trigger consent-gated OCR fallback if screen nodes are sparse
+                    if (report.ocrFallbackRecommended && _settings.value.visualOcrConsent) {
+                        afterSnap = maybeEnrichWithConsentOcr(afterSnap)
                         report = TaskVerifier.verify(action, beforeSnap, afterSnap, outcome)
+                    }
+
+                    // Bounded retry loop for transient errors or missed transitions
+                    while (!report.verified && report.shouldRetry && !report.needsReplan && recoveryManager.canRetry(retries)) {
+                        retries++
+                        if (toolExecutorOverride == null) {
+                            delay(350)
+                        }
+                        val liveObservation = afterSnap ?: refreshScreenSnapshot()
+                        outcome = toolExecutor.execute(action, liveObservation, confirmed = isConfirmed)
+                        afterSnap = waitForScreenTransition(action, liveObservation)
+                        report = TaskVerifier.verify(action, liveObservation, afterSnap, outcome)
                     }
 
                     if (outcome.requiresConfirmation && !isConfirmed) {
@@ -757,9 +835,40 @@ class AMAgentOrchestrator(
                         return@launch
                     }
 
+                    // Replan/stop safely if an unexpected permission dialog or error appeared
+                    if (report.needsReplan && report.replanReason in setOf("permission_dialog", "visible_error")) {
+                        updateStep(idx) {
+                            it.copy(
+                                status = StepVerificationStatus.UNVERIFIED,
+                                finishedAt = stepEnd,
+                                detail = outcome.message,
+                                verificationNote = report.note,
+                                retryCount = retries,
+                                errorCode = report.replanReason?.uppercase()
+                            )
+                        }
+                        val pausedState = _taskState.value.copy(
+                            status = AgentTaskStatus.UNVERIFIED,
+                            resultSummary = report.note,
+                            lastError = report.note,
+                            updatedAt = System.currentTimeMillis()
+                        )
+                        _taskState.value = pausedState
+                        memoryManager.recordTurn("agent", report.note)
+                        speakIfEnabled(report.note, pausedState.language)
+                        persistTask(pausedState)
+                        return@launch
+                    }
+
+                    val finalStepStatus = if (report.verified) {
+                        StepVerificationStatus.VERIFIED
+                    } else {
+                        anyUnverified = true
+                        StepVerificationStatus.UNVERIFIED
+                    }
                     updateStep(idx) {
                         it.copy(
-                            status = StepVerificationStatus.VERIFIED,
+                            status = finalStepStatus,
                             finishedAt = stepEnd,
                             detail = outcome.message,
                             verificationNote = report.note,
@@ -772,10 +881,16 @@ class AMAgentOrchestrator(
                     idx++
                 }
 
-                val lastMessage = _taskState.value.steps.lastOrNull()?.detail
-                    ?: "Task completed."
+                val lastStep = _taskState.value.steps.lastOrNull()
+                val lastMessage = if (anyUnverified) {
+                    lastStep?.verificationNote?.takeIf { it.isNotBlank() }
+                        ?: "Action ran, but post-action verification could not confirm screen change."
+                } else {
+                    lastStep?.detail ?: "Task completed."
+                }
+                val finalStatus = if (anyUnverified) AgentTaskStatus.UNVERIFIED else AgentTaskStatus.SUCCEEDED
                 val finalState = _taskState.value.copy(
-                    status = AgentTaskStatus.SUCCEEDED,
+                    status = finalStatus,
                     resultSummary = lastMessage,
                     lastError = null,
                     pendingConfirmation = null,
@@ -907,6 +1022,7 @@ class AMAgentOrchestrator(
         )
         scope.launch(Dispatchers.IO) {
             runCatching { dao.upsertTask(entity) }
+            runCatching { onTaskPersisted(entity) }
         }
     }
 }

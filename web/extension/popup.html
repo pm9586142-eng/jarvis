@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>AM AI Browser Agent</title>
+    <style>
+      body {
+        margin: 0;
+        width: 320px;
+        background: #02040a;
+        color: #e2e8f0;
+        font-family: ui-sans-serif, system-ui, -apple-system, sans-serif;
+        padding: 14px;
+      }
+      .card {
+        background: #0a1222;
+        border: 1px solid rgba(56, 189, 248, 0.35);
+        border-radius: 12px;
+        padding: 12px;
+        margin-bottom: 10px;
+      }
+      .row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+      }
+      .badge {
+        font-family: ui-monospace, SFMono-Regular, monospace;
+        font-size: 10px;
+        font-weight: 700;
+        padding: 3px 7px;
+        border-radius: 6px;
+        background: rgba(16, 185, 129, 0.16);
+        color: #6ee7b7;
+        border: 1px solid rgba(16, 185, 129, 0.45);
+      }
+      .badge-warn {
+        background: rgba(245, 158, 11, 0.16);
+        color: #fcd34d;
+        border-color: rgba(245, 158, 11, 0.45);
+      }
+      .badge-stop {
+        background: rgba(244, 63, 94, 0.16);
+        color: #fda4af;
+        border-color: rgba(244, 63, 94, 0.45);
+      }
+      h1 {
+        font-size: 14px;
+        margin: 0;
+        color: #67e8f9;
+      }
+      .meta {
+        font-family: ui-monospace, SFMono-Regular, monospace;
+        font-size: 11px;
+        color: #94a3b8;
+        margin: 4px 0 0;
+        word-break: break-all;
+      }
+      button {
+        width: 100%;
+        padding: 9px 12px;
+        border-radius: 9px;
+        border: none;
+        font-size: 12px;
+        font-weight: 700;
+        cursor: pointer;
+        margin-top: 8px;
+      }
+      .btn-primary {
+        background: #22d3ee;
+        color: #02040a;
+      }
+      .btn-muted {
+        background: #1e293b;
+        color: #cbd5e1;
+        border: 1px solid #334155;
+      }
+      .btn-danger {
+        background: rgba(244, 63, 94, 0.2);
+        color: #fda4af;
+        border: 1px solid rgba(244, 63, 94, 0.55);
+      }
+      ul {
+        list-style: none;
+        padding: 0;
+        margin: 8px 0 0;
+        max-height: 110px;
+        overflow-y: auto;
+      }
+      li {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        font-family: ui-monospace, SFMono-Regular, monospace;
+        font-size: 11px;
+        padding: 4px 0;
+        border-bottom: 1px solid rgba(148, 163, 184, 0.14);
+      }
+      li button {
+        width: auto;
+        margin: 0;
+        padding: 2px 7px;
+        font-size: 10px;
+      }
+      .note {
+        font-size: 10px;
+        color: #94a3b8;
+        line-height: 1.4;
+        margin: 0;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="card">
+      <div class="row">
+        <h1>AM AI Browser Agent</h1>
+        <span id="statusBadge" class="badge">READY</span>
+      </div>
+      <p id="versionMeta" class="meta">Bridge v1.0.0</p>
+    </div>
+
+    <div class="card">
+      <div class="row">
+        <span style="font-size: 11px; font-weight: 700; color: #cbd5e1">ACTIVE TAB</span>
+        <span id="domainBadge" class="badge badge-warn">CHECKING</span>
+      </div>
+      <p id="activeDomain" class="meta">—</p>
+      <button id="toggleAuthBtn" class="btn-primary" type="button">Authorize This Domain</button>
+    </div>
+
+    <div class="card">
+      <span style="font-size: 11px; font-weight: 700; color: #cbd5e1">AUTHORIZED DOMAINS</span>
+      <ul id="domainList"></ul>
+    </div>
+
+    <button id="emergencyStopBtn" class="btn-danger" type="button">EMERGENCY STOP AGENT</button>
+
+    <p class="note" style="margin-top: 10px">
+      Zero cookie/password access. AM AI only reads or acts on domains you explicitly authorize and always stops for OTPs, CAPTCHAs, payments, or final sends.
+    </p>
+
+    <script src="popup.js"></script>
+  </body>
+</html>

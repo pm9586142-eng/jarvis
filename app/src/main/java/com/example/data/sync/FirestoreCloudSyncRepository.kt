@@ -2,6 +2,7 @@ package com.example.data.sync
 
 import android.content.Context
 import com.example.R
+import com.example.data.db.AgentTaskEntity
 import com.example.data.db.MemoryEntity
 import com.example.data.db.NoteEntity
 import com.example.data.db.SavedPlaceEntity
@@ -38,6 +39,7 @@ data class CloudSyncUiState(
     val syncedNoteCount: Int = 0,
     val syncedMemoryCount: Int = 0,
     val syncedMacroCount: Int = 0,
+    val syncedAgentTaskCount: Int = 0,
     val errorMessage: String? = null
 )
 
@@ -171,6 +173,31 @@ class FirestoreCloudSyncRepository(
                         DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
                     ) ?: return@mapNotNull null
                     FirestoreDocMapper.toSavedPlaceEntity(dto)
+                }
+            }
+            .catch { cause ->
+                if (cause is CancellationException && cause !is FirebaseFirestoreException) {
+                    throw cause
+                }
+                FirestoreErrorHandler.handleFirestoreError(cause, OperationType.LIST, path)
+                throw cause
+            }
+    }
+
+    fun observeAgentTasksFlow(uid: String): Flow<List<Pair<AgentTaskEntity, Boolean>>> {
+        val db = dbOrNull() ?: return kotlinx.coroutines.flow.emptyFlow()
+        val path = "users/$uid/agentTasks"
+        return db.collection("users").document(uid).collection("agentTasks")
+            .orderBy("updatedAt", Query.Direction.DESCENDING)
+            .limit(100)
+            .snapshots()
+            .map { snapshot ->
+                snapshot.documents.mapNotNull { doc ->
+                    val dto = doc.toObject(
+                        FirestoreAgentTaskDoc::class.java,
+                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                    ) ?: return@mapNotNull null
+                    FirestoreDocMapper.toAgentTaskEntity(dto)
                 }
             }
             .catch { cause ->
@@ -353,6 +380,35 @@ class FirestoreCloudSyncRepository(
             }
         }
 
+    suspend fun upsertAgentTask(
+        uid: String,
+        task: AgentTaskEntity,
+        platform: String = if (task.id.startsWith("web_")) "WEB" else "ANDROID",
+        deleted: Boolean = false
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        val db = dbOrNull() ?: return@withContext Result.failure(IllegalStateException("Firestore unavailable"))
+        val docId = FirestoreDocMapper.sanitizeDocId(task.id, "agent")
+        val path = "users/$uid/agentTasks/$docId"
+        val docRef = db.collection("users").document(uid).collection("agentTasks").document(docId)
+        var op = OperationType.GET
+        try {
+            val snap = docRef.get().await()
+            if (!snap.exists()) {
+                op = OperationType.CREATE
+                docRef.set(FirestoreDocMapper.toAgentTaskCreateMap(task, uid, platform = platform, deleted = deleted)).await()
+            } else if (snap.getBoolean("deleted") != true) {
+                op = OperationType.UPDATE
+                docRef.update(FirestoreDocMapper.toAgentTaskUpdateMap(task, deleted = deleted)).await()
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            val msg = FirestoreErrorHandler.handleFirestoreError(e, op, path)
+            Result.failure(IllegalStateException(msg, e))
+        }
+    }
+
     suspend fun fetchAllTasks(uid: String): Result<List<TaskEntity>> = withContext(Dispatchers.IO) {
         val db = dbOrNull() ?: return@withContext Result.failure(IllegalStateException("Firestore unavailable"))
         val path = "users/$uid/tasks"
@@ -460,9 +516,31 @@ class FirestoreCloudSyncRepository(
             }
         }
 
+    suspend fun fetchAllAgentTasks(uid: String): Result<List<Pair<AgentTaskEntity, Boolean>>> =
+        withContext(Dispatchers.IO) {
+            val db = dbOrNull() ?: return@withContext Result.failure(IllegalStateException("Firestore unavailable"))
+            val path = "users/$uid/agentTasks"
+            try {
+                val snap = db.collection("users").document(uid).collection("agentTasks").limit(100).get().await()
+                val items = snap.documents.mapNotNull { doc ->
+                    val dto = doc.toObject(
+                        FirestoreAgentTaskDoc::class.java,
+                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                    ) ?: return@mapNotNull null
+                    FirestoreDocMapper.toAgentTaskEntity(dto)
+                }
+                Result.success(items)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                val msg = FirestoreErrorHandler.handleFirestoreError(e, OperationType.LIST, path)
+                Result.failure(IllegalStateException(msg, e))
+            }
+        }
+
     suspend fun deleteAllUserCloudData(uid: String): Result<Unit> = withContext(Dispatchers.IO) {
         val db = dbOrNull() ?: return@withContext Result.success(Unit)
-        val subcollections = listOf("tasks", "notes", "memories", "macros", "savedPlaces")
+        val subcollections = listOf("tasks", "notes", "memories", "macros", "savedPlaces", "agentTasks")
         try {
             val userRef = db.collection("users").document(uid)
             for (sub in subcollections) {

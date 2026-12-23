@@ -30,6 +30,7 @@ import {
   VoiceMacro,
 } from '../types/jarvis';
 import { MacroBuilderPanel } from '../components/MacroBuilderPanel';
+import { WebAgentControlCenter } from '../components/WebAgentControlCenter';
 
 interface AutomationViewProps {
   history: AutomationHistoryItem[];
@@ -322,6 +323,9 @@ export const AutomationView: React.FC<AutomationViewProps> = ({
           </div>
         )}
       </div>
+
+      {/* Autonomous Browser Agent Control Center (MV3 Extension Bridge + Shared History) */}
+      <WebAgentControlCenter />
 
       {/* Voice Macro Builder (Live Recorder + Step Editor) */}
       <MacroBuilderPanel

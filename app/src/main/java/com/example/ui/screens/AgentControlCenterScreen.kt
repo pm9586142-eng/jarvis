@@ -98,6 +98,7 @@ import com.example.agent.core.AgentTaskStatus
 import com.example.agent.core.StepVerificationStatus
 import com.example.agent.observation.ScreenContext
 import com.example.data.db.AgentTaskEntity
+import com.example.data.sync.CloudSyncStatus
 import com.example.phone.PhonePermissionManager
 import com.example.ui.JarvisViewModel
 import com.example.ui.theme.AlertCrimson
@@ -146,6 +147,7 @@ fun AgentControlCenterScreen(viewModel: JarvisViewModel) {
     val installedAppsCount by orchestrator.installedAppsCount.collectAsState()
     val presets by orchestrator.presets.collectAsState()
     val history by orchestrator.recentHistory.collectAsState()
+    val cloudSyncState by viewModel.cloudSyncState.collectAsState()
     val isListening by viewModel.voiceManager.isListening.collectAsState()
 
     var commandText by remember { mutableStateOf("") }
@@ -244,7 +246,9 @@ fun AgentControlCenterScreen(viewModel: JarvisViewModel) {
                                 },
                                 onPause = { orchestrator.pauseTask() },
                                 onResume = { orchestrator.resumeTask() },
-                                onStop = { orchestrator.stopTask() }
+                                onStop = { orchestrator.stopTask() },
+                                onRetry = { orchestrator.retryLastTask() },
+                                cloudSyncStatus = cloudSyncState.status
                             )
                         }
                         item {
@@ -351,7 +355,9 @@ fun AgentControlCenterScreen(viewModel: JarvisViewModel) {
                             },
                             onPause = { orchestrator.pauseTask() },
                             onResume = { orchestrator.resumeTask() },
-                            onStop = { orchestrator.stopTask() }
+                            onStop = { orchestrator.stopTask() },
+                            onRetry = { orchestrator.retryLastTask() },
+                            cloudSyncStatus = cloudSyncState.status
                         )
                     }
                     item {
@@ -548,16 +554,26 @@ private fun AgentCommandCard(
     onMicClick: () -> Unit,
     onPause: () -> Unit,
     onResume: () -> Unit,
-    onStop: () -> Unit
+    onStop: () -> Unit,
+    onRetry: () -> Unit,
+    cloudSyncStatus: CloudSyncStatus
 ) {
     val tokens = LocalJarvisTokens.current
     val statusColor = when (taskState.status) {
         AgentTaskStatus.SUCCEEDED -> SentinelEmerald
+        AgentTaskStatus.UNVERIFIED -> QuantumGold
         AgentTaskStatus.FAILED -> AlertCrimson
         AgentTaskStatus.AWAITING_CONFIRMATION, AgentTaskStatus.AWAITING_CLARIFICATION -> QuantumGold
         AgentTaskStatus.EXECUTING, AgentTaskStatus.OBSERVING, AgentTaskStatus.PLANNING, AgentTaskStatus.VERIFYING -> tokens.accentBright
         AgentTaskStatus.PAUSED -> AtmosphericVioletGlow
         else -> tokens.textMuted
+    }
+    val (syncLabel, syncColor) = when (cloudSyncStatus) {
+        CloudSyncStatus.SYNCED -> "CLOUD SYNC" to SentinelEmerald
+        CloudSyncStatus.SYNCING -> "SYNCING" to tokens.accentBright
+        CloudSyncStatus.PENDING -> "SYNC PENDING" to QuantumGold
+        CloudSyncStatus.ERROR -> "SYNC ERR" to AlertCrimson
+        else -> "LOCAL ONLY" to tokens.textMuted
     }
     Surface(
         shape = RoundedCornerShape(16.dp),
@@ -566,12 +582,13 @@ private fun AgentCommandCard(
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 StatusPill(label = taskState.status.label.uppercase(), color = statusColor, tag = "agent_status_badge")
                 if (taskState.activeAppLabel.isNotBlank()) {
                     StatusPill(label = taskState.activeAppLabel, color = tokens.electricBlue, tag = "agent_active_app_chip")
                 }
                 Spacer(modifier = Modifier.weight(1f))
+                StatusPill(label = syncLabel, color = syncColor, tag = "agent_sync_pill")
                 Text(
                     taskState.language.label,
                     fontFamily = JetBrainsMonoFontFamily,
@@ -675,6 +692,23 @@ private fun AgentCommandCard(
                         Spacer(modifier = Modifier.width(4.dp))
                         Text("Stop")
                     }
+                }
+            } else if (
+                taskState.rawCommand.isNotBlank() &&
+                (taskState.status == AgentTaskStatus.FAILED ||
+                    taskState.status == AgentTaskStatus.UNVERIFIED ||
+                    taskState.status == AgentTaskStatus.CANCELLED)
+            ) {
+                OutlinedButton(
+                    onClick = onRetry,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .defaultMinSize(minHeight = 48.dp)
+                        .testTag("agent_retry_btn")
+                ) {
+                    Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Retry Last Task")
                 }
             }
 
@@ -941,6 +975,7 @@ private fun AgentExecutionTimelineCard(
                 steps.forEachIndexed { idx, step ->
                     val (icon, tint) = when (step.status) {
                         StepVerificationStatus.VERIFIED -> Icons.Default.CheckCircle to SentinelEmerald
+                        StepVerificationStatus.UNVERIFIED -> Icons.Default.Warning to QuantumGold
                         StepVerificationStatus.FAILED -> Icons.Default.ErrorOutline to AlertCrimson
                         StepVerificationStatus.BLOCKED -> Icons.Default.Block to AlertCrimson
                         StepVerificationStatus.AWAITING_USER -> Icons.Default.Warning to QuantumGold
@@ -1404,12 +1439,24 @@ private fun AgentHistoryCard(
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
+                            val isWebTask = item.id.startsWith("web_") || item.activeApp.startsWith("WEB • ")
+                            val itemStatusColor = when (item.status) {
+                                "SUCCEEDED" -> SentinelEmerald
+                                "FAILED", "CANCELLED" -> AlertCrimson
+                                else -> QuantumGold
+                            }
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
-                                Text(item.status, fontFamily = JetBrainsMonoFontFamily, fontSize = 10.sp, color = if (item.status == "SUCCEEDED") SentinelEmerald else QuantumGold)
+                                Text(item.status, fontFamily = JetBrainsMonoFontFamily, fontSize = 10.sp, color = itemStatusColor)
+                                StatusPill(
+                                    label = if (isWebTask) "WEB" else "ANDROID",
+                                    color = if (isWebTask) tokens.electricBlue else tokens.accentBright,
+                                    tag = "agent_history_platform_$idx"
+                                )
+                                Spacer(modifier = Modifier.weight(1f))
                                 Text(dateFmt.format(Date(item.finishedAt)), fontSize = 10.sp, color = tokens.textMuted)
                             }
                             Text(item.rawCommand, fontSize = 12.sp, color = tokens.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)

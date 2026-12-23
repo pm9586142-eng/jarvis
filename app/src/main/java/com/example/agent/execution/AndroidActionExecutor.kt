@@ -98,7 +98,7 @@ class AndroidActionExecutor(
                 if (channel == "instagram") {
                     instagramAgent.prepareConfirmedDm(recipient.ifBlank { ctx.lastInstagramHandle.orEmpty() }, body)
                 } else {
-                    val phone = if (ctx.lastContactName.equals(recipient, ignoreCase = true) || ctx.lastContactPhone != null) {
+                    val phone = if (recipient.isBlank() || ctx.lastContactName.equals(recipient, ignoreCase = true)) {
                         ctx.lastContactPhone.orEmpty()
                     } else {
                         ""
@@ -117,7 +117,12 @@ class AndroidActionExecutor(
                         code = "CONFIRMATION_REQUIRED"
                     )
                 }
-                val phone = memoryManager.taskContext.value.lastContactPhone.orEmpty()
+                val ctx = memoryManager.taskContext.value
+                val phone = if (recipient.isBlank() || ctx.lastContactName.equals(recipient, ignoreCase = true)) {
+                    ctx.lastContactPhone.orEmpty()
+                } else {
+                    ""
+                }
                 whatsAppAgent.openCallInterface(recipient, phone)
             }
 

@@ -1,6 +1,7 @@
 package com.example.data.sync
 
 import androidx.annotation.Keep
+import com.example.data.db.AgentTaskEntity
 import com.example.data.db.MemoryEntity
 import com.example.data.db.NoteEntity
 import com.example.data.db.NoteSyncStatus
@@ -120,6 +121,26 @@ data class FirestoreSavedPlaceDoc(
     @ServerTimestamp val updatedAt: Timestamp? = null
 )
 
+@Keep
+@IgnoreExtraProperties
+data class FirestoreAgentTaskDoc(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val platform: String = "ANDROID",
+    val rawCommand: String = "",
+    val language: String = "en",
+    val status: String = "IDLE",
+    val activeApp: String = "",
+    val resultSummary: String = "",
+    val stepsJson: String = "[]",
+    val stepCount: Int = 0,
+    val deleted: Boolean = false,
+    val clientCreatedAtMillis: Long = 0L,
+    val clientUpdatedAtMillis: Long = 0L,
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
 object FirestoreDocMapper {
     private val VALID_ID_REGEX = Regex("^[a-zA-Z0-9_\\-]+$")
     private val INVALID_ID_CHAR_REGEX = Regex("[^a-zA-Z0-9_\\-]")
@@ -127,6 +148,14 @@ object FirestoreDocMapper {
     private val VALID_TASK_CATEGORIES = setOf("TASK", "REMINDER", "SCHEDULE", "NOTE")
     private val VALID_MEMORY_CATEGORIES = setOf(
         "PREFERENCE", "PROJECT", "INSTRUCTION", "TOPIC", "DECISION", "COMMAND", "FACT"
+    )
+    private val VALID_AGENT_PLATFORMS = setOf("ANDROID", "WEB")
+    private val VALID_AGENT_LANGUAGES = setOf("en", "hi", "hi-en", "hinglish")
+    private val VALID_AGENT_STATUSES = setOf(
+        "IDLE", "OBSERVING", "PLANNING",
+        "AWAITING_CLARIFICATION", "AWAITING_CONFIRMATION",
+        "EXECUTING", "PAUSED", "VERIFYING",
+        "SUCCEEDED", "UNVERIFIED", "FAILED", "CANCELLED"
     )
 
     fun sanitizeDocId(raw: String, prefix: String = "doc"): String {
@@ -523,5 +552,101 @@ object FirestoreDocMapper {
             isDeleted = doc.deleted,
             syncStatus = SavedPlaceSyncStatus.SYNCED
         )
+    }
+
+    fun normalizeAgentPlatform(raw: String): String {
+        val upper = raw.trim().uppercase()
+        return if (upper in VALID_AGENT_PLATFORMS) upper else "ANDROID"
+    }
+
+    fun normalizeAgentLanguage(raw: String): String {
+        val lower = raw.trim().lowercase()
+        return if (lower in VALID_AGENT_LANGUAGES) lower else "en"
+    }
+
+    fun normalizeAgentStatus(raw: String): String {
+        val upper = raw.trim().uppercase()
+        return if (upper in VALID_AGENT_STATUSES) upper else "IDLE"
+    }
+
+    fun toAgentTaskCreateMap(
+        task: AgentTaskEntity,
+        uid: String,
+        platform: String = if (task.id.startsWith("web_")) "WEB" else "ANDROID",
+        deleted: Boolean = false
+    ): Map<String, Any> {
+        val createdMs = task.startedAt.coerceAtLeast(0L)
+        val updatedMs = maxOf(task.finishedAt, createdMs).coerceAtLeast(0L)
+        val cleanActiveApp = task.activeApp.removePrefix("WEB • ").removePrefix("ANDROID • ").trim().take(200)
+        return mapOf(
+            "userId" to uid,
+            "platform" to normalizeAgentPlatform(platform),
+            "rawCommand" to task.rawCommand.trim().take(1000).ifBlank { "Agent task" },
+            "language" to normalizeAgentLanguage(task.language),
+            "status" to normalizeAgentStatus(task.status),
+            "activeApp" to cleanActiveApp,
+            "resultSummary" to task.resultSummary.trim().take(1000),
+            "stepsJson" to task.stepsJson.take(16000).ifBlank { "[]" },
+            "stepCount" to task.stepCount.coerceIn(0, 100),
+            "deleted" to deleted,
+            "clientCreatedAtMillis" to createdMs,
+            "clientUpdatedAtMillis" to updatedMs,
+            "createdAt" to FieldValue.serverTimestamp(),
+            "updatedAt" to FieldValue.serverTimestamp()
+        )
+    }
+
+    fun toAgentTaskUpdateMap(
+        task: AgentTaskEntity,
+        deleted: Boolean = false
+    ): Map<String, Any> {
+        val updatedMs = maxOf(task.finishedAt, task.startedAt).coerceAtLeast(0L)
+        val cleanActiveApp = task.activeApp.removePrefix("WEB • ").removePrefix("ANDROID • ").trim().take(200)
+        return buildMap {
+            put("rawCommand", task.rawCommand.trim().take(1000).ifBlank { "Agent task" })
+            put("language", normalizeAgentLanguage(task.language))
+            put("status", normalizeAgentStatus(task.status))
+            put("activeApp", cleanActiveApp)
+            put("resultSummary", task.resultSummary.trim().take(1000))
+            put("stepsJson", task.stepsJson.take(16000).ifBlank { "[]" })
+            put("stepCount", task.stepCount.coerceIn(0, 100))
+            if (deleted) {
+                put("deleted", true)
+            }
+            put("clientUpdatedAtMillis", updatedMs)
+            put("updatedAt", FieldValue.serverTimestamp())
+        }
+    }
+
+    fun toAgentTaskEntity(doc: FirestoreAgentTaskDoc): Pair<AgentTaskEntity, Boolean>? {
+        val docId = doc.id.trim()
+        val rawCommand = doc.rawCommand.trim()
+        if (docId.isBlank() || rawCommand.isBlank()) return null
+        val createdMs = doc.clientCreatedAtMillis.takeIf { it > 0L }
+            ?: doc.createdAt?.toDate()?.time
+            ?: System.currentTimeMillis()
+        val updatedMs = doc.clientUpdatedAtMillis.takeIf { it > 0L }
+            ?: doc.updatedAt?.toDate()?.time
+            ?: createdMs
+        val platform = normalizeAgentPlatform(doc.platform)
+        val rawApp = doc.activeApp.trim()
+        val labeledApp = if (platform == "WEB" && !rawApp.startsWith("WEB • ")) {
+            if (rawApp.isBlank()) "WEB • Browser Agent" else "WEB • $rawApp"
+        } else {
+            rawApp
+        }
+        val entity = AgentTaskEntity(
+            id = docId,
+            rawCommand = rawCommand,
+            language = normalizeAgentLanguage(doc.language),
+            status = normalizeAgentStatus(doc.status),
+            activeApp = labeledApp,
+            resultSummary = doc.resultSummary.trim(),
+            stepsJson = doc.stepsJson.ifBlank { "[]" },
+            stepCount = doc.stepCount.coerceIn(0, 100),
+            startedAt = createdMs,
+            finishedAt = maxOf(updatedMs, createdMs)
+        )
+        return entity to doc.deleted
     }
 }

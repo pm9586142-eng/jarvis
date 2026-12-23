@@ -212,6 +212,44 @@ service cloud.firestore {
              isValidTimestamp(data.updatedAt);
     }
 
+    function isValidAgentTask(data, userId) {
+      return data.userId is string &&
+             data.userId == userId &&
+             data.userId == request.auth.uid &&
+             data.userId.size() >= 1 &&
+             data.userId.size() <= 128 &&
+             data.platform is string &&
+             data.platform in ['ANDROID', 'WEB'] &&
+             data.rawCommand is string &&
+             data.rawCommand.size() >= 1 &&
+             data.rawCommand.size() <= 1000 &&
+             data.language is string &&
+             data.language in ['en', 'hi', 'hi-en', 'hinglish'] &&
+             data.status is string &&
+             data.status in [
+               'IDLE', 'OBSERVING', 'PLANNING',
+               'AWAITING_CLARIFICATION', 'AWAITING_CONFIRMATION',
+               'EXECUTING', 'PAUSED', 'VERIFYING',
+               'SUCCEEDED', 'UNVERIFIED', 'FAILED', 'CANCELLED'
+             ] &&
+             data.activeApp is string &&
+             data.activeApp.size() <= 200 &&
+             data.resultSummary is string &&
+             data.resultSummary.size() <= 1000 &&
+             data.stepsJson is string &&
+             data.stepsJson.size() <= 16000 &&
+             data.stepCount is int &&
+             data.stepCount >= 0 &&
+             data.stepCount <= 100 &&
+             data.deleted is bool &&
+             data.clientCreatedAtMillis is int &&
+             data.clientCreatedAtMillis >= 0 &&
+             data.clientUpdatedAtMillis is int &&
+             data.clientUpdatedAtMillis >= 0 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
     // --- COLLECTION RULES ---
     match /users/{userId} {
       allow get: if isOwner(userId) && isValidId(userId);
@@ -700,6 +738,107 @@ service cloud.firestore {
                          );
 
         allow delete: if isOwner(userId) && isValidId(userId) && isValidId(placeId);
+      }
+
+      match /agentTasks/{taskId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(taskId);
+        allow list: if isOwner(userId) && isValidId(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(userId) &&
+                         isValidId(taskId) &&
+                         incoming().keys().hasAll([
+                           'userId',
+                           'platform',
+                           'rawCommand',
+                           'language',
+                           'status',
+                           'activeApp',
+                           'resultSummary',
+                           'stepsJson',
+                           'stepCount',
+                           'deleted',
+                           'clientCreatedAtMillis',
+                           'clientUpdatedAtMillis',
+                           'createdAt',
+                           'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId',
+                           'platform',
+                           'rawCommand',
+                           'language',
+                           'status',
+                           'activeApp',
+                           'resultSummary',
+                           'stepsJson',
+                           'stepCount',
+                           'deleted',
+                           'clientCreatedAtMillis',
+                           'clientUpdatedAtMillis',
+                           'createdAt',
+                           'updatedAt'
+                         ]) &&
+                         isValidAgentTask(incoming(), userId);
+
+        allow update: if isOwner(userId) &&
+                         isValidId(userId) &&
+                         isValidId(taskId) &&
+                         isValidAgentTask(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().platform == existing().platform &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().clientCreatedAtMillis == existing().clientCreatedAtMillis &&
+                         !existing().deleted &&
+                         incoming().keys().hasOnly([
+                           'userId',
+                           'platform',
+                           'rawCommand',
+                           'language',
+                           'status',
+                           'activeApp',
+                           'resultSummary',
+                           'stepsJson',
+                           'stepCount',
+                           'deleted',
+                           'clientCreatedAtMillis',
+                           'clientUpdatedAtMillis',
+                           'createdAt',
+                           'updatedAt'
+                         ]) &&
+                         (
+                           (
+                             !incoming().deleted &&
+                             incoming().diff(existing()).affectedKeys().hasOnly([
+                               'rawCommand',
+                               'language',
+                               'status',
+                               'activeApp',
+                               'resultSummary',
+                               'stepsJson',
+                               'stepCount',
+                               'clientUpdatedAtMillis',
+                               'updatedAt'
+                             ])
+                           ) ||
+                           (
+                             incoming().deleted == true &&
+                             incoming().diff(existing()).affectedKeys().hasOnly([
+                               'rawCommand',
+                               'language',
+                               'status',
+                               'activeApp',
+                               'resultSummary',
+                               'stepsJson',
+                               'stepCount',
+                               'deleted',
+                               'clientUpdatedAtMillis',
+                               'updatedAt'
+                             ])
+                           )
+                         );
+
+        allow delete: if isOwner(userId) && isValidId(userId) && isValidId(taskId);
       }
 
       match /private/{docId} {

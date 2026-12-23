@@ -100,9 +100,9 @@ object RiskClassifier {
             }
 
             AgentActionType.TAP_ELEMENT -> {
-                val label = action.targetLabel.orEmpty().lowercase()
+                val label = "${action.targetLabel.orEmpty()} ${action.description}".lowercase()
                 when {
-                    Regex("\\b(send|call|delete|remove|pay|buy|purchase|post|publish|follow|like|confirm\\s+payment)\\b").containsMatchIn(label) ->
+                    Regex("\\b(send|call|delete|remove|pay|buy|purchase|checkout|post|publish|follow|like|confirm\\s+payment)\\b").containsMatchIn(label) ->
                         AgentRiskLevel.HIGH
                     Regex("\\b(rename|move|save|edit|update|setting|toggle|disable|enable)\\b").containsMatchIn(label) ->
                         AgentRiskLevel.MEDIUM
@@ -110,7 +110,14 @@ object RiskClassifier {
                 }
             }
 
-            AgentActionType.LONG_PRESS -> AgentRiskLevel.MEDIUM
+            AgentActionType.LONG_PRESS -> {
+                val label = "${action.targetLabel.orEmpty()} ${action.description}".lowercase()
+                if (Regex("\\b(delete|remove|uninstall|clear\\s+all)\\b").containsMatchIn(label)) {
+                    AgentRiskLevel.HIGH
+                } else {
+                    AgentRiskLevel.MEDIUM
+                }
+            }
             AgentActionType.OPEN_FILE_PICKER -> AgentRiskLevel.LOW
             AgentActionType.OPEN_APP,
             AgentActionType.SCROLL,

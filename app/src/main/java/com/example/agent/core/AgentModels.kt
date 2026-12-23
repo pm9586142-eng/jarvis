@@ -23,6 +23,7 @@ enum class AgentTaskStatus(val label: String, val isTerminal: Boolean = false) {
     PAUSED("Paused"),
     VERIFYING("Verifying"),
     SUCCEEDED("Completed", isTerminal = true),
+    UNVERIFIED("Unverified", isTerminal = true),
     FAILED("Failed", isTerminal = true),
     CANCELLED("Cancelled", isTerminal = true)
 }
@@ -56,6 +57,7 @@ enum class StepVerificationStatus {
     PENDING,
     RUNNING,
     VERIFIED,
+    UNVERIFIED,
     AWAITING_USER,
     BLOCKED,
     SKIPPED,

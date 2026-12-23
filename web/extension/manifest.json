@@ -1,0 +1,39 @@
+{
+  "manifest_version": 3,
+  "name": "AM AI Browser Agent Bridge",
+  "version": "1.0.0",
+  "description": "Privacy-first local execution bridge connecting AM AI Web to user-authorized browser tabs. Never reads cookies, passwords, or bypasses OTP/CAPTCHA.",
+  "permissions": [
+    "activeTab",
+    "storage",
+    "scripting",
+    "tabs"
+  ],
+  "optional_host_permissions": [
+    "https://*/*",
+    "http://localhost/*",
+    "http://127.0.0.1/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "AM AI Browser Agent"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "http://localhost/*",
+        "http://127.0.0.1/*",
+        "https://ais-dev-vkejvbfeybbdvfbfhv46nz-251268482148.asia-northeast1.run.app/*",
+        "https://ais-pre-vkejvbfeybbdvfbfhv46nz-251268482148.asia-northeast1.run.app/*"
+      ],
+      "js": [
+        "bridge.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ],
+  "minimum_chrome_version": "114"
+}

@@ -8,7 +8,10 @@ import com.example.agent.observation.ScreenContext
 data class VerificationReport(
     val verified: Boolean,
     val note: String,
-    val shouldRetry: Boolean = false
+    val shouldRetry: Boolean = false,
+    val needsReplan: Boolean = false,
+    val replanReason: String? = null,
+    val ocrFallbackRecommended: Boolean = false
 )
 
 /**
@@ -17,18 +20,31 @@ data class VerificationReport(
  */
 object TaskVerifier {
 
+    private val TRANSITION_EXPECTED_ACTIONS = setOf(
+        AgentActionType.OPEN_APP,
+        AgentActionType.TAP_ELEMENT,
+        AgentActionType.SEARCH,
+        AgentActionType.SCROLL,
+        AgentActionType.SWIPE,
+        AgentActionType.NAVIGATE_BACK,
+        AgentActionType.NAVIGATE_HOME
+    )
+
     fun verify(
         action: AgentAction,
         before: ScreenContext?,
         after: ScreenContext?,
         outcome: AgentExecutionOutcome
     ): VerificationReport {
+        val sparseScreen = after == null || after.visibleText.size <= 2
+
         if (!outcome.ok) {
             val isTransient = outcome.code in setOf("MAIN_THREAD_TIMEOUT", "WINDOW_UNAVAILABLE", "LOADING")
             return VerificationReport(
                 verified = false,
                 note = outcome.message,
-                shouldRetry = isTransient
+                shouldRetry = isTransient,
+                ocrFallbackRecommended = sparseScreen
             )
         }
 
@@ -42,20 +58,42 @@ object TaskVerifier {
             if (after.isPermissionDialog && action.type != AgentActionType.OPEN_APP) {
                 return VerificationReport(
                     verified = false,
-                    note = "Android permission dialog appeared; please approve or deny manually."
+                    note = "Android permission dialog appeared; please approve or deny manually.",
+                    needsReplan = true,
+                    replanReason = "permission_dialog"
                 )
             }
             if (after.hasVisibleError && action.type in setOf(AgentActionType.TAP_ELEMENT, AgentActionType.SEND_MESSAGE, AgentActionType.SEARCH)) {
                 return VerificationReport(
                     verified = false,
-                    note = "Target app displayed an error message after action."
+                    note = "Target app displayed an error message after action.",
+                    needsReplan = true,
+                    replanReason = "visible_error"
                 )
             }
             if (before != null && after.structureHash != before.structureHash) {
                 return VerificationReport(
                     verified = true,
-                    note = "Verified screen state change (${before.packageName.ifBlank { "unknown" }} → ${after.packageName.ifBlank { "unknown" }})."
+                    note = "Verified screen state change (${before.packageName.ifBlank { "unknown" }} → ${after.packageName.ifBlank { "unknown" }}).",
+                    ocrFallbackRecommended = sparseScreen
                 )
+            }
+            if (before != null &&
+                after.structureHash == before.structureHash &&
+                action.type in TRANSITION_EXPECTED_ACTIONS &&
+                !outcome.verifiedByObservation
+            ) {
+                val packageChanged = after.packageName.isNotBlank() && after.packageName != before.packageName
+                if (!packageChanged) {
+                    return VerificationReport(
+                        verified = false,
+                        note = "No screen change detected after ${action.description}.",
+                        shouldRetry = action.type in setOf(AgentActionType.TAP_ELEMENT, AgentActionType.SCROLL, AgentActionType.OPEN_APP),
+                        needsReplan = action.type in setOf(AgentActionType.SEARCH, AgentActionType.TAP_ELEMENT),
+                        replanReason = "no_screen_transition",
+                        ocrFallbackRecommended = sparseScreen
+                    )
+                }
             }
         }
 
@@ -66,7 +104,8 @@ object TaskVerifier {
                     "Verified composer or sent status in target app."
                 } else {
                     "Composer opened — please confirm final send visually inside the target app."
-                }
+                },
+                ocrFallbackRecommended = sparseScreen
             )
             AgentActionType.PLACE_CALL -> VerificationReport(
                 verified = true,
@@ -78,11 +117,17 @@ object TaskVerifier {
             AgentActionType.OPEN_FILE_PICKER,
             AgentActionType.SHARE_FILE -> VerificationReport(
                 verified = true,
-                note = outcome.message
+                note = outcome.message,
+                ocrFallbackRecommended = sparseScreen && action.type == AgentActionType.READ_VISIBLE_TEXT
             )
             else -> VerificationReport(
-                verified = true,
-                note = outcome.message
+                verified = outcome.verifiedByObservation || after != null,
+                note = if (after == null && !outcome.verifiedByObservation) {
+                    "${outcome.message} (Screen observation unavailable — please verify visually.)"
+                } else {
+                    outcome.message
+                },
+                ocrFallbackRecommended = sparseScreen
             )
         }
     }

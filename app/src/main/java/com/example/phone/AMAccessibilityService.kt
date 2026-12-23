@@ -44,7 +44,12 @@ class AMAccessibilityService : AccessibilityService() {
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         val now = System.currentTimeMillis()
-        if (now - lastEventTickMs >= 250L) {
+        if (event?.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+            event.className?.toString()?.takeIf { it.isNotBlank() }?.let { cls ->
+                _activeActivity.value = cls
+            }
+        }
+        if (now - lastEventTickMs >= 200L) {
             lastEventTickMs = now
             _latestScreenEvent.value = now
             event?.packageName?.toString()?.let { pkg ->
@@ -97,13 +102,23 @@ class AMAccessibilityService : AccessibilityService() {
         }
 
         if (matchingNodes.size > 1) {
-            val labels = matchingNodes.mapNotNull { it.text?.toString() ?: it.contentDescription?.toString() }.distinct()
-            if (labels.size > 1) {
-                return AccessibilityActionResult(
-                    false,
-                    "Found multiple matches for \"$targetText\": ${labels.joinToString(", ")}. Please specify which one to click.",
-                    ambiguousMatches = labels
-                )
+            val exactMatches = matchingNodes.filter { node ->
+                val text = node.text?.toString()?.trim()?.lowercase().orEmpty()
+                val desc = node.contentDescription?.toString()?.trim()?.lowercase().orEmpty()
+                text == cleanTarget || desc == cleanTarget
+            }
+            if (exactMatches.size == 1) {
+                matchingNodes.clear()
+                matchingNodes.add(exactMatches.first())
+            } else {
+                val labels = matchingNodes.mapNotNull { it.text?.toString() ?: it.contentDescription?.toString() }.distinct()
+                if (labels.size > 1) {
+                    return AccessibilityActionResult(
+                        false,
+                        "Found multiple matches for \"$targetText\": ${labels.joinToString(", ")}. Please specify which one to click.",
+                        ambiguousMatches = labels
+                    )
+                }
             }
         }
 
@@ -138,12 +153,22 @@ class AMAccessibilityService : AccessibilityService() {
             return AccessibilityActionResult(false, "No active text input field found on screen to type into.")
         }
 
+        // Ensure dynamic/WebView/Compose inputs hold input focus before ACTION_SET_TEXT
+        runCatching {
+            if (!focused.isFocused) {
+                focused.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
+                if (focused.isClickable) {
+                    focused.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+                }
+            }
+        }
+
         val arguments = Bundle().apply {
             putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text)
         }
         val set = focused.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, arguments)
         return if (set) {
-            AccessibilityActionResult(true, "Entered text: \"$text\".")
+            AccessibilityActionResult(true, "Entered text into active field.")
         } else {
             AccessibilityActionResult(false, "Failed to enter text into current field.")
         }
@@ -280,6 +305,7 @@ class AMAccessibilityService : AccessibilityService() {
         return ScreenUnderstandingEngine.buildContext(
             packageName = pkg,
             appLabel = appLabel,
+            activityName = _activeActivity.value,
             rawNodes = nodes,
             screenWidthPx = dm.widthPixels,
             screenHeightPx = dm.heightPixels,
@@ -465,6 +491,9 @@ class AMAccessibilityService : AccessibilityService() {
 
         private val _activePackage = MutableStateFlow("")
         val activePackage: StateFlow<String> = _activePackage.asStateFlow()
+
+        private val _activeActivity = MutableStateFlow("")
+        val activeActivity: StateFlow<String> = _activeActivity.asStateFlow()
 
         fun current(): AMAccessibilityService? = instanceRef?.get()
 
