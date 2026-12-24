@@ -404,6 +404,23 @@ class AMAgentOrchestrator(
             return
         }
 
+        // "skydive <task>": live screen-driven mode
+        val skydive = Regex("(?i)^sky\\s?dive\\b").find(trimmed)
+        if (skydive != null) {
+            cancelActiveJobOnly()
+            val error = com.example.agent.live.SkydiveSession.start(
+                trimmed.substring(skydive.range.last + 1).trim(),
+                _settings.value.visualOcrConsent
+            ) { speakIfEnabled(it, AgentLanguage.HINGLISH) }
+            _taskState.value = AgentTaskState(
+                rawCommand = trimmed,
+                status = if (error == null) AgentTaskStatus.IDLE else AgentTaskStatus.FAILED,
+                lastError = error,
+                resultSummary = error ?: "Skydive chal raha hai. Rokne ke liye overlay ka STOP dabaiye."
+            )
+            return
+        }
+
         // Handle multi-turn follow-up answer if the agent asked for a missing slot
         val followUp = _taskState.value.pendingFollowUp
         val effectiveCommand = if (followUp != null) {
@@ -853,6 +870,7 @@ class AMAgentOrchestrator(
     }
 
     fun stopTask(summary: String = "Stopped by user.") {
+        com.example.agent.live.SkydiveSession.stop()
         cancelActiveJobOnly()
         paused = false
         expectedTargetPackage = null
