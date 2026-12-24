@@ -315,24 +315,40 @@
         "userId": { "type": "string" },
         "platform": { "type": "string", "enum": ["ANDROID", "WEB"] },
         "rawCommand": { "type": "string" },
-        "language": { "type": "string" },
-        "status": { "type": "string" },
+        "language": { "type": "string", "enum": ["en", "hi", "hi-en", "hinglish"] },
+        "status": {
+          "type": "string",
+          "enum": [
+            "IDLE", "OBSERVING", "UNDERSTANDING", "PLANNING", "VALIDATING",
+            "AWAITING_CLARIFICATION", "AWAITING_CONFIRMATION",
+            "EXECUTING", "PAUSED", "PAUSED_BY_USER", "VERIFYING", "RECOVERING",
+            "SUCCEEDED", "UNVERIFIED", "FAILED", "CANCELLED"
+          ]
+        },
         "activeApp": { "type": "string" },
         "resultSummary": { "type": "string" },
         "stepsJson": { "type": "string" },
         "stepCount": { "type": "integer" },
-        "startedAt": { "type": "integer" },
-        "finishedAt": { "type": "integer" },
+        "deleted": { "type": "boolean" },
+        "clientCreatedAtMillis": { "type": "integer" },
+        "clientUpdatedAtMillis": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": [
         "userId",
         "platform",
         "rawCommand",
+        "language",
         "status",
+        "activeApp",
+        "resultSummary",
+        "stepsJson",
         "stepCount",
-        "startedAt",
-        "finishedAt",
+        "deleted",
+        "clientCreatedAtMillis",
+        "clientUpdatedAtMillis",
+        "createdAt",
         "updatedAt"
       ]
     },

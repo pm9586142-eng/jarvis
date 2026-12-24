@@ -442,6 +442,18 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
         workflowDao = JarvisDatabase.getDatabase(application).agentLearnedWorkflowDao()
     )
 
+    val autonomyPolicyEngine = com.example.core.AutonomyPolicyEngine(
+        securityLogDao = securityLogDao,
+        initialLevel = com.example.core.AutonomyLevel.fromNumber(
+            com.example.agent.core.AgentPreferencesStore(application).load().autonomyLevelNumber
+        )
+    )
+
+    val amMemoryEngine = com.example.core.AMMemoryEngine(
+        unifiedMemoryDao = JarvisDatabase.getDatabase(application).unifiedMemoryDao(),
+        legacyMemoryDao = memoryDao
+    )
+
     val agentOrchestrator = AMAgentOrchestrator(
         context = application,
         phoneActionExecutor = phoneActionExecutor,
@@ -469,8 +481,99 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
         onEmergencyStopVoice = {
             voiceManager.stopSpeaking()
             voiceManager.stopListening()
-        }
+        },
+        autonomyPolicyEngine = autonomyPolicyEngine
     )
+
+    val modelRuntimeRegistry: com.example.core.ModelRuntimeRegistry by lazy {
+        val initialPolicyName = agentOrchestrator.settings.value.routingPolicyName
+        val initialPolicy = com.example.core.ModelRoutingPolicy.entries
+            .firstOrNull { it.name.equals(initialPolicyName, ignoreCase = true) }
+            ?: com.example.core.ModelRoutingPolicy.LOCAL_FIRST
+        com.example.core.ModelRuntimeRegistry(
+            settingsProvider = { agentOrchestrator.settings.value },
+            isOnlineProvider = { isNetworkOnline.value },
+            liteRtLmManager = liteRtLmManager,
+            freeMultiProviderRouter = aiRepository.multiProviderRouter,
+            openJarvisRepository = openJarvisRepository,
+            openJarvisUrlProvider = { userPreferences.value.openJarvisServiceUrl.trim() },
+            cloudCompletion = { prompt ->
+                aiRepository.generateSimpleText(
+                    prompt = prompt,
+                    systemInstruction = "You are AM AI Core operating with strict zero-cost guard.",
+                    temperature = 0.25,
+                    maxTokens = 800
+                )
+            },
+            initialPolicy = initialPolicy
+        )
+    }
+
+    val amCoreEngine: com.example.core.AMCoreEngine by lazy {
+        com.example.core.AMCoreEngine(
+            modelRuntime = modelRuntimeRegistry,
+            autonomyPolicy = autonomyPolicyEngine,
+            agentMemoryManager = agentOrchestrator.memoryManager
+        )
+    }
+
+    fun setCoreAutonomyLevel(level: com.example.core.AutonomyLevel) {
+        autonomyPolicyEngine.setLevel(level)
+        agentOrchestrator.updateSettings { it.copy(autonomyLevelNumber = level.levelNumber) }
+        amCoreEngine.refreshStatus()
+        viewModelScope.launch {
+            autonomyPolicyEngine.logSecurityEvent(
+                eventType = "AUTONOMY_CHANGE",
+                description = "User switched autonomy policy to ${level.title}",
+                severity = if (level == com.example.core.AutonomyLevel.LEVEL_4_ADVANCED_AUTONOMY) "WARNING" else "INFO"
+            )
+        }
+    }
+
+    fun setCoreRoutingPolicy(policy: com.example.core.ModelRoutingPolicy) {
+        modelRuntimeRegistry.setPolicy(policy)
+        agentOrchestrator.updateSettings { it.copy(routingPolicyName = policy.name) }
+        amCoreEngine.refreshStatus()
+    }
+
+    fun probeCoreEngines() {
+        viewModelScope.launch {
+            modelRuntimeRegistry.probeAllEngines()
+            amCoreEngine.refreshStatus()
+        }
+    }
+
+    fun clearCoreEmergencyStop() {
+        autonomyPolicyEngine.clearEmergencyStop()
+        amCoreEngine.refreshStatus()
+    }
+
+    fun saveUnifiedMemory(
+        key: String,
+        content: String,
+        category: com.example.core.UnifiedMemoryCategory,
+        importance: Int = 3,
+        onResult: (com.example.core.MemoryStoreResult) -> Unit = {}
+    ) {
+        viewModelScope.launch {
+            val res = amMemoryEngine.remember(
+                key = key,
+                content = content,
+                category = category,
+                importance = importance,
+                source = "USER",
+                userApproved = true
+            )
+            onResult(res)
+        }
+    }
+
+    fun exportUnifiedMemoryJson(onExported: (String) -> Unit) {
+        viewModelScope.launch {
+            val json = amMemoryEngine.exportToJson()
+            onExported(json)
+        }
+    }
 
     private val _isPhoneBridgeDialogOpen = MutableStateFlow(false)
     val isPhoneBridgeDialogOpen: StateFlow<Boolean> = _isPhoneBridgeDialogOpen.asStateFlow()
@@ -5014,6 +5117,11 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
                 if (clean.isNotBlank()) {
                     onTranscript(clean)
                     if (!agentOrchestrator.handleVoiceAgentInput(clean)) {
+                        amCoreEngine.analyzeAndDecide(
+                            rawInput = clean,
+                            selectedLanguage = userPreferences.value.language,
+                            hasConversationHistory = true
+                        )
                         agentOrchestrator.submitCommand(clean, isVoice = true)
                     }
                 }

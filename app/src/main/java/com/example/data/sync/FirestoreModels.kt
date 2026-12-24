@@ -152,9 +152,9 @@ object FirestoreDocMapper {
     private val VALID_AGENT_PLATFORMS = setOf("ANDROID", "WEB")
     private val VALID_AGENT_LANGUAGES = setOf("en", "hi", "hi-en", "hinglish")
     private val VALID_AGENT_STATUSES = setOf(
-        "IDLE", "OBSERVING", "PLANNING",
+        "IDLE", "OBSERVING", "UNDERSTANDING", "PLANNING", "VALIDATING",
         "AWAITING_CLARIFICATION", "AWAITING_CONFIRMATION",
-        "EXECUTING", "PAUSED", "VERIFYING",
+        "EXECUTING", "PAUSED", "PAUSED_BY_USER", "VERIFYING", "RECOVERING",
         "SUCCEEDED", "UNVERIFIED", "FAILED", "CANCELLED"
     )
 

@@ -168,7 +168,8 @@ class JarvisDatabaseMigrationTest {
                 JarvisDatabase.MIGRATION_10_11,
                 JarvisDatabase.MIGRATION_11_12,
                 JarvisDatabase.MIGRATION_12_13,
-                JarvisDatabase.MIGRATION_13_14
+                JarvisDatabase.MIGRATION_13_14,
+                JarvisDatabase.MIGRATION_14_15
             )
             .allowMainThreadQueries()
             .build()
@@ -322,5 +323,165 @@ class JarvisDatabaseMigrationTest {
             )
         )
         assertEquals(1, migratedDb.agentLearnedWorkflowDao().observeWorkflows().first().size)
+
+        val memId = migratedDb.unifiedMemoryDao().upsert(
+            com.example.data.db.UnifiedMemoryEntity(
+                syncId = "umem_mig_test_1",
+                memoryKey = "favorite_editor",
+                category = "PREFERENCE",
+                content = "Prefers Kotlin DSL and Jetpack Compose",
+                importance = 4,
+                embeddingModel = "hashed-ngram-v1",
+                embeddingBlob = ByteArray(16) { it.toByte() },
+                expiresAtMillis = null
+            )
+        )
+        assertTrue(memId > 0L)
+        assertEquals(1, migratedDb.unifiedMemoryDao().activeCount())
+    }
+
+    @Test
+    fun migration14To15_preservesExistingV14RowsAndCreatesUnifiedMemories() = runBlocking {
+        val dbName = "jarvis_migration_14_15_test.db"
+        context.deleteDatabase(dbName)
+        val dbFile = context.getDatabasePath(dbName)
+        dbFile.parentFile?.mkdirs()
+
+        val sqlite = SQLiteDatabase.openOrCreateDatabase(dbFile, null)
+        sqlite.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS `memories` (
+                `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                `key` TEXT NOT NULL,
+                `category` TEXT NOT NULL,
+                `content` TEXT NOT NULL,
+                `importance` INTEGER NOT NULL,
+                `createdAt` INTEGER NOT NULL,
+                `updatedAt` INTEGER NOT NULL
+            )
+            """.trimIndent()
+        )
+        sqlite.execSQL(
+            "INSERT INTO `memories` (`key`, `category`, `content`, `importance`, `createdAt`, `updatedAt`) VALUES ('City', 'FACT', 'Surat', 4, 1000, 1000)"
+        )
+        sqlite.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS `agent_tasks` (
+                `id` TEXT NOT NULL,
+                `rawCommand` TEXT NOT NULL,
+                `language` TEXT NOT NULL,
+                `status` TEXT NOT NULL,
+                `activeApp` TEXT NOT NULL,
+                `resultSummary` TEXT NOT NULL,
+                `stepsJson` TEXT NOT NULL,
+                `stepCount` INTEGER NOT NULL,
+                `startedAt` INTEGER NOT NULL,
+                `finishedAt` INTEGER NOT NULL,
+                PRIMARY KEY(`id`)
+            )
+            """.trimIndent()
+        )
+        sqlite.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS `agent_checkpoints` (
+                `taskId` TEXT NOT NULL,
+                `rawCommand` TEXT NOT NULL,
+                `language` TEXT NOT NULL,
+                `stepIndex` INTEGER NOT NULL,
+                `planJson` TEXT NOT NULL,
+                `activeApp` TEXT NOT NULL,
+                `pauseReason` TEXT NOT NULL,
+                `updatedAt` INTEGER NOT NULL,
+                PRIMARY KEY(`taskId`)
+            )
+            """.trimIndent()
+        )
+        sqlite.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS `agent_episodes` (
+                `id` TEXT NOT NULL,
+                `taskId` TEXT NOT NULL,
+                `appPackage` TEXT NOT NULL,
+                `commandSummary` TEXT NOT NULL,
+                `status` TEXT NOT NULL,
+                `errorKind` TEXT NOT NULL,
+                `planSource` TEXT NOT NULL,
+                `durationMs` INTEGER NOT NULL,
+                `verifiedSteps` INTEGER NOT NULL,
+                `totalSteps` INTEGER NOT NULL,
+                `timestamp` INTEGER NOT NULL,
+                PRIMARY KEY(`id`)
+            )
+            """.trimIndent()
+        )
+        sqlite.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS `agent_learned_workflows` (
+                `id` TEXT NOT NULL,
+                `triggerNormalized` TEXT NOT NULL,
+                `displayTitle` TEXT NOT NULL,
+                `targetPackage` TEXT NOT NULL,
+                `stepsJson` TEXT NOT NULL,
+                `successCount` INTEGER NOT NULL,
+                `failureCount` INTEGER NOT NULL,
+                `confidence` REAL NOT NULL,
+                `enabled` INTEGER NOT NULL,
+                `lastUsedAt` INTEGER NOT NULL,
+                PRIMARY KEY(`id`)
+            )
+            """.trimIndent()
+        )
+        sqlite.version = 14
+        sqlite.close()
+
+        val reopened = SQLiteDatabase.openDatabase(dbFile.path, null, SQLiteDatabase.OPEN_READWRITE)
+        val helperConfig = androidx.sqlite.db.SupportSQLiteOpenHelper.Configuration.builder(context)
+            .name(dbName)
+            .callback(object : androidx.sqlite.db.SupportSQLiteOpenHelper.Callback(15) {
+                override fun onCreate(db: androidx.sqlite.db.SupportSQLiteDatabase) = Unit
+                override fun onUpgrade(db: androidx.sqlite.db.SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) {
+                    JarvisDatabase.MIGRATION_14_15.migrate(db)
+                }
+            })
+            .build()
+        reopened.close()
+
+        val helper = androidx.sqlite.db.framework.FrameworkSQLiteOpenHelperFactory().create(helperConfig)
+        val supportDb = helper.writableDatabase
+
+        // Ensure v14 data remained intact
+        supportDb.query("SELECT `key`, `content` FROM `memories`").use { c ->
+            assertTrue(c.moveToFirst())
+            assertEquals("City", c.getString(0))
+            assertEquals("Surat", c.getString(1))
+        }
+
+        // Verify all 4 unified_memories indexes exist
+        val indexNames = mutableSetOf<String>()
+        supportDb.query("PRAGMA index_list(`unified_memories`)").use { c ->
+            while (c.moveToNext()) {
+                indexNames.add(c.getString(c.getColumnIndexOrThrow("name")))
+            }
+        }
+        assertTrue(indexNames.contains("index_unified_memories_syncId"))
+        assertTrue(indexNames.contains("index_unified_memories_category"))
+        assertTrue(indexNames.contains("index_unified_memories_expiresAtMillis"))
+        assertTrue(indexNames.contains("index_unified_memories_deleted"))
+
+        // Verify insert + TTL expire query on unified_memories
+        val now = 2_000_000L
+        supportDb.execSQL(
+            "INSERT INTO `unified_memories` (`syncId`, `memoryKey`, `category`, `content`, `source`, `importance`, `userApproved`, `version`, `embeddingModel`, `embeddingBlob`, `expiresAtMillis`, `createdAt`, `updatedAt`, `deleted`, `syncStatus`) VALUES ('umem_keep', 'lang', 'PREFERENCE', 'English and Hinglish', 'USER', 3, 1, 1, 'hashed-ngram-v1', NULL, ${now + 10_000L}, $now, $now, 0, 'LOCAL_ONLY')"
+        )
+        supportDb.execSQL(
+            "INSERT INTO `unified_memories` (`syncId`, `memoryKey`, `category`, `content`, `source`, `importance`, `userApproved`, `version`, `embeddingModel`, `embeddingBlob`, `expiresAtMillis`, `createdAt`, `updatedAt`, `deleted`, `syncStatus`) VALUES ('umem_expire', 'temp', 'SHORT_TERM', 'Temporary note', 'USER', 2, 1, 1, 'hashed-ngram-v1', NULL, ${now - 1L}, $now, $now, 0, 'LOCAL_ONLY')"
+        )
+        supportDb.execSQL("DELETE FROM `unified_memories` WHERE `expiresAtMillis` IS NOT NULL AND `expiresAtMillis` <= $now")
+        supportDb.query("SELECT `syncId` FROM `unified_memories` WHERE `deleted` = 0").use { c ->
+            assertEquals(1, c.count)
+            assertTrue(c.moveToFirst())
+            assertEquals("umem_keep", c.getString(0))
+        }
+        helper.close()
     }
 }

@@ -75,7 +75,9 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -97,6 +99,9 @@ import com.example.agent.core.AgentTaskState
 import com.example.agent.core.AgentTaskStatus
 import com.example.agent.core.StepVerificationStatus
 import com.example.agent.observation.ScreenContext
+import com.example.core.MemorySearchHit
+import com.example.core.UnifiedMemoryCategory
+import com.example.core.WorkflowEvaluationEngine
 import com.example.data.db.AgentTaskEntity
 import com.example.data.sync.CloudSyncStatus
 import com.example.phone.PhonePermissionManager
@@ -153,12 +158,61 @@ fun AgentControlCenterScreen(viewModel: JarvisViewModel) {
     val frameMetrics by com.example.agent.observation.LiveFrameStreamer.metrics.collectAsState()
     val cloudSyncState by viewModel.cloudSyncState.collectAsState()
     val isListening by viewModel.voiceManager.isListening.collectAsState()
+    val coreStatus by viewModel.amCoreEngine.status.collectAsState()
+    val runtimeSnapshot by viewModel.modelRuntimeRegistry.snapshot.collectAsState()
+    val activeAutonomyLevel by viewModel.autonomyPolicyEngine.level.collectAsState()
+    val emergencyHalted by viewModel.autonomyPolicyEngine.emergencyHalted.collectAsState()
+    val recentAudits by viewModel.autonomyPolicyEngine.recentAudits.collectAsState()
+    val unifiedMemories by viewModel.amMemoryEngine.activeMemories.collectAsState(initial = emptyList())
+    val categoryPermissions by viewModel.amMemoryEngine.categoryPermissions.collectAsState()
+    val evalReport = remember(recentEpisodes, learnedWorkflows) {
+        WorkflowEvaluationEngine.evaluate(recentEpisodes, learnedWorkflows)
+    }
+    val coroutineScope = rememberCoroutineScope()
 
     var commandText by remember { mutableStateOf("") }
+    var memorySearchHits by remember { mutableStateOf<List<MemorySearchHit>>(emptyList()) }
+    var memoryStatusMsg by remember { mutableStateOf<String?>(null) }
     var showSettingsDialog by remember { mutableStateOf(false) }
     var showPresetsDialog by remember { mutableStateOf(false) }
     var showAccessibilityDisclosure by remember { mutableStateOf(false) }
     var permissionVersion by remember { mutableStateOf(0) }
+
+    val handleMemorySearch: (String, UnifiedMemoryCategory?) -> Unit = { q, cat ->
+        coroutineScope.launch {
+            memorySearchHits = if (q.isBlank()) {
+                emptyList()
+            } else {
+                viewModel.amMemoryEngine.searchHybrid(query = q, categoryFilter = cat)
+            }
+        }
+    }
+    val handleAddMemory: (String, String, UnifiedMemoryCategory) -> Unit = { key, content, cat ->
+        viewModel.saveUnifiedMemory(key = key, content = content, category = cat) { res ->
+            memoryStatusMsg = when {
+                !res.ok -> res.blockedReason ?: "Could not save memory."
+                res.deduplicated -> "Updated existing memory entry."
+                else -> "Saved to Unified Memory."
+            }
+        }
+    }
+    val handleDeleteMemory: (Long) -> Unit = { id ->
+        coroutineScope.launch {
+            viewModel.amMemoryEngine.deleteMemory(id)
+            memoryStatusMsg = "Memory removed."
+        }
+    }
+    val handleExportMemory: () -> Unit = {
+        viewModel.exportUnifiedMemoryJson { json ->
+            val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(Intent.EXTRA_SUBJECT, "AM AI Unified Memory Export")
+                putExtra(Intent.EXTRA_TEXT, json)
+            }
+            context.startActivity(Intent.createChooser(shareIntent, "Export Unified Memory JSON"))
+            memoryStatusMsg = "Exported memory JSON (${json.length} chars)."
+        }
+    }
 
     val permStatus = remember(permissionVersion, context) {
         PhonePermissionManager.getStatus(context)
@@ -328,6 +382,44 @@ fun AgentControlCenterScreen(viewModel: JarvisViewModel) {
                                 }
                             )
                         }
+                        item {
+                            com.example.ui.components.AMCoreStatusAndAutonomyPanel(
+                                coreStatus = coreStatus,
+                                activeLevel = activeAutonomyLevel,
+                                emergencyHalted = emergencyHalted,
+                                recentAudits = recentAudits,
+                                onSelectLevel = { viewModel.setCoreAutonomyLevel(it) },
+                                onEmergencyStop = { orchestrator.emergencyStop() },
+                                onClearEmergencyStop = { viewModel.clearCoreEmergencyStop() }
+                            )
+                        }
+                        item {
+                            com.example.ui.components.ModelRuntimeManagementPanel(
+                                snapshot = runtimeSnapshot,
+                                onSelectPolicy = { viewModel.setCoreRoutingPolicy(it) },
+                                onProbeAll = { viewModel.probeCoreEngines() }
+                            )
+                        }
+                        item {
+                            com.example.ui.components.UnifiedMemoryManagerPanel(
+                                memories = unifiedMemories,
+                                searchHits = memorySearchHits,
+                                categoryPermissions = categoryPermissions,
+                                onSearch = handleMemorySearch,
+                                onAddMemory = handleAddMemory,
+                                onToggleCategoryPermission = { cat, enabled ->
+                                    viewModel.amMemoryEngine.setCategoryEnabled(cat, enabled)
+                                },
+                                onDeleteMemory = handleDeleteMemory,
+                                onExportJson = handleExportMemory,
+                                statusMessage = memoryStatusMsg
+                            )
+                        }
+                        item {
+                            com.example.ui.components.ToolRegistryAndEvaluationPanel(
+                                evalReport = evalReport
+                            )
+                        }
                     }
                 }
             } else {
@@ -466,6 +558,44 @@ fun AgentControlCenterScreen(viewModel: JarvisViewModel) {
                             onToggleWorkflow = { id, enabled -> orchestrator.toggleLearnedWorkflow(id, enabled) },
                             onDeleteWorkflow = { id -> orchestrator.deleteLearnedWorkflow(id) },
                             onClearAll = { orchestrator.clearAllLearnedMemory() }
+                        )
+                    }
+                    item {
+                        com.example.ui.components.AMCoreStatusAndAutonomyPanel(
+                            coreStatus = coreStatus,
+                            activeLevel = activeAutonomyLevel,
+                            emergencyHalted = emergencyHalted,
+                            recentAudits = recentAudits,
+                            onSelectLevel = { viewModel.setCoreAutonomyLevel(it) },
+                            onEmergencyStop = { orchestrator.emergencyStop() },
+                            onClearEmergencyStop = { viewModel.clearCoreEmergencyStop() }
+                        )
+                    }
+                    item {
+                        com.example.ui.components.ModelRuntimeManagementPanel(
+                            snapshot = runtimeSnapshot,
+                            onSelectPolicy = { viewModel.setCoreRoutingPolicy(it) },
+                            onProbeAll = { viewModel.probeCoreEngines() }
+                        )
+                    }
+                    item {
+                        com.example.ui.components.UnifiedMemoryManagerPanel(
+                            memories = unifiedMemories,
+                            searchHits = memorySearchHits,
+                            categoryPermissions = categoryPermissions,
+                            onSearch = handleMemorySearch,
+                            onAddMemory = handleAddMemory,
+                            onToggleCategoryPermission = { cat, enabled ->
+                                viewModel.amMemoryEngine.setCategoryEnabled(cat, enabled)
+                            },
+                            onDeleteMemory = handleDeleteMemory,
+                            onExportJson = handleExportMemory,
+                            statusMessage = memoryStatusMsg
+                        )
+                    }
+                    item {
+                        com.example.ui.components.ToolRegistryAndEvaluationPanel(
+                            evalReport = evalReport
                         )
                     }
                     item { Spacer(modifier = Modifier.height(24.dp)) }

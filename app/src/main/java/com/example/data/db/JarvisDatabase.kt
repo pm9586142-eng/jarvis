@@ -23,9 +23,10 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         AgentTaskEntity::class,
         AgentCheckpointEntity::class,
         AgentEpisodeEntity::class,
-        AgentLearnedWorkflowEntity::class
+        AgentLearnedWorkflowEntity::class,
+        UnifiedMemoryEntity::class
     ],
-    version = 14,
+    version = 15,
     exportSchema = false
 )
 abstract class JarvisDatabase : RoomDatabase() {
@@ -44,6 +45,7 @@ abstract class JarvisDatabase : RoomDatabase() {
     abstract fun agentCheckpointDao(): AgentCheckpointDao
     abstract fun agentEpisodeDao(): AgentEpisodeDao
     abstract fun agentLearnedWorkflowDao(): AgentLearnedWorkflowDao
+    abstract fun unifiedMemoryDao(): UnifiedMemoryDao
 
     companion object {
         @Volatile
@@ -356,6 +358,45 @@ abstract class JarvisDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_14_15 = object : Migration(14, 15) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `unified_memories` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `syncId` TEXT NOT NULL,
+                        `memoryKey` TEXT NOT NULL,
+                        `category` TEXT NOT NULL,
+                        `content` TEXT NOT NULL,
+                        `source` TEXT NOT NULL,
+                        `importance` INTEGER NOT NULL,
+                        `userApproved` INTEGER NOT NULL,
+                        `version` INTEGER NOT NULL,
+                        `embeddingModel` TEXT NOT NULL,
+                        `embeddingBlob` BLOB,
+                        `expiresAtMillis` INTEGER,
+                        `createdAt` INTEGER NOT NULL,
+                        `updatedAt` INTEGER NOT NULL,
+                        `deleted` INTEGER NOT NULL,
+                        `syncStatus` TEXT NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS `index_unified_memories_syncId` ON `unified_memories` (`syncId`)"
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_unified_memories_category` ON `unified_memories` (`category`)"
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_unified_memories_expiresAtMillis` ON `unified_memories` (`expiresAtMillis`)"
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_unified_memories_deleted` ON `unified_memories` (`deleted`)"
+                )
+            }
+        }
+
         fun getDatabase(context: Context): JarvisDatabase {
             return INSTANCE ?: synchronized(this) {
                 val instance = Room.databaseBuilder(
@@ -376,7 +417,8 @@ abstract class JarvisDatabase : RoomDatabase() {
                         MIGRATION_10_11,
                         MIGRATION_11_12,
                         MIGRATION_12_13,
-                        MIGRATION_13_14
+                        MIGRATION_13_14,
+                        MIGRATION_14_15
                     )
                     .build()
                 INSTANCE = instance

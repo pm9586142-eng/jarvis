@@ -131,7 +131,9 @@ data class AgentSettings(
     val maxRetriesPerStep: Int = 2,
     val syncHistoryToBackend: Boolean = false,
     val ollamaBaseUrl: String = "",
-    val ollamaModel: String = "llama3.2:3b"
+    val ollamaModel: String = "llama3.2:3b",
+    val autonomyLevelNumber: Int = 2, // Level 2 — Confirmed (safe default)
+    val routingPolicyName: String = "LOCAL_FIRST"
 )
 
 data class AgentPendingDialogPrompt(

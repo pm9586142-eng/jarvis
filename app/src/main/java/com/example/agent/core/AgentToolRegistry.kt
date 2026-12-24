@@ -17,7 +17,17 @@ data class AgentToolSpec(
     val baseRisk: AgentRiskLevel = AgentRiskLevel.LOW,
     val defaultTimeoutMs: Long = 10_000L,
     val verificationStrategy: String = "screen_change_or_intent",
-    val supportsCancel: Boolean = true
+    val supportsCancel: Boolean = true,
+    val category: String = "Android System",
+    val outputSchema: String = "{ok: boolean, message: string, verifiedByObservation: boolean}",
+    val errorHandling: String = "classify_retry_or_report"
+)
+
+data class ToolUsageStats(
+    val calls: Int = 0,
+    val successes: Int = 0,
+    val failures: Int = 0,
+    val lastLatencyMs: Long = 0L
 )
 
 data class ToolValidationResult(
@@ -195,12 +205,41 @@ object AgentToolRegistry {
 
     private val specByType = specs.associateBy { it.actionType }
     private val specByName = specs.associateBy { it.name.lowercase() }
+    private val statsLock = Any()
+    private val usageStatsMap = mutableMapOf<String, ToolUsageStats>()
 
     fun specFor(type: AgentActionType): AgentToolSpec? = specByType[type]
 
     fun specForName(name: String): AgentToolSpec? = specByName[name.trim().lowercase()]
 
     fun allNames(): List<String> = specs.map { it.name }
+
+    fun recordToolExecution(type: AgentActionType, ok: Boolean, latencyMs: Long = 0L) {
+        val name = specByType[type]?.name ?: return
+        synchronized(statsLock) {
+            val prev = usageStatsMap[name] ?: ToolUsageStats()
+            usageStatsMap[name] = ToolUsageStats(
+                calls = prev.calls + 1,
+                successes = prev.successes + if (ok) 1 else 0,
+                failures = prev.failures + if (ok) 0 else 1,
+                lastLatencyMs = latencyMs.coerceAtLeast(0L)
+            )
+        }
+    }
+
+    fun getUsageStats(name: String): ToolUsageStats = synchronized(statsLock) {
+        usageStatsMap[name.trim().lowercase()] ?: ToolUsageStats()
+    }
+
+    fun snapshotUsageStats(): Map<String, ToolUsageStats> = synchronized(statsLock) {
+        usageStatsMap.toMap()
+    }
+
+    fun resetUsageStats() {
+        synchronized(statsLock) {
+            usageStatsMap.clear()
+        }
+    }
 
     fun validate(action: AgentAction): ToolValidationResult {
         if (action.type == AgentActionType.HARD_BLOCKED) {
@@ -227,7 +266,7 @@ object AgentToolRegistry {
 
     fun schemaPromptSummary(): String = specs.joinToString("\n") { spec ->
         val req = if (spec.requiredParams.isEmpty()) "none" else spec.requiredParams.joinToString(", ")
-        "- ${spec.name} (risk=${spec.baseRisk.name}, required=[$req]): ${spec.description}"
+        "- ${spec.name} (cat=${spec.category}, risk=${spec.baseRisk.name}, required=[$req]): ${spec.description}"
     }
 
     fun screenContextBrief(context: ScreenContext?): String {

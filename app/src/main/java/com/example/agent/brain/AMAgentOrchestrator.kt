@@ -87,7 +87,8 @@ class AMAgentOrchestrator(
     private val onTaskPersisted: (AgentTaskEntity) -> Unit = {},
     val learningStore: AgentLearningStore? = null,
     private val optionalCloudPlanner: (suspend (String) -> Result<String>)? = null,
-    private val onEmergencyStopVoice: () -> Unit = {}
+    private val onEmergencyStopVoice: () -> Unit = {},
+    val autonomyPolicyEngine: com.example.core.AutonomyPolicyEngine? = null
 ) {
     private val appAgent = ApplicationAgent(context)
     private val whatsAppAgent = WhatsAppAgent(context, appAgent)
@@ -843,6 +844,7 @@ class AMAgentOrchestrator(
      * halt, voice TTS/STT halt, tool cancellation, state cleanup, and notification dismissal.
      */
     fun emergencyStop() {
+        autonomyPolicyEngine?.triggerEmergencyStop("Emergency STOP activated by user or voice barge-in.")
         defaultExecutor.cancelInFlight()
         LiveFrameStreamer.stopStreaming(context)
         runCatching { onEmergencyStopVoice() }
@@ -1029,7 +1031,31 @@ class AMAgentOrchestrator(
                         return@launch
                     }
 
-                    if (!isConfirmed && RiskClassifier.requiresConfirmation(risk, _settings.value)) {
+                    val autonomyEval = autonomyPolicyEngine?.evaluateAction(
+                        action = action,
+                        confirmMediumRiskSetting = _settings.value.confirmMediumRisk,
+                        isApprovedWorkflow = _taskState.value.planSource == "workflow"
+                    )
+                    if (autonomyEval?.decision == com.example.core.AutonomyGateDecision.HARD_BLOCK) {
+                        updateStep(idx) {
+                            it.copy(
+                                status = StepVerificationStatus.BLOCKED,
+                                finishedAt = System.currentTimeMillis(),
+                                detail = autonomyEval.reason
+                            )
+                        }
+                        failTaskAt(idx, "Blocked by AM AI safety policy: ${autonomyEval.reason}", "HARD_BLOCKED")
+                        return@launch
+                    }
+
+                    val requiresAutonomyGate = when (autonomyEval?.decision) {
+                        com.example.core.AutonomyGateDecision.HARD_BLOCK,
+                        com.example.core.AutonomyGateDecision.SUGGEST_ONLY,
+                        com.example.core.AutonomyGateDecision.REQUIRE_CONFIRMATION -> true
+                        com.example.core.AutonomyGateDecision.ALLOW_AUTO -> false
+                        null -> RiskClassifier.requiresConfirmation(risk, _settings.value)
+                    }
+                    if (!isConfirmed && requiresAutonomyGate) {
                         requestUserConfirmation(idx, action, risk)
                         return@launch
                     }
@@ -1047,7 +1073,14 @@ class AMAgentOrchestrator(
 
                     val beforeSnap = maybeEnrichWithConsentOcr(refreshScreenSnapshot())
                     var retries = 0
+                    autonomyPolicyEngine?.markActionDispatched(action)
+                    val execStartMs = System.currentTimeMillis()
                     var outcome = toolExecutor.execute(action, beforeSnap, confirmed = isConfirmed)
+                    com.example.agent.core.AgentToolRegistry.recordToolExecution(
+                        type = action.type,
+                        ok = outcome.ok,
+                        latencyMs = (System.currentTimeMillis() - execStartMs).coerceAtLeast(0L)
+                    )
 
                     _taskState.update {
                         it.copy(status = AgentTaskStatus.VERIFYING, updatedAt = System.currentTimeMillis())

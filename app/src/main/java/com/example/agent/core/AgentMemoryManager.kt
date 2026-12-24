@@ -111,7 +111,9 @@ class AgentPreferencesStore(context: Context) {
         syncHistoryToBackend = prefs.getBoolean(KEY_SYNC_HISTORY, false),
         ollamaBaseUrl = prefs.getString(KEY_OLLAMA_URL, "").orEmpty(),
         ollamaModel = prefs.getString(KEY_OLLAMA_MODEL, OllamaReasoningProvider.DEFAULT_MODEL).orEmpty()
-            .ifBlank { OllamaReasoningProvider.DEFAULT_MODEL }
+            .ifBlank { OllamaReasoningProvider.DEFAULT_MODEL },
+        autonomyLevelNumber = prefs.getInt(KEY_AUTONOMY_LEVEL, 2).coerceIn(1, 4),
+        routingPolicyName = prefs.getString(KEY_ROUTING_POLICY, "LOCAL_FIRST").orEmpty().ifBlank { "LOCAL_FIRST" }
     )
 
     fun save(settings: AgentSettings) {
@@ -128,6 +130,8 @@ class AgentPreferencesStore(context: Context) {
             .putBoolean(KEY_SYNC_HISTORY, settings.syncHistoryToBackend)
             .putString(KEY_OLLAMA_URL, settings.ollamaBaseUrl.trim())
             .putString(KEY_OLLAMA_MODEL, settings.ollamaModel.trim().ifBlank { OllamaReasoningProvider.DEFAULT_MODEL })
+            .putInt(KEY_AUTONOMY_LEVEL, settings.autonomyLevelNumber.coerceIn(1, 4))
+            .putString(KEY_ROUTING_POLICY, settings.routingPolicyName.ifBlank { "LOCAL_FIRST" })
             .apply()
     }
 
@@ -166,6 +170,8 @@ class AgentPreferencesStore(context: Context) {
         private const val KEY_SYNC_HISTORY = "sync_history_to_backend"
         private const val KEY_OLLAMA_URL = "ollama_base_url"
         private const val KEY_OLLAMA_MODEL = "ollama_model"
+        private const val KEY_AUTONOMY_LEVEL = "autonomy_level_number"
+        private const val KEY_ROUTING_POLICY = "routing_policy_name"
         private const val KEY_PRESETS_JSON = "custom_presets_json"
 
         val DEFAULT_PRESETS = listOf(
