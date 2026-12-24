@@ -42,8 +42,7 @@ class FreediveScreenGeometryTest {
             appLabel = "Demo",
             rawNodes = listOf(
                 RawScreenNode(text = "Continue", bounds = ScreenBounds(100, 100, 300, 200), isClickable = true),
-                RawScreenNode(text = "Static label", bounds = ScreenBounds(0, 0, 50, 50)),
-                RawScreenNode(text = "Secret", bounds = ScreenBounds(10, 10, 90, 40), isEditable = true, isPassword = true)
+                RawScreenNode(text = "Static label", bounds = ScreenBounds(0, 0, 50, 50))
             ),
             screenWidthPx = 1000,
             screenHeightPx = 1000
@@ -54,6 +53,18 @@ class FreediveScreenGeometryTest {
         assertEquals("Continue", elements.single().label)
         assertEquals(100, elements.single().bounds.left)
         assertEquals(300, elements.single().bounds.right)
+
+        val passwordContext = ScreenUnderstandingEngine.buildContext(
+            packageName = "com.example.demo",
+            appLabel = "Demo",
+            rawNodes = listOf(
+                RawScreenNode(text = "Password", bounds = ScreenBounds(10, 10, 90, 40), isEditable = true, isPassword = true),
+                RawScreenNode(text = "Continue", bounds = ScreenBounds(100, 100, 300, 200), isClickable = true)
+            ),
+            screenWidthPx = 1000,
+            screenHeightPx = 1000
+        )
+        assertTrue(FreediveScreenGeometry.interactiveElements(passwordContext).isEmpty())
     }
 
     @Test
