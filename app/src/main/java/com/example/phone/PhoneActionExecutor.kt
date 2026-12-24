@@ -25,6 +25,7 @@ import android.provider.ContactsContract
 import android.provider.MediaStore
 import android.provider.Settings
 import android.view.KeyEvent
+import com.example.agent.observation.FreediveScreenGeometry
 import com.example.voice.AppLaunchEntity
 import com.example.voice.JarvisDeviceCommand
 import com.example.voice.JarvisDeviceIntent
@@ -613,6 +614,26 @@ class PhoneActionExecutor(private val context: Context) {
                 missingPermission = "ACCESSIBILITY_SERVICE",
                 code = "ACCESSIBILITY_REQUIRED"
             )
+        // Fail closed unless the current snapshot confirms this is a safe,
+        // visible interactive target. This wires the Freedive-derived geometry
+        // guard into AM AI's real TAP_ELEMENT execution path.
+        val snapshot = service.captureScreenSnapshot()
+            ?: return PhoneExecutionResult(
+                false,
+                "Tap blocked: current screen could not be safely inspected.",
+                code = "SCREEN_SAFETY_CHECK_FAILED"
+            )
+        val safeTargetExists = FreediveScreenGeometry.interactiveElements(snapshot).any { element ->
+            element.label.isNotBlank() &&
+                element.label.contains(clean, ignoreCase = true)
+        }
+        if (!safeTargetExists) {
+            return PhoneExecutionResult(
+                false,
+                "Tap blocked: target is missing, off-screen, non-interactive, or on a protected screen.",
+                code = "UNSAFE_SCREEN_TARGET"
+            )
+        }
         val res = service.clickElementByTextOrLabel(clean)
         return if (res.ok) {
             PhoneExecutionResult(true, res.message)
