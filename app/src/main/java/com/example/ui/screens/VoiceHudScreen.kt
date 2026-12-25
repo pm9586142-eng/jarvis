@@ -7,6 +7,9 @@ import android.net.Uri
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -74,6 +77,7 @@ import com.example.maps.MapsIntentHelper
 import com.example.maps.MapsMessageCodec
 import com.example.ui.JarvisViewModel
 import com.example.ui.components.AudioWaveVisualizer
+import com.example.ui.components.ListeningPulseRingIndicator
 import com.example.ui.components.NeuralIntelligenceCanvas
 import com.example.ui.components.VisualizerMode
 import com.example.ui.components.VoiceCommandsHelpModal
@@ -305,27 +309,53 @@ fun VoiceHudScreen(viewModel: JarvisViewModel) {
                         )
                     }
                 }
-                Text(
-                    text = when {
-                        !prefs.voiceModeEnabled -> "VOICE MODE DISABLED IN SETTINGS"
-                        isSpeechPaused -> "VOICE OUTPUT PAUSED"
-                        isSpeaking -> "JARVIS VOCAL SYNTHESIS ACTIVE"
-                        isAiThinking -> "PROCESSING NEURAL DIRECTIVE..."
-                        isListening -> "LIVE ACOUSTIC LISTENING MATRIX"
-                        continuousVoiceMode -> "CONTINUOUS VOICE STANDBY"
-                        else -> "VOICE MATRIX STANDBY • TAP TO SPEAK"
-                    },
-                    color = when {
-                        !prefs.voiceModeEnabled -> AlertCrimson
-                        isSpeaking || isSpeechPaused -> QuantumGold
-                        isAiThinking -> IceBlueBright
-                        isListening -> SentinelEmerald
-                        else -> MetallicSilverMuted
-                    },
-                    fontSize = 12.sp,
-                    fontFamily = FontFamily.Monospace,
-                    modifier = Modifier.padding(top = 6.dp)
-                )
+                val isActivelyListening = prefs.voiceModeEnabled &&
+                    !isSpeechPaused &&
+                    !isSpeaking &&
+                    !isAiThinking &&
+                    isListening
+                val statusText = when {
+                    !prefs.voiceModeEnabled -> "VOICE MODE DISABLED IN SETTINGS"
+                    isSpeechPaused -> "VOICE OUTPUT PAUSED"
+                    isSpeaking -> "JARVIS VOCAL SYNTHESIS ACTIVE"
+                    isAiThinking -> "PROCESSING NEURAL DIRECTIVE..."
+                    isListening -> "LIVE ACOUSTIC LISTENING MATRIX"
+                    continuousVoiceMode -> "CONTINUOUS VOICE STANDBY"
+                    else -> "VOICE MATRIX STANDBY • TAP TO SPEAK"
+                }
+                val statusColor = when {
+                    !prefs.voiceModeEnabled -> AlertCrimson
+                    isSpeaking || isSpeechPaused -> QuantumGold
+                    isAiThinking -> IceBlueBright
+                    isListening -> SentinelEmerald
+                    else -> MetallicSilverMuted
+                }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier
+                        .padding(top = 6.dp)
+                        .testTag("hud_voice_listening_status_label")
+                ) {
+                    AnimatedVisibility(
+                        visible = isActivelyListening,
+                        enter = fadeIn(),
+                        exit = fadeOut()
+                    ) {
+                        ListeningPulseRingIndicator(
+                            color = SentinelEmerald,
+                            size = 18.dp,
+                            reducedMotion = prefs.reducedMotion || prefs.powerSaving,
+                            testTag = "hud_listening_pulse_ring"
+                        )
+                    }
+                    Text(
+                        text = statusText,
+                        color = statusColor,
+                        fontSize = 12.sp,
+                        fontFamily = FontFamily.Monospace
+                    )
+                }
             }
 
             if (!prefs.voiceModeEnabled) {
@@ -707,6 +737,43 @@ fun VoiceHudScreen(viewModel: JarvisViewModel) {
                                 letterSpacing = 0.6.sp
                             )
                         }
+                    }
+
+                    val orbSnapshot by com.example.floating.FloatingAssistantBridge.snapshot.collectAsState()
+                    val orbReady = com.example.floating.FloatingAssistantBridge.hasOverlayPermission(context) &&
+                        com.example.floating.FloatingAssistantBridge.hasMicPermission(context)
+                    OutlinedButton(
+                        onClick = {
+                            if (!orbReady) {
+                                viewModel.navigateTo(com.example.ui.ScreenDestination.SETTINGS)
+                            } else {
+                                viewModel.updateFloatingOrbEnabled(!orbSnapshot.isServiceRunning)
+                            }
+                        },
+                        border = BorderStroke(
+                            1.dp,
+                            if (orbSnapshot.isServiceRunning) SentinelEmerald.copy(alpha = 0.7f)
+                            else IceBlue.copy(alpha = 0.45f)
+                        ),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 8.dp)
+                            .defaultMinSize(minHeight = 48.dp)
+                            .testTag("voice_hud_floating_orb_btn")
+                    ) {
+                        Text(
+                            text = when {
+                                orbSnapshot.isServiceRunning -> "STOP FLOATING AM ORB"
+                                !orbReady -> "SET UP FLOATING AM ORB"
+                                else -> "LAUNCH FLOATING AM ORB"
+                            },
+                            color = if (orbSnapshot.isServiceRunning) SentinelEmerald else IceBlueBright,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            fontFamily = FontFamily.Monospace,
+                            letterSpacing = 0.8.sp
+                        )
                     }
                 }
             }

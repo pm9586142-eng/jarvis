@@ -135,6 +135,16 @@ class MainActivity : ComponentActivity() {
                 messagingViewModel.selectConversation(convId)
             }
         }
+        if (intent.getBooleanExtra(com.example.floating.FloatingAssistantBridge.EXTRA_OPEN_ORB_SETTINGS, false)) {
+            viewModel.navigateTo(ScreenDestination.SETTINGS)
+        } else if (intent.getBooleanExtra(com.example.floating.FloatingAssistantBridge.EXTRA_OPEN_VOICE_HUD, false)) {
+            viewModel.navigateTo(ScreenDestination.VOICE_HUD)
+            if (intent.getBooleanExtra(com.example.floating.FloatingAssistantBridge.EXTRA_START_VOICE_ON_OPEN, false) &&
+                com.example.floating.FloatingAssistantBridge.hasMicPermission(this)
+            ) {
+                viewModel.startVoiceListening()
+            }
+        }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {

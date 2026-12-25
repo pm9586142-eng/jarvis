@@ -1,5 +1,8 @@
 package com.example.ui.components
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -12,6 +15,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -325,14 +329,30 @@ fun OrangeGoldenReactorCanvas(
             }
         }
 
-        Text(
-            text = statusLabel,
-            color = EmberGold.copy(alpha = 0.88f),
-            fontSize = 11.sp,
-            fontWeight = FontWeight.Bold,
-            fontFamily = FontFamily.Monospace,
-            letterSpacing = 2.sp,
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
             modifier = Modifier.padding(horizontal = 12.dp)
-        )
+        ) {
+            AnimatedVisibility(
+                visible = state == OrangeReactorState.LISTENING,
+                enter = fadeIn(),
+                exit = fadeOut()
+            ) {
+                ListeningPulseRingIndicator(
+                    color = EmberGold,
+                    size = 16.dp,
+                    testTag = "reactor_listening_pulse_ring"
+                )
+            }
+            Text(
+                text = statusLabel,
+                color = EmberGold.copy(alpha = 0.88f),
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+                fontFamily = FontFamily.Monospace,
+                letterSpacing = 2.sp
+            )
+        }
     }
 }

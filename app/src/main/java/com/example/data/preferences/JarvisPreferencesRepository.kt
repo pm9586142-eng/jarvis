@@ -9,6 +9,7 @@ import androidx.datastore.preferences.core.doublePreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.floatPreferencesKey
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.agents.JarvisAgent
@@ -214,6 +215,11 @@ data class JarvisUserPreferences(
     val preferManualLocation: Boolean = false,
     val powerSaving: Boolean = false,
     val reducedMotion: Boolean = false,
+    val floatingOrbEnabled: Boolean = false,
+    val floatingOrbHidden: Boolean = false,
+    val floatingOrbEdge: String = "RIGHT",
+    val floatingOrbYRatio: Float = 0.38f,
+    val floatingOrbSizeDp: Int = 60,
     val quickActions: List<QuickCommandAction> = JarvisPreferencesRepository.DEFAULT_QUICK_ACTIONS
 )
 
@@ -268,12 +274,40 @@ class JarvisPreferencesRepository(context: Context) {
                 preferManualLocation = prefs[KEY_PREFER_MANUAL_LOCATION] ?: false,
                 powerSaving = prefs[KEY_POWER_SAVING] ?: false,
                 reducedMotion = prefs[KEY_REDUCED_MOTION] ?: false,
+                floatingOrbEnabled = prefs[KEY_FLOATING_ORB_ENABLED] ?: false,
+                floatingOrbHidden = prefs[KEY_FLOATING_ORB_HIDDEN] ?: false,
+                floatingOrbEdge = prefs[KEY_FLOATING_ORB_EDGE]?.takeIf { it == "LEFT" || it == "RIGHT" } ?: "RIGHT",
+                floatingOrbYRatio = (prefs[KEY_FLOATING_ORB_Y_RATIO] ?: 0.38f).coerceIn(0f, 1f),
+                floatingOrbSizeDp = (prefs[KEY_FLOATING_ORB_SIZE_DP] ?: 60).coerceIn(56, 64),
                 quickActions = parseQuickActionsJson(prefs[KEY_QUICK_ACTIONS_JSON])
             )
         }
 
     suspend fun setLanguage(language: JarvisLanguage) {
         dataStore.edit { it[KEY_LANGUAGE] = language.name }
+    }
+
+    suspend fun setFloatingOrbEnabled(enabled: Boolean) {
+        dataStore.edit {
+            it[KEY_FLOATING_ORB_ENABLED] = enabled
+            if (!enabled) it[KEY_FLOATING_ORB_HIDDEN] = false
+        }
+    }
+
+    suspend fun setFloatingOrbHidden(hidden: Boolean) {
+        dataStore.edit { it[KEY_FLOATING_ORB_HIDDEN] = hidden }
+    }
+
+    suspend fun setFloatingOrbPosition(edge: String, yRatio: Float) {
+        val safeEdge = if (edge.equals("LEFT", ignoreCase = true)) "LEFT" else "RIGHT"
+        dataStore.edit {
+            it[KEY_FLOATING_ORB_EDGE] = safeEdge
+            it[KEY_FLOATING_ORB_Y_RATIO] = yRatio.coerceIn(0f, 1f)
+        }
+    }
+
+    suspend fun setFloatingOrbSizeDp(sizeDp: Int) {
+        dataStore.edit { it[KEY_FLOATING_ORB_SIZE_DP] = sizeDp.coerceIn(56, 64) }
     }
 
     suspend fun setDefaultAgent(agent: JarvisAgent) {
@@ -541,6 +575,11 @@ class JarvisPreferencesRepository(context: Context) {
         private val KEY_PREFER_MANUAL_LOCATION = booleanPreferencesKey("prefer_manual_location")
         private val KEY_POWER_SAVING = booleanPreferencesKey("power_saving")
         private val KEY_REDUCED_MOTION = booleanPreferencesKey("reduced_motion")
+        private val KEY_FLOATING_ORB_ENABLED = booleanPreferencesKey("floating_orb_enabled")
+        private val KEY_FLOATING_ORB_HIDDEN = booleanPreferencesKey("floating_orb_hidden")
+        private val KEY_FLOATING_ORB_EDGE = stringPreferencesKey("floating_orb_edge")
+        private val KEY_FLOATING_ORB_Y_RATIO = floatPreferencesKey("floating_orb_y_ratio")
+        private val KEY_FLOATING_ORB_SIZE_DP = intPreferencesKey("floating_orb_size_dp")
         private val KEY_QUICK_ACTIONS_JSON = stringPreferencesKey("custom_quick_actions_json")
     }
 }

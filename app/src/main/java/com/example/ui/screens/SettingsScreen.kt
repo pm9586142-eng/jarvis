@@ -93,6 +93,7 @@ import com.example.data.preferences.JarvisAccentTheme
 import com.example.ui.JarvisViewModel
 import com.example.ui.ScreenDestination
 import com.example.ui.components.BackupImportPreviewDialog
+import com.example.ui.components.FloatingOrbSettingsCard
 import com.example.ui.components.JarvisHeader
 import com.example.ui.components.NeuralGlassCard
 import com.example.ui.theme.AlertCrimson
@@ -896,6 +897,15 @@ fun SettingsScreen(viewModel: JarvisViewModel) {
                     }
                 }
             }
+
+            // Gemini-like Floating AM Holographic Orb (opt-in, Android 14–16 compliant)
+            FloatingOrbSettingsCard(
+                prefs = prefs,
+                accent = accent,
+                onToggleOrbEnabled = { enabled -> viewModel.updateFloatingOrbEnabled(enabled) },
+                onToggleOrbHidden = { hidden -> viewModel.updateFloatingOrbHidden(hidden) },
+                onOrbSizeChange = { sizeDp -> viewModel.updateFloatingOrbSizeDp(sizeDp) }
+            )
 
             // Voice Speech Rate, Pitch, Volume & Playback Controls
             NeuralGlassCard(modifier = Modifier.fillMaxWidth()) {

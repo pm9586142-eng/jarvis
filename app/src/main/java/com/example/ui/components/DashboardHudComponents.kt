@@ -530,11 +530,20 @@ fun ReactorStatusBadge(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Box(
-            modifier = Modifier
-                .size(8.dp)
-                .background(tint.copy(alpha = dotAlpha), CircleShape)
-        )
+        if (sharedAiState == SharedAiState.LISTENING && !hasVoiceError && isConnected) {
+            ListeningPulseRingIndicator(
+                color = tint,
+                size = 16.dp,
+                reducedMotion = reducedMotion,
+                testTag = "reactor_status_listening_pulse_ring"
+            )
+        } else {
+            Box(
+                modifier = Modifier
+                    .size(8.dp)
+                    .background(tint.copy(alpha = dotAlpha), CircleShape)
+            )
+        }
         Text(
             text = label,
             color = tint,

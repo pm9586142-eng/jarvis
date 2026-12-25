@@ -955,7 +955,103 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
     )
     val smartDevices: StateFlow<List<SmartDevice>> = _smartDevices.asStateFlow()
 
+    private val floatingOrbHost = object : com.example.floating.FloatingAssistantBridge.AssistantHostCallbacks {
+        override fun onOrbStartListening() {
+            startVoiceListening()
+        }
+
+        override fun onOrbStopListening() {
+            stopVoiceListening()
+        }
+
+        override fun onOrbStopSpeaking() {
+            stopSpeaking()
+        }
+
+        override fun onOrbPositionChanged(edge: com.example.floating.FloatingOrbEdge, yRatio: Float) {
+            updateFloatingOrbPosition(edge.key, yRatio)
+        }
+
+        override fun onOrbHiddenChanged(hidden: Boolean) {
+            updateFloatingOrbHidden(hidden)
+        }
+
+        override fun onOrbEnabledChanged(enabled: Boolean) {
+            updateFloatingOrbEnabled(enabled, startOrStopService = false)
+        }
+    }
+
     init {
+        com.example.floating.FloatingAssistantBridge.attachHost(floatingOrbHost)
+        viewModelScope.launch {
+            data class FloatingVoiceBundle(
+                val listening: Boolean,
+                val speaking: Boolean,
+                val thinking: Boolean,
+                val rms: Float,
+                val transcript: String
+            )
+            val voiceBundleFlow = combine(
+                voiceManager.isListening,
+                voiceManager.isSpeaking,
+                _isAiThinking,
+                voiceManager.audioRmsLevel,
+                voiceManager.currentTranscript
+            ) { listening, speaking, thinking, rms, transcript ->
+                FloatingVoiceBundle(listening, speaking, thinking, rms, transcript)
+            }
+            combine(
+                voiceBundleFlow,
+                _voiceErrorMessage,
+                _lastVoiceCommandFeedback,
+                userPreferences,
+                _micPermissionDenied
+            ) { bundle, errorMsg, feedback, prefsData, micDenied ->
+                val listening = bundle.listening
+                val speaking = bundle.speaking
+                val thinking = bundle.thinking
+                val rms = bundle.rms
+                val transcript = bundle.transcript
+                val appCtx = getApplication<Application>()
+                val hasPerms = com.example.floating.FloatingAssistantBridge.hasOverlayPermission(appCtx) &&
+                    com.example.floating.FloatingAssistantBridge.hasMicPermission(appCtx) &&
+                    !micDenied
+                val state = com.example.floating.FloatingOrbGeometry.mapVisualState(
+                    hasRequiredPermissions = hasPerms,
+                    voiceModeEnabled = prefsData.voiceModeEnabled,
+                    hasError = !errorMsg.isNullOrBlank(),
+                    isListening = listening,
+                    isThinking = thinking,
+                    isSpeaking = speaking
+                )
+                val statusText = when (state) {
+                    com.example.floating.FloatingOrbState.LISTENING -> "Listening…"
+                    com.example.floating.FloatingOrbState.THINKING -> "Thinking…"
+                    com.example.floating.FloatingOrbState.SPEAKING -> "Speaking…"
+                    com.example.floating.FloatingOrbState.ERROR -> errorMsg ?: "Voice attention needed"
+                    com.example.floating.FloatingOrbState.DISABLED -> when {
+                        !prefsData.voiceModeEnabled -> "Voice Mode disabled in Settings"
+                        else -> "Permissions required"
+                    }
+                    com.example.floating.FloatingOrbState.IDLE -> "Tap Speak to talk to AM AI"
+                }
+                com.example.floating.FloatingAssistantBridge.updateFromHost(
+                    orbState = state,
+                    statusText = statusText,
+                    transcript = transcript,
+                    assistantPreview = feedback?.take(140).orEmpty(),
+                    errorMessage = errorMsg,
+                    audioLevel = rms,
+                    languageLabel = prefsData.language.name.take(8),
+                    isMicActive = listening,
+                    reducedMotion = prefsData.reducedMotion || prefsData.powerSaving,
+                    orbSizeDp = prefsData.floatingOrbSizeDp,
+                    edge = com.example.floating.FloatingOrbEdge.fromKey(prefsData.floatingOrbEdge),
+                    yRatio = prefsData.floatingOrbYRatio,
+                    isHidden = prefsData.floatingOrbHidden
+                )
+            }.collect { }
+        }
         viewModelScope.launch {
             preferencesRepo.preferencesFlow.collect { prefsData ->
                 _selectedLanguage.value = prefsData.language
@@ -1745,6 +1841,51 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
             if (_pendingReducedMotion.value == enabled) {
                 _pendingReducedMotion.value = null
             }
+        }
+    }
+
+    fun updateFloatingOrbEnabled(enabled: Boolean, startOrStopService: Boolean = true) {
+        _userPreferences.value = _userPreferences.value.copy(
+            floatingOrbEnabled = enabled,
+            floatingOrbHidden = if (!enabled) false else _userPreferences.value.floatingOrbHidden
+        )
+        viewModelScope.launch {
+            preferencesRepo.setFloatingOrbEnabled(enabled)
+        }
+        if (startOrStopService) {
+            val ctx = getApplication<Application>()
+            if (enabled) {
+                com.example.floating.FloatingAssistantService.start(ctx)
+            } else {
+                com.example.floating.FloatingAssistantService.stop(ctx)
+            }
+        }
+    }
+
+    fun updateFloatingOrbHidden(hidden: Boolean) {
+        _userPreferences.value = _userPreferences.value.copy(floatingOrbHidden = hidden)
+        viewModelScope.launch {
+            preferencesRepo.setFloatingOrbHidden(hidden)
+        }
+    }
+
+    fun updateFloatingOrbPosition(edge: String, yRatio: Float) {
+        val safeEdge = if (edge.equals("LEFT", ignoreCase = true)) "LEFT" else "RIGHT"
+        val safeRatio = yRatio.coerceIn(0f, 1f)
+        _userPreferences.value = _userPreferences.value.copy(
+            floatingOrbEdge = safeEdge,
+            floatingOrbYRatio = safeRatio
+        )
+        viewModelScope.launch {
+            preferencesRepo.setFloatingOrbPosition(safeEdge, safeRatio)
+        }
+    }
+
+    fun updateFloatingOrbSizeDp(sizeDp: Int) {
+        val safe = sizeDp.coerceIn(56, 64)
+        _userPreferences.value = _userPreferences.value.copy(floatingOrbSizeDp = safe)
+        viewModelScope.launch {
+            preferencesRepo.setFloatingOrbSizeDp(safe)
         }
     }
 
@@ -6501,6 +6642,7 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
 
     override fun onCleared() {
         super.onCleared()
+        com.example.floating.FloatingAssistantBridge.detachHost(floatingOrbHost)
         stopCloudSyncListeners()
         activeChatJob?.cancel()
         musicStudioRepository.stopAudio()
