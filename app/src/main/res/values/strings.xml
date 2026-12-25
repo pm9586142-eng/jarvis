@@ -251,4 +251,24 @@
     <string name="vision_scanner_sensitive_blocked">Sensitive content detected (%1$s). Cloud Translate and Ask AI are blocked to protect your privacy.</string>
     <string name="vision_scanner_preview_desc">Selected image preview for OCR scanning</string>
     <string name="vision_scanner_clear">CLEAR</string>
+    <string name="voice_hud_settings_open">Voice settings drawer</string>
+    <string name="voice_hud_settings_title">VOICE SETTINGS</string>
+    <string name="voice_hud_settings_subtitle">Input sensitivity &amp; speech tuning</string>
+    <string name="voice_hud_settings_close">Close voice settings</string>
+    <string name="voice_hud_sensitivity_label">VOICE SENSITIVITY</string>
+    <string name="voice_hud_sensitivity_meter_desc">Live microphone input meter scaled by voice sensitivity</string>
+    <string name="voice_hud_sensitivity_hint_idle">Tap Speak to preview live mic input levels</string>
+    <string name="voice_hud_sensitivity_hint_live">Live microphone level detected</string>
+    <string name="voice_hud_sensitivity_low">LOW</string>
+    <string name="voice_hud_sensitivity_balanced">BALANCED</string>
+    <string name="voice_hud_sensitivity_high">HIGH</string>
+    <string name="voice_hud_sensitivity_min_label">0.5x Quiet</string>
+    <string name="voice_hud_sensitivity_default_label">1.0x Default</string>
+    <string name="voice_hud_sensitivity_max_label">2.0x Boost</string>
+    <string name="voice_hud_sensitivity_reset">RESET</string>
+    <string name="voice_hud_voice_mode_label">Voice Mode</string>
+    <string name="voice_hud_voice_mode_subtitle">Allow mic input and spoken responses</string>
+    <string name="voice_hud_volume_label">Voice Volume</string>
+    <string name="voice_hud_rate_label">Speech Rate</string>
+    <string name="voice_hud_pitch_label">Speech Pitch</string>
 </resources>

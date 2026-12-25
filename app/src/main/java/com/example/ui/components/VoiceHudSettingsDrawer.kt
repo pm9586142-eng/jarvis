@@ -1,0 +1,572 @@
+package com.example.ui.components
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.GraphicEq
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.R
+import com.example.data.preferences.JarvisUserPreferences
+import com.example.ui.theme.AlertCrimson
+import com.example.ui.theme.IceBlue
+import com.example.ui.theme.IceBlueBright
+import com.example.ui.theme.MetallicSilver
+import com.example.ui.theme.MetallicSilverMuted
+import com.example.ui.theme.ObsidianBlack
+import com.example.ui.theme.ObsidianGlass
+import com.example.ui.theme.ObsidianGlassBorder
+import com.example.ui.theme.QuantumGold
+import com.example.ui.theme.SentinelEmerald
+import com.example.voice.JarvisVoiceManager
+import kotlin.math.roundToInt
+
+/**
+ * Right-edge slide-over settings drawer for the Voice Intelligence HUD.
+ * Highlights a live segmented voice sensitivity meter paired with the gain slider
+ * plus core voice tuning controls (mode, volume, rate, pitch).
+ */
+@Composable
+fun VoiceHudSettingsDrawer(
+    visible: Boolean,
+    prefs: JarvisUserPreferences,
+    audioRms: Float,
+    isListening: Boolean,
+    onDismiss: () -> Unit,
+    onSensitivityChange: (Float) -> Unit,
+    onVoiceModeChange: (Boolean) -> Unit,
+    onVolumeChange: (Float) -> Unit,
+    onSpeechRateChange: (Float) -> Unit,
+    onSpeechPitchChange: (Float) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    BackHandler(enabled = visible) { onDismiss() }
+
+    Box(modifier = modifier.fillMaxSize()) {
+        // Scrim backdrop
+        AnimatedVisibility(
+            visible = visible,
+            enter = fadeIn(),
+            exit = fadeOut()
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.62f))
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = onDismiss
+                    )
+                    .testTag("voice_hud_settings_scrim")
+            )
+        }
+
+        // Slide-over drawer panel
+        AnimatedVisibility(
+            visible = visible,
+            enter = slideInHorizontally(initialOffsetX = { it }) + fadeIn(),
+            exit = slideOutHorizontally(targetOffsetX = { it }) + fadeOut(),
+            modifier = Modifier.align(Alignment.CenterEnd)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxHeight()
+                    .widthIn(min = 290.dp, max = 340.dp)
+                    .fillMaxWidth(0.86f)
+                    .background(ObsidianBlack.copy(alpha = 0.97f))
+                    .border(1.dp, ObsidianGlassBorder)
+                    .windowInsetsPadding(WindowInsets.safeDrawing)
+                    .padding(horizontal = 16.dp, vertical = 12.dp)
+                    .testTag("voice_hud_settings_drawer")
+            ) {
+                // Header
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(34.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(IceBlue.copy(alpha = 0.16f))
+                                .border(1.dp, IceBlue.copy(alpha = 0.45f), RoundedCornerShape(10.dp)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Tune,
+                                contentDescription = null,
+                                tint = IceBlueBright,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                        Column {
+                            Text(
+                                text = stringResource(R.string.voice_hud_settings_title),
+                                color = MetallicSilver,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Bold,
+                                fontFamily = FontFamily.Monospace,
+                                letterSpacing = 1.sp
+                            )
+                            Text(
+                                text = stringResource(R.string.voice_hud_settings_subtitle),
+                                color = MetallicSilverMuted,
+                                fontSize = 11.sp
+                            )
+                        }
+                    }
+                    IconButton(
+                        onClick = onDismiss,
+                        modifier = Modifier.testTag("voice_hud_settings_close_btn")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Close,
+                            contentDescription = stringResource(R.string.voice_hud_settings_close),
+                            tint = MetallicSilverMuted,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
+
+                HorizontalDivider(
+                    modifier = Modifier.padding(vertical = 10.dp),
+                    color = ObsidianGlassBorder
+                )
+
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(16.dp)
+                ) {
+                    // Featured Voice Sensitivity Meter + Slider Card
+                    VoiceSensitivityMeterCard(
+                        sensitivity = prefs.voiceSensitivity,
+                        audioRms = audioRms,
+                        isListening = isListening,
+                        onSensitivityChange = onSensitivityChange
+                    )
+
+                    // Voice Mode Toggle
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(ObsidianGlass)
+                            .border(1.dp, ObsidianGlassBorder, RoundedCornerShape(12.dp))
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                            Text(
+                                text = stringResource(R.string.voice_hud_voice_mode_label),
+                                color = MetallicSilver,
+                                fontSize = 12.5.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                text = stringResource(R.string.voice_hud_voice_mode_subtitle),
+                                color = MetallicSilverMuted,
+                                fontSize = 10.5.sp,
+                                lineHeight = 14.sp
+                            )
+                        }
+                        Switch(
+                            checked = prefs.voiceModeEnabled,
+                            onCheckedChange = onVoiceModeChange,
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = ObsidianBlack,
+                                checkedTrackColor = SentinelEmerald,
+                                uncheckedBorderColor = ObsidianGlassBorder
+                            ),
+                            modifier = Modifier.testTag("voice_hud_mode_switch")
+                        )
+                    }
+
+                    // Output Tuning Card (Volume, Rate, Pitch)
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(ObsidianGlass)
+                            .border(1.dp, ObsidianGlassBorder, RoundedCornerShape(12.dp))
+                            .padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        VoiceDrawerSliderRow(
+                            label = stringResource(R.string.voice_hud_volume_label),
+                            valueText = "${(prefs.voiceVolume * 100).roundToInt()}%",
+                            value = prefs.voiceVolume,
+                            valueRange = 0f..1f,
+                            onValueChange = onVolumeChange,
+                            tag = "voice_hud_volume_slider"
+                        )
+                        VoiceDrawerSliderRow(
+                            label = stringResource(R.string.voice_hud_rate_label),
+                            valueText = "${formatTwoDecimals(prefs.speechRate)}x",
+                            value = prefs.speechRate,
+                            valueRange = 0.5f..2.0f,
+                            onValueChange = onSpeechRateChange,
+                            tag = "voice_hud_rate_slider"
+                        )
+                        VoiceDrawerSliderRow(
+                            label = stringResource(R.string.voice_hud_pitch_label),
+                            valueText = "${formatTwoDecimals(prefs.speechPitch)}x",
+                            value = prefs.speechPitch,
+                            valueRange = 0.5f..2.0f,
+                            onValueChange = onSpeechPitchChange,
+                            tag = "voice_hud_pitch_slider"
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(8.dp))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun VoiceSensitivityMeterCard(
+    sensitivity: Float,
+    audioRms: Float,
+    isListening: Boolean,
+    onSensitivityChange: (Float) -> Unit
+) {
+    val minSens = JarvisVoiceManager.MIN_VOICE_SENSITIVITY
+    val maxSens = JarvisVoiceManager.MAX_VOICE_SENSITIVITY
+    val clampedSens = sensitivity.coerceIn(minSens, maxSens)
+    val clampedRms = if (isListening) audioRms.coerceIn(0f, 1f) else 0f
+    val meterPercent = (clampedRms * 100).roundToInt()
+
+    val tierLabel = when {
+        clampedSens < 0.85f -> stringResource(R.string.voice_hud_sensitivity_low)
+        clampedSens > 1.25f -> stringResource(R.string.voice_hud_sensitivity_high)
+        else -> stringResource(R.string.voice_hud_sensitivity_balanced)
+    }
+    val tierColor = when {
+        clampedSens < 0.85f -> IceBlueBright
+        clampedSens > 1.25f -> QuantumGold
+        else -> SentinelEmerald
+    }
+    val meterDesc = stringResource(R.string.voice_hud_sensitivity_meter_desc)
+    val isModified = kotlin.math.abs(clampedSens - JarvisVoiceManager.DEFAULT_VOICE_SENSITIVITY) > 0.02f
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(ObsidianGlass)
+            .border(1.dp, IceBlue.copy(alpha = 0.45f), RoundedCornerShape(14.dp))
+            .padding(12.dp)
+            .testTag("voice_hud_sensitivity_card"),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        // Label + gain badge
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.GraphicEq,
+                    contentDescription = null,
+                    tint = IceBlueBright,
+                    modifier = Modifier.size(16.dp)
+                )
+                Text(
+                    text = stringResource(R.string.voice_hud_sensitivity_label),
+                    color = MetallicSilver,
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    fontFamily = FontFamily.Monospace
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(tierColor.copy(alpha = 0.16f))
+                    .border(1.dp, tierColor.copy(alpha = 0.5f), RoundedCornerShape(999.dp))
+                    .padding(horizontal = 8.dp, vertical = 3.dp)
+                    .testTag("voice_hud_sensitivity_badge")
+            ) {
+                Text(
+                    text = "${formatTwoDecimals(clampedSens)}x • $tierLabel",
+                    color = tierColor,
+                    fontSize = 9.5.sp,
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+        }
+
+        // Live Segmented Sensitivity Meter with Gain Marker
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(34.dp)
+                .clip(RoundedCornerShape(8.dp))
+                .background(ObsidianBlack.copy(alpha = 0.85f))
+                .border(1.dp, ObsidianGlassBorder, RoundedCornerShape(8.dp))
+                .padding(horizontal = 8.dp, vertical = 6.dp)
+                .semantics { contentDescription = "$meterDesc, $meterPercent%" }
+                .testTag("voice_hud_sensitivity_meter")
+        ) {
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val segmentCount = 18
+                val gapPx = 4.dp.toPx()
+                val segWidth = ((size.width - gapPx * (segmentCount - 1)) / segmentCount).coerceAtLeast(2f)
+                val litCount = if (clampedRms <= 0f) 0 else (clampedRms * segmentCount).roundToInt().coerceIn(1, segmentCount)
+
+                for (i in 0 until segmentCount) {
+                    val x = i * (segWidth + gapPx)
+                    val fraction = (i + 1).toFloat() / segmentCount
+                    val activeColor = when {
+                        fraction <= 0.45f -> IceBlueBright
+                        fraction <= 0.72f -> SentinelEmerald
+                        fraction <= 0.88f -> QuantumGold
+                        else -> AlertCrimson
+                    }
+                    val barColor = if (i < litCount) activeColor else ObsidianGlassBorder.copy(alpha = 0.55f)
+                    val heightScale = 0.58f + 0.42f * fraction
+                    val barHeight = size.height * heightScale
+                    val topY = (size.height - barHeight) / 2f
+                    drawRoundRect(
+                        color = barColor,
+                        topLeft = Offset(x, topY),
+                        size = Size(segWidth, barHeight),
+                        cornerRadius = CornerRadius(3.dp.toPx(), 3.dp.toPx())
+                    )
+                }
+
+                // Vertical marker reflecting current slider gain position
+                val gainRatio = ((clampedSens - minSens) / (maxSens - minSens)).coerceIn(0f, 1f)
+                val markerX = gainRatio * size.width
+                drawLine(
+                    color = tierColor.copy(alpha = 0.95f),
+                    start = Offset(markerX, -2.dp.toPx()),
+                    end = Offset(markerX, size.height + 2.dp.toPx()),
+                    strokeWidth = 2.dp.toPx()
+                )
+            }
+        }
+
+        // Honest live level readout + hint
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                text = if (isListening) {
+                    stringResource(R.string.voice_hud_sensitivity_hint_live)
+                } else {
+                    stringResource(R.string.voice_hud_sensitivity_hint_idle)
+                },
+                color = if (isListening) SentinelEmerald else MetallicSilverMuted,
+                fontSize = 10.sp,
+                modifier = Modifier.weight(1f).padding(end = 8.dp)
+            )
+            Text(
+                text = "$meterPercent%",
+                color = if (isListening) SentinelEmerald else MetallicSilverMuted,
+                fontSize = 10.5.sp,
+                fontFamily = FontFamily.Monospace,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.testTag("voice_hud_sensitivity_meter_pct")
+            )
+        }
+
+        // Sensitivity Slider
+        Slider(
+            value = clampedSens,
+            onValueChange = onSensitivityChange,
+            valueRange = minSens..maxSens,
+            colors = SliderDefaults.colors(
+                thumbColor = IceBlueBright,
+                activeTrackColor = IceBlue,
+                inactiveTrackColor = ObsidianGlassBorder
+            ),
+            modifier = Modifier
+                .fillMaxWidth()
+                .defaultMinSize(minHeight = 48.dp)
+                .testTag("voice_hud_sensitivity_slider")
+        )
+
+        // Min / Default / Max scale labels + Reset
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                text = stringResource(R.string.voice_hud_sensitivity_min_label),
+                color = MetallicSilverMuted,
+                fontSize = 9.5.sp,
+                fontFamily = FontFamily.Monospace
+            )
+            Text(
+                text = stringResource(R.string.voice_hud_sensitivity_default_label),
+                color = MetallicSilverMuted,
+                fontSize = 9.5.sp,
+                fontFamily = FontFamily.Monospace
+            )
+            Text(
+                text = stringResource(R.string.voice_hud_sensitivity_max_label),
+                color = MetallicSilverMuted,
+                fontSize = 9.5.sp,
+                fontFamily = FontFamily.Monospace
+            )
+        }
+
+        if (isModified) {
+            Box(
+                modifier = Modifier.fillMaxWidth(),
+                contentAlignment = Alignment.CenterEnd
+            ) {
+                TextButton(
+                    onClick = { onSensitivityChange(JarvisVoiceManager.DEFAULT_VOICE_SENSITIVITY) },
+                    modifier = Modifier
+                        .defaultMinSize(minHeight = 48.dp)
+                        .testTag("voice_hud_sensitivity_reset_btn")
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Refresh,
+                        contentDescription = null,
+                        tint = IceBlueBright,
+                        modifier = Modifier.size(14.dp)
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(
+                        text = stringResource(R.string.voice_hud_sensitivity_reset),
+                        color = IceBlueBright,
+                        fontSize = 10.5.sp,
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun VoiceDrawerSliderRow(
+    label: String,
+    valueText: String,
+    value: Float,
+    valueRange: ClosedFloatingPointRange<Float>,
+    onValueChange: (Float) -> Unit,
+    tag: String
+) {
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = label,
+                color = MetallicSilver,
+                fontSize = 11.5.sp,
+                fontWeight = FontWeight.Medium
+            )
+            Text(
+                text = valueText,
+                color = IceBlueBright,
+                fontSize = 11.sp,
+                fontFamily = FontFamily.Monospace,
+                fontWeight = FontWeight.Bold
+            )
+        }
+        Slider(
+            value = value,
+            onValueChange = onValueChange,
+            valueRange = valueRange,
+            colors = SliderDefaults.colors(
+                thumbColor = IceBlueBright,
+                activeTrackColor = IceBlue,
+                inactiveTrackColor = ObsidianGlassBorder
+            ),
+            modifier = Modifier
+                .fillMaxWidth()
+                .defaultMinSize(minHeight = 48.dp)
+                .testTag(tag)
+        )
+    }
+}
+
+private fun formatTwoDecimals(value: Float): String {
+    val scaled = (value * 100f).roundToInt() / 100f
+    return String.format(java.util.Locale.US, "%.2f", scaled).trimEnd('0').trimEnd('.').let {
+        if (it.contains('.')) it else "$it.0"
+    }
+}

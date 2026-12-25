@@ -190,6 +190,7 @@ data class JarvisUserPreferences(
     val speechRate: Float = 0.90f,
     val speechPitch: Float = 1.00f,
     val voiceVolume: Float = 1.0f,
+    val voiceSensitivity: Float = 1.0f,
     val voiceMuted: Boolean = false,
     val voiceModeEnabled: Boolean = true,
     val femaleVoiceEnabled: Boolean = true,
@@ -249,6 +250,7 @@ class JarvisPreferencesRepository(context: Context) {
                 speechRate = (prefs[KEY_SPEECH_RATE] ?: 0.90f).coerceIn(0.5f, 2.0f),
                 speechPitch = (prefs[KEY_SPEECH_PITCH] ?: 1.00f).coerceIn(0.5f, 2.0f),
                 voiceVolume = (prefs[KEY_VOICE_VOLUME] ?: 1.0f).coerceIn(0f, 1.0f),
+                voiceSensitivity = (prefs[KEY_VOICE_SENSITIVITY] ?: 1.0f).coerceIn(0.5f, 2.0f),
                 voiceMuted = prefs[KEY_VOICE_MUTED] ?: false,
                 voiceModeEnabled = prefs[KEY_VOICE_MODE_ENABLED] ?: true,
                 femaleVoiceEnabled = prefs[KEY_FEMALE_VOICE] ?: true,
@@ -324,6 +326,10 @@ class JarvisPreferencesRepository(context: Context) {
 
     suspend fun setVoiceVolume(volume: Float) {
         dataStore.edit { it[KEY_VOICE_VOLUME] = volume.coerceIn(0f, 1.0f) }
+    }
+
+    suspend fun setVoiceSensitivity(sensitivity: Float) {
+        dataStore.edit { it[KEY_VOICE_SENSITIVITY] = sensitivity.coerceIn(0.5f, 2.0f) }
     }
 
     suspend fun setVoiceMuted(muted: Boolean) {
@@ -550,6 +556,7 @@ class JarvisPreferencesRepository(context: Context) {
         private val KEY_SPEECH_RATE = floatPreferencesKey("speech_rate")
         private val KEY_SPEECH_PITCH = floatPreferencesKey("speech_pitch")
         private val KEY_VOICE_VOLUME = floatPreferencesKey("voice_volume")
+        private val KEY_VOICE_SENSITIVITY = floatPreferencesKey("voice_sensitivity")
         private val KEY_VOICE_MUTED = booleanPreferencesKey("voice_muted")
         private val KEY_VOICE_MODE_ENABLED = booleanPreferencesKey("voice_mode_enabled")
         private val KEY_FEMALE_VOICE = booleanPreferencesKey("female_voice_enabled")

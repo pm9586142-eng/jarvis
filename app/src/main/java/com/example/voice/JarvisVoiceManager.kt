@@ -153,6 +153,11 @@ class JarvisVoiceManager(
             }
         }
 
+    var voiceSensitivity: Float = 1.0f
+        set(value) {
+            field = value.coerceIn(MIN_VOICE_SENSITIVITY, MAX_VOICE_SENSITIVITY)
+        }
+
     var femaleVoiceEnabled: Boolean = true
     var neuralTtsEnabled: Boolean = true
         set(value) {
@@ -989,8 +994,7 @@ class JarvisVoiceManager(
                         }
 
                         override fun onRmsChanged(rmsdB: Float) {
-                            val normalized = ((rmsdB + 2f) / 12f).coerceIn(0.1f, 1.0f)
-                            _audioRmsLevel.value = normalized
+                            _audioRmsLevel.value = normalizeRmsWithSensitivity(rmsdB, voiceSensitivity)
                         }
 
                         override fun onBufferReceived(buffer: ByteArray?) {}
@@ -1137,6 +1141,19 @@ class JarvisVoiceManager(
 
     companion object {
         const val MAX_TTS_CHUNK_CHARS = 340
+        const val MIN_VOICE_SENSITIVITY = 0.5f
+        const val DEFAULT_VOICE_SENSITIVITY = 1.0f
+        const val MAX_VOICE_SENSITIVITY = 2.0f
+
+        fun normalizeRmsWithSensitivity(
+            rmsdB: Float,
+            sensitivity: Float = DEFAULT_VOICE_SENSITIVITY
+        ): Float {
+            if (!rmsdB.isFinite() || !sensitivity.isFinite()) return 0.1f
+            val base = ((rmsdB + 2f) / 12f).coerceIn(0f, 1f)
+            val gain = sensitivity.coerceIn(MIN_VOICE_SENSITIVITY, MAX_VOICE_SENSITIVITY)
+            return (base * gain).coerceIn(0.1f, 1.0f)
+        }
 
         fun splitTextIntoChunks(text: String, maxLength: Int = MAX_TTS_CHUNK_CHARS): List<String> =
             SpeechFormatter.splitSpeechIntoChunks(text, maxLength)

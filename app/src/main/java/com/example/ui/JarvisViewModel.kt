@@ -1065,6 +1065,7 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
                 voiceManager.speechRate = prefsData.speechRate
                 voiceManager.speechPitch = prefsData.speechPitch
                 voiceManager.voiceVolume = prefsData.voiceVolume
+                voiceManager.voiceSensitivity = prefsData.voiceSensitivity
                 voiceManager.femaleVoiceEnabled = prefsData.femaleVoiceEnabled
                 voiceManager.neuralTtsEnabled = prefsData.neuralTtsEnabled
                 voiceManager.setMuted(prefsData.voiceMuted)
@@ -1751,6 +1752,15 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
         val clamped = volume.coerceIn(0f, 1f)
         voiceManager.voiceVolume = clamped
         viewModelScope.launch { preferencesRepo.setVoiceVolume(clamped) }
+    }
+
+    fun updateVoiceSensitivity(sensitivity: Float) {
+        val clamped = sensitivity.coerceIn(
+            com.example.voice.JarvisVoiceManager.MIN_VOICE_SENSITIVITY,
+            com.example.voice.JarvisVoiceManager.MAX_VOICE_SENSITIVITY
+        )
+        voiceManager.voiceSensitivity = clamped
+        viewModelScope.launch { preferencesRepo.setVoiceSensitivity(clamped) }
     }
 
     fun setVoiceMuted(muted: Boolean) {

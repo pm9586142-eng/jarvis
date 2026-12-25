@@ -47,6 +47,7 @@ import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -65,6 +66,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -75,12 +77,14 @@ import com.example.agents.JarvisLanguage
 import com.example.maps.MapsGroundingCitation
 import com.example.maps.MapsIntentHelper
 import com.example.maps.MapsMessageCodec
+import com.example.R
 import com.example.ui.JarvisViewModel
 import com.example.ui.components.AudioWaveVisualizer
 import com.example.ui.components.ListeningPulseRingIndicator
 import com.example.ui.components.NeuralIntelligenceCanvas
 import com.example.ui.components.VisualizerMode
 import com.example.ui.components.VoiceCommandsHelpModal
+import com.example.ui.components.VoiceHudSettingsDrawer
 import com.example.ui.theme.AlertCrimson
 import com.example.ui.theme.IceBlue
 import com.example.ui.theme.IceBlueBright
@@ -113,6 +117,7 @@ fun VoiceHudScreen(viewModel: JarvisViewModel) {
 
     var pendingHandsFreeRequest by remember { mutableStateOf(false) }
     var showHelpModal by remember { mutableStateOf(false) }
+    var showSettingsDrawer by remember { mutableStateOf(false) }
 
     val visualizerMode = when {
         isSpeaking -> VisualizerMode.SPEAKING
@@ -182,7 +187,7 @@ fun VoiceHudScreen(viewModel: JarvisViewModel) {
             )
         }
 
-        // Help + Mute toggle + Language badge Top Right
+        // Settings drawer + Help + Mute toggle + Language badge Top Right
         Row(
             modifier = Modifier
                 .align(Alignment.TopEnd)
@@ -190,6 +195,28 @@ fun VoiceHudScreen(viewModel: JarvisViewModel) {
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
+            IconButton(
+                onClick = { showSettingsDrawer = true },
+                modifier = Modifier
+                    .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                    .background(
+                        if (showSettingsDrawer) IceBlue.copy(alpha = 0.22f) else ObsidianGlass,
+                        RoundedCornerShape(10.dp)
+                    )
+                    .border(
+                        1.dp,
+                        if (showSettingsDrawer) IceBlueBright else ObsidianGlassBorder,
+                        RoundedCornerShape(10.dp)
+                    )
+                    .testTag("voice_hud_settings_btn")
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Tune,
+                    contentDescription = stringResource(R.string.voice_hud_settings_open),
+                    tint = IceBlueBright,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
             IconButton(
                 onClick = { showHelpModal = true },
                 modifier = Modifier
@@ -208,7 +235,7 @@ fun VoiceHudScreen(viewModel: JarvisViewModel) {
             IconButton(
                 onClick = { viewModel.toggleVoiceMuted() },
                 modifier = Modifier
-                    .size(40.dp)
+                    .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                     .background(
                         if (isVoiceMuted) AlertCrimson.copy(alpha = 0.2f) else ObsidianGlass,
                         RoundedCornerShape(10.dp)
@@ -239,7 +266,7 @@ fun VoiceHudScreen(viewModel: JarvisViewModel) {
             modifier = Modifier
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp, vertical = 60.dp),
+                .padding(start = 20.dp, end = 20.dp, top = 72.dp, bottom = 32.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
@@ -850,6 +877,19 @@ fun VoiceHudScreen(viewModel: JarvisViewModel) {
                 }
             )
         }
+
+        VoiceHudSettingsDrawer(
+            visible = showSettingsDrawer,
+            prefs = prefs,
+            audioRms = audioRms,
+            isListening = isListening,
+            onDismiss = { showSettingsDrawer = false },
+            onSensitivityChange = { viewModel.updateVoiceSensitivity(it) },
+            onVoiceModeChange = { viewModel.updateVoiceModeEnabled(it) },
+            onVolumeChange = { viewModel.updateVoiceVolume(it) },
+            onSpeechRateChange = { viewModel.updateSpeechRate(it) },
+            onSpeechPitchChange = { viewModel.updateSpeechPitch(it) }
+        )
     }
 }
 
