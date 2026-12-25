@@ -98,6 +98,7 @@ import com.example.ui.components.CommandCenterQuickActionBar
 import com.example.ui.components.CommandNotificationsDialog
 import com.example.ui.components.CommandSearchDialog
 import com.example.ui.components.CosmicHudThemeAndLayoutBar
+import com.example.ui.components.FloatingOrbHomeToggleCard
 import com.example.ui.components.HologramSphere3DCanvas
 import com.example.ui.components.HomeGreetingPanel
 import com.example.ui.components.HomeHudBottomNavBar
@@ -618,6 +619,15 @@ fun MainDashboardScreen(viewModel: JarvisViewModel) {
                                 onResetDefaults = {
                                     viewModel.resetQuickActions()
                                 }
+                            )
+
+                            // 5b. Floating AM Ball ON/OFF Quick Control
+                            FloatingOrbHomeToggleCard(
+                                orbEnabled = userPrefs.floatingOrbEnabled,
+                                orbHidden = userPrefs.floatingOrbHidden,
+                                onToggleEnabled = { enabled -> viewModel.updateFloatingOrbEnabled(enabled) },
+                                onShowOrb = { viewModel.updateFloatingOrbHidden(false) },
+                                modifier = Modifier.widthIn(max = 680.dp)
                             )
 
                             // 6. Slim Live Telemetry Strip
@@ -1290,6 +1300,13 @@ private fun ClassicDashboardLayout(
                     },
                     onSyncNow = { viewModel.syncRemoteConfigNow() },
                     onToggleClassicLayout = { viewModel.updateDashboardLayoutMode(DashboardLayoutMode.COSMIC) }
+                )
+
+                FloatingOrbHomeToggleCard(
+                    orbEnabled = userPrefs.floatingOrbEnabled,
+                    orbHidden = userPrefs.floatingOrbHidden,
+                    onToggleEnabled = { enabled -> viewModel.updateFloatingOrbEnabled(enabled) },
+                    onShowOrb = { viewModel.updateFloatingOrbHidden(false) }
                 )
 
                 if (!startupSummaryDismissed) {

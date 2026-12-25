@@ -135,21 +135,37 @@ class MainActivity : ComponentActivity() {
                 messagingViewModel.selectConversation(convId)
             }
         }
+        val floatingAction = com.example.floating.FloatingOrbQuickAction.fromExtra(
+            intent.getStringExtra(com.example.floating.FloatingAssistantBridge.EXTRA_FLOATING_ACTION)
+        )
         if (intent.getBooleanExtra(com.example.floating.FloatingAssistantBridge.EXTRA_OPEN_ORB_SETTINGS, false)) {
             viewModel.navigateTo(ScreenDestination.SETTINGS)
+        } else if (floatingAction != null) {
+            if (floatingAction == com.example.floating.FloatingOrbQuickAction.VOICE_ASSISTANT &&
+                intent.getBooleanExtra(com.example.floating.FloatingAssistantBridge.EXTRA_REQUEST_MIC_ON_OPEN, false)
+            ) {
+                pendingMicRequestFromFloatingOrb = true
+            }
+            viewModel.handleFloatingQuickAction(floatingAction)
         } else if (intent.getBooleanExtra(com.example.floating.FloatingAssistantBridge.EXTRA_OPEN_CHAT, false)) {
             viewModel.navigateTo(ScreenDestination.CHAT)
         } else if (intent.getBooleanExtra(com.example.floating.FloatingAssistantBridge.EXTRA_OPEN_SKYDIVE, false)) {
             viewModel.navigateTo(ScreenDestination.AGENT_CONTROL_CENTER)
         } else if (intent.getBooleanExtra(com.example.floating.FloatingAssistantBridge.EXTRA_OPEN_VOICE_HUD, false)) {
             viewModel.navigateTo(ScreenDestination.VOICE_HUD)
-            if (intent.getBooleanExtra(com.example.floating.FloatingAssistantBridge.EXTRA_START_VOICE_ON_OPEN, false) &&
+            if (intent.getBooleanExtra(com.example.floating.FloatingAssistantBridge.EXTRA_REQUEST_MIC_ON_OPEN, false) &&
+                !com.example.floating.FloatingAssistantBridge.hasMicPermission(this)
+            ) {
+                pendingMicRequestFromFloatingOrb = true
+            } else if (intent.getBooleanExtra(com.example.floating.FloatingAssistantBridge.EXTRA_START_VOICE_ON_OPEN, false) &&
                 com.example.floating.FloatingAssistantBridge.hasMicPermission(this)
             ) {
                 viewModel.startVoiceListening()
             }
         }
     }
+
+    private var pendingMicRequestFromFloatingOrb by mutableStateOf(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -232,6 +248,21 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
+                LaunchedEffect(pendingMicRequestFromFloatingOrb) {
+                    if (pendingMicRequestFromFloatingOrb) {
+                        pendingMicRequestFromFloatingOrb = false
+                        val hasMic = ContextCompat.checkSelfPermission(
+                            context,
+                            Manifest.permission.RECORD_AUDIO
+                        ) == PackageManager.PERMISSION_GRANTED
+                        if (!hasMic) {
+                            micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                        } else {
+                            viewModel.startVoiceListening()
+                        }
+                    }
+                }
+
                 val mediaProjectionLauncher = rememberLauncherForActivityResult(
                     contract = ActivityResultContracts.StartActivityForResult()
                 ) { result ->
@@ -273,6 +304,7 @@ class MainActivity : ComponentActivity() {
                         when (event) {
                             Lifecycle.Event.ON_RESUME -> {
                                 viewModel.refreshPhoneAccessibilityStatus()
+                                viewModel.reconcileFloatingOrbService()
                                 messagingViewModel.onAppForegroundChanged(true)
                             }
                             Lifecycle.Event.ON_STOP -> {

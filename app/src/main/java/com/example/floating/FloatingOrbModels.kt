@@ -29,31 +29,52 @@ enum class FloatingOrbEdge(val key: String) {
 }
 
 /**
- * Immutable UI snapshot rendered inside the floating AM orb and compact voice card.
+ * Six real quick-menu actions surfaced when tapping the floating AM orb.
+ */
+enum class FloatingOrbQuickAction(val extraValue: String) {
+    IMAGE_TRANSLATION("image_translation"),
+    CIRCLE_TO_SEARCH("circle_to_search"),
+    ASK_ABOUT_SCREEN("ask_about_screen"),
+    ASK_AM_AI("ask_am_ai"),
+    VOICE_ASSISTANT("voice_assistant"),
+    SKYDIVE_AGENT("skydive_agent");
+
+    companion object {
+        fun fromExtra(raw: String?): FloatingOrbQuickAction? {
+            if (raw.isNullOrBlank()) return null
+            return entries.firstOrNull { it.extraValue.equals(raw, ignoreCase = true) }
+        }
+    }
+}
+
+/**
+ * Immutable UI snapshot rendered inside the floating AM orb, quick menu, and compact voice card.
  */
 data class FloatingOrbSnapshot(
     val orbState: FloatingOrbState = FloatingOrbState.IDLE,
-    val statusText: String = "Tap orb to speak",
+    val statusText: String = "Tap orb for quick actions",
     val transcript: String = "",
     val assistantPreview: String = "",
     val errorMessage: String? = null,
     val audioLevel: Float = 0f,
     val languageLabel: String = "EN",
     val isExpanded: Boolean = false,
+    val isQuickMenuOpen: Boolean = false,
     val isHidden: Boolean = false,
     val isServiceRunning: Boolean = false,
     val isViewModelAttached: Boolean = false,
     val isMicActive: Boolean = false,
+    val hasMicPermission: Boolean = false,
     val reducedMotion: Boolean = false,
     val orbSizeDp: Int = DEFAULT_ORB_SIZE_DP,
     val edge: FloatingOrbEdge = FloatingOrbEdge.RIGHT,
     val yRatio: Float = DEFAULT_ORB_Y_RATIO
 ) {
     val micPrivacyLabel: String
-        get() = if (isMicActive) {
-            "Microphone active — tap Stop anytime"
-        } else {
-            "Mic idle — tap-to-talk only (no always-on mic)"
+        get() = when {
+            isMicActive -> "Microphone active — tap Stop anytime"
+            !hasMicPermission -> "Mic off — orb stays visible; allow mic when using Voice"
+            else -> "Mic idle — tap-to-talk only (no always-on mic)"
         }
 
     companion object {

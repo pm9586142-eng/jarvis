@@ -242,10 +242,28 @@ class FloatingOrbTest {
 
         FloatingAssistantBridge.attachHost(host)
         assertTrue(FloatingAssistantBridge.snapshot.value.isViewModelAttached)
-        assertTrue(FloatingAssistantBridge.snapshot.value.micPrivacyLabel.contains("no always-on", ignoreCase = true))
+        assertTrue(FloatingAssistantBridge.snapshot.value.micPrivacyLabel.contains("orb stays visible", ignoreCase = true))
 
         assertTrue(FloatingAssistantBridge.requestStartListening())
         assertEquals(1, listenCalls)
+
+        FloatingAssistantBridge.updateFromHost(
+            orbState = FloatingOrbState.IDLE,
+            statusText = "Tap orb for quick actions",
+            transcript = "",
+            assistantPreview = "",
+            errorMessage = null,
+            audioLevel = 0f,
+            languageLabel = "EN",
+            isMicActive = false,
+            reducedMotion = false,
+            orbSizeDp = 60,
+            edge = FloatingOrbEdge.RIGHT,
+            yRatio = 0.38f,
+            isHidden = false,
+            hasMicPermission = true
+        )
+        assertTrue(FloatingAssistantBridge.snapshot.value.micPrivacyLabel.contains("no always-on", ignoreCase = true))
 
         FloatingAssistantBridge.updateFromHost(
             orbState = FloatingOrbState.LISTENING,
@@ -260,7 +278,8 @@ class FloatingOrbTest {
             orbSizeDp = 72, // intentionally out of 56..64 range
             edge = FloatingOrbEdge.LEFT,
             yRatio = 1.4f, // intentionally out of 0..1 range
-            isHidden = false
+            isHidden = false,
+            hasMicPermission = true
         )
         assertEquals(FloatingOrbSnapshot.MAX_ORB_SIZE_DP, FloatingAssistantBridge.snapshot.value.orbSizeDp)
         assertEquals(1f, FloatingAssistantBridge.snapshot.value.yRatio, 0.001f)

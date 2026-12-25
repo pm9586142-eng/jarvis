@@ -11,6 +11,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.text.TextUtils
+import android.util.Log
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
@@ -32,6 +33,7 @@ import kotlin.math.abs
 class FloatingOrbOverlayManager(
     private val context: Context,
     private val onTapOrb: () -> Unit,
+    private val onQuickAction: (FloatingOrbQuickAction) -> Unit = {},
     private val onOpenVoiceHud: () -> Unit,
     private val onOpenSettings: () -> Unit,
     private val onOpenChat: () -> Unit = {},
@@ -63,6 +65,8 @@ class FloatingOrbOverlayManager(
 
     private var menuView: View? = null
     private var menuParams: WindowManager.LayoutParams? = null
+    private var actionMenuView: View? = null
+    private var actionMenuParams: WindowManager.LayoutParams? = null
 
     private var currentSnapshot = FloatingOrbSnapshot()
     private var isDragging = false
@@ -96,10 +100,21 @@ class FloatingOrbOverlayManager(
         }
         ensureOrbAdded(snapshot)
         updateOrbSizeAndAppearance(snapshot)
-        if (snapshot.isExpanded) {
-            showOrUpdateVoiceCard(snapshot)
-        } else {
-            removeVoiceCard()
+        when {
+            snapshot.isQuickMenuOpen -> {
+                removeVoiceCard()
+                removeQuickMenu()
+                showActionMenu()
+            }
+            snapshot.isExpanded -> {
+                removeActionMenu()
+                removeQuickMenu()
+                showOrUpdateVoiceCard(snapshot)
+            }
+            else -> {
+                removeActionMenu()
+                removeVoiceCard()
+            }
         }
     }
 
@@ -130,6 +145,9 @@ class FloatingOrbOverlayManager(
         if (cardView != null) {
             updateVoiceCardAnchor()
         }
+        if (actionMenuView != null) {
+            showActionMenu()
+        }
         if (menuView != null) {
             removeQuickMenu()
         }
@@ -139,10 +157,12 @@ class FloatingOrbOverlayManager(
         mainHandler.removeCallbacks(longPressRunnable)
         snapAnimator?.cancel()
         snapAnimator = null
+        removeActionMenu()
         removeQuickMenu()
         removeVoiceCard()
         orbView?.let { view ->
             runCatching { windowManager.removeViewImmediate(view) }
+                .onFailure { Log.w(TAG, "Error removing orb view", it) }
         }
         orbView = null
         orbParams = null
@@ -150,7 +170,14 @@ class FloatingOrbOverlayManager(
 
     @SuppressLint("ClickableViewAccessibility")
     private fun ensureOrbAdded(snapshot: FloatingOrbSnapshot) {
-        if (orbView != null) return
+        val existing = orbView
+        if (existing != null) {
+            if (existing.isAttachedToWindow) return
+            // Stale detached view — remove cleanly before re-attaching to avoid duplicate windows
+            runCatching { windowManager.removeViewImmediate(existing) }
+            orbView = null
+            orbParams = null
+        }
         val metrics = screenBounds()
         val orbSizePx = dp(snapshot.orbSizeDp)
         val edgeMarginPx = dp(EDGE_MARGIN_DP)
@@ -177,6 +204,7 @@ class FloatingOrbOverlayManager(
             orbSizePx,
             overlayWindowType,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
                 WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
             PixelFormat.TRANSLUCENT
@@ -188,15 +216,29 @@ class FloatingOrbOverlayManager(
 
         view.setOnTouchListener { v, event -> handleOrbTouch(v, event) }
 
-        val added = runCatching {
-            windowManager.addView(view, params)
-            true
-        }.getOrDefault(false)
-        if (added) {
+        if (addViewSafely(view, params, "orb")) {
             orbView = view
             orbParams = params
-        } else {
-            FloatingAssistantBridge.setError("Overlay blocked by Android. Re-enable Display over other apps.")
+            Log.i(TAG, "Floating AM orb attached to WindowManager at ($initialX,$initialY)")
+        }
+    }
+
+    private fun addViewSafely(view: View, params: WindowManager.LayoutParams, label: String): Boolean {
+        return try {
+            windowManager.addView(view, params)
+            true
+        } catch (e: WindowManager.BadTokenException) {
+            Log.e(TAG, "BadTokenException adding $label overlay window", e)
+            FloatingAssistantBridge.setError(context.getString(R.string.floating_orb_bad_token_error))
+            false
+        } catch (e: SecurityException) {
+            Log.e(TAG, "SecurityException adding $label overlay window", e)
+            FloatingAssistantBridge.setError(context.getString(R.string.floating_orb_overlay_revoked_error))
+            false
+        } catch (e: Exception) {
+            Log.e(TAG, "Unexpected error adding $label overlay window", e)
+            FloatingAssistantBridge.setError(context.getString(R.string.floating_orb_overlay_revoked_error))
+            false
         }
     }
 
@@ -256,6 +298,9 @@ class FloatingOrbOverlayManager(
                     mainHandler.removeCallbacks(longPressRunnable)
                     if (currentSnapshot.isExpanded) {
                         FloatingAssistantBridge.setExpanded(false)
+                    }
+                    if (currentSnapshot.isQuickMenuOpen) {
+                        FloatingAssistantBridge.setQuickMenuOpen(false)
                     }
                 }
                 if (isDragging) {
@@ -616,11 +661,7 @@ class FloatingOrbOverlayManager(
             gravity = Gravity.TOP or Gravity.START
         }
 
-        val added = runCatching {
-            windowManager.addView(root, params)
-            true
-        }.getOrDefault(false)
-        if (added) {
+        if (addViewSafely(root, params, "voice_card")) {
             cardView = root
             cardParams = params
             cardMiniOrb = miniOrb
@@ -674,7 +715,149 @@ class FloatingOrbOverlayManager(
         cardPrimaryBtn = null
     }
 
+    private fun showActionMenu() {
+        removeActionMenu()
+        val oParams = orbParams ?: return
+        val metrics = screenBounds()
+
+        val container = FrameLayout(context).apply {
+            setOnClickListener { FloatingAssistantBridge.setQuickMenuOpen(false) }
+        }
+        val menu = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            background = pillDrawable(
+                fillColor = Color.parseColor("#F5071226"),
+                strokeColor = Color.parseColor("#AA22D3EE"),
+                radiusDp = 18
+            )
+            setPadding(dp(10), dp(10), dp(10), dp(8))
+            elevation = dp(12).toFloat()
+        }
+
+        val header = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(6), dp(2), dp(2), dp(6))
+        }
+        val title = TextView(context).apply {
+            text = context.getString(R.string.floating_orb_quick_menu_title)
+            setTextColor(Color.parseColor("#67E8F9"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
+            typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        val dismiss = TextView(context).apply {
+            text = "✕"
+            gravity = Gravity.CENTER
+            setTextColor(Color.parseColor("#94A3B8"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            minimumWidth = dp(48)
+            minimumHeight = dp(48)
+            contentDescription = context.getString(R.string.floating_orb_collapse_cd)
+            setOnClickListener { FloatingAssistantBridge.setQuickMenuOpen(false) }
+        }
+        header.addView(title)
+        header.addView(dismiss)
+        menu.addView(header)
+
+        val actions = listOf(
+            Triple(FloatingOrbQuickAction.IMAGE_TRANSLATION, R.string.floating_orb_menu_image_translation, "#38BDF8"),
+            Triple(FloatingOrbQuickAction.CIRCLE_TO_SEARCH, R.string.floating_orb_menu_circle_to_search, "#60A5FA"),
+            Triple(FloatingOrbQuickAction.ASK_ABOUT_SCREEN, R.string.floating_orb_menu_ask_screen, "#22D3EE"),
+            Triple(FloatingOrbQuickAction.ASK_AM_AI, R.string.floating_orb_menu_ask_ai, "#A5F3FC"),
+            Triple(FloatingOrbQuickAction.VOICE_ASSISTANT, R.string.floating_orb_menu_voice_assistant, "#34D399"),
+            Triple(FloatingOrbQuickAction.SKYDIVE_AGENT, R.string.floating_orb_menu_skydive, "#C084FC")
+        )
+
+        actions.forEach { (action, labelRes, colorHex) ->
+            val accent = Color.parseColor(colorHex)
+            val row = TextView(context).apply {
+                text = context.getString(labelRes)
+                setTextColor(Color.parseColor("#F1F5F9"))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+                gravity = Gravity.CENTER_VERTICAL
+                minimumHeight = dp(48)
+                setPadding(dp(12), dp(4), dp(12), dp(4))
+                background = pillDrawable(
+                    fillColor = Color.argb(30, Color.red(accent), Color.green(accent), Color.blue(accent)),
+                    strokeColor = Color.argb(115, Color.red(accent), Color.green(accent), Color.blue(accent)),
+                    radiusDp = 12
+                )
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { bottomMargin = dp(6) }
+                setOnClickListener {
+                    FloatingAssistantBridge.setQuickMenuOpen(false)
+                    onQuickAction(action)
+                }
+            }
+            menu.addView(row)
+        }
+
+        val hint = TextView(context).apply {
+            text = context.getString(R.string.floating_orb_menu_options_hint)
+            setTextColor(Color.parseColor("#94A3B8"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f)
+            gravity = Gravity.CENTER
+            setPadding(dp(4), dp(2), dp(4), dp(2))
+        }
+        menu.addView(hint)
+
+        val anchor = FloatingOrbGeometry.computeVoiceCardAnchor(
+            orbX = oParams.x,
+            orbY = oParams.y,
+            orbSizePx = oParams.width,
+            screenWidth = metrics.width,
+            screenHeight = metrics.height,
+            estimatedCardHeightPx = dp(404),
+            desiredCardWidthPx = dp(248),
+            topInsetPx = metrics.topInset,
+            bottomInsetPx = metrics.bottomInset,
+            marginPx = dp(CARD_MARGIN_DP),
+            gapPx = dp(10)
+        )
+
+        val params = WindowManager.LayoutParams(
+            anchor.width,
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            overlayWindowType,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.START
+            x = anchor.x
+            y = anchor.y
+        }
+
+        container.addView(menu)
+        container.setOnTouchListener { _, ev ->
+            if (ev.actionMasked == MotionEvent.ACTION_OUTSIDE) {
+                FloatingAssistantBridge.setQuickMenuOpen(false)
+                true
+            } else {
+                false
+            }
+        }
+
+        if (addViewSafely(container, params, "action_menu")) {
+            actionMenuView = container
+            actionMenuParams = params
+        }
+    }
+
+    private fun removeActionMenu() {
+        actionMenuView?.let { runCatching { windowManager.removeViewImmediate(it) } }
+        actionMenuView = null
+        actionMenuParams = null
+    }
+
     private fun showQuickMenu() {
+        removeActionMenu()
         removeQuickMenu()
         removeVoiceCard()
         val oParams = orbParams ?: return
@@ -759,11 +942,7 @@ class FloatingOrbOverlayManager(
             }
         }
 
-        val added = runCatching {
-            windowManager.addView(container, params)
-            true
-        }.getOrDefault(false)
-        if (added) {
+        if (addViewSafely(container, params, "options_menu")) {
             menuView = container
             menuParams = params
         }
@@ -833,6 +1012,7 @@ class FloatingOrbOverlayManager(
         ).toInt()
 
     companion object {
+        private const val TAG = "FloatingOrbOverlayMgr"
         private const val EDGE_MARGIN_DP = 10
         private const val CARD_MARGIN_DP = 12
         private const val CARD_WIDTH_DP = 296

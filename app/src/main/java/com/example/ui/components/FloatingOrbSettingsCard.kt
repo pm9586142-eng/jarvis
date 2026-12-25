@@ -103,6 +103,15 @@ fun FloatingOrbSettingsCard(
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 refreshPermissions()
+                if (FloatingAssistantBridge.isPendingEnableAfterOverlayGrant()) {
+                    val granted = FloatingAssistantBridge.consumePendingEnableAfterOverlayGrant()
+                    if (granted && FloatingAssistantBridge.hasOverlayPermission(context)) {
+                        inlineStatus = null
+                        onToggleOrbEnabled(true)
+                    } else if (granted) {
+                        inlineStatus = context.getString(R.string.floating_orb_overlay_denied_msg)
+                    }
+                }
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -114,12 +123,7 @@ fun FloatingOrbSettingsCard(
     ) { granted ->
         refreshPermissions()
         inlineStatus = if (granted) {
-            if (hasOverlay) {
-                onToggleOrbEnabled(true)
-                null
-            } else {
-                context.getString(R.string.floating_orb_grant_overlay_next)
-            }
+            null
         } else {
             context.getString(R.string.floating_orb_mic_denied_msg)
         }
@@ -178,20 +182,24 @@ fun FloatingOrbSettingsCard(
                 )
             }
             Switch(
-                checked = prefs.floatingOrbEnabled && bridgeSnapshot.isServiceRunning,
+                checked = prefs.floatingOrbEnabled && hasOverlay,
                 onCheckedChange = { wantEnable ->
                     refreshPermissions()
                     if (!wantEnable) {
+                        FloatingAssistantBridge.markPendingEnableAfterOverlayGrant(false)
                         inlineStatus = null
                         onToggleOrbEnabled(false)
-                    } else if (!hasMic) {
-                        micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
                     } else if (!hasOverlay) {
+                        FloatingAssistantBridge.markPendingEnableAfterOverlayGrant(true)
                         inlineStatus = context.getString(R.string.floating_orb_grant_overlay_next)
                         runCatching {
                             context.startActivity(FloatingAssistantBridge.buildOverlaySettingsIntent(context))
+                        }.onFailure {
+                            FloatingAssistantBridge.markPendingEnableAfterOverlayGrant(false)
+                            inlineStatus = context.getString(R.string.floating_orb_overlay_denied_msg)
                         }
                     } else {
+                        FloatingAssistantBridge.markPendingEnableAfterOverlayGrant(false)
                         inlineStatus = null
                         onToggleOrbEnabled(true)
                     }

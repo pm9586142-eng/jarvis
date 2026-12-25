@@ -979,6 +979,10 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
         override fun onOrbEnabledChanged(enabled: Boolean) {
             updateFloatingOrbEnabled(enabled, startOrStopService = false)
         }
+
+        override fun onOrbQuickAction(action: com.example.floating.FloatingOrbQuickAction) {
+            handleFloatingQuickAction(action)
+        }
     }
 
     init {
@@ -1013,13 +1017,13 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
                 val rms = bundle.rms
                 val transcript = bundle.transcript
                 val appCtx = getApplication<Application>()
-                val hasPerms = com.example.floating.FloatingAssistantBridge.hasOverlayPermission(appCtx) &&
-                    com.example.floating.FloatingAssistantBridge.hasMicPermission(appCtx) &&
-                    !micDenied
+                val hasOverlay = com.example.floating.FloatingAssistantBridge.hasOverlayPermission(appCtx)
+                val hasMic = com.example.floating.FloatingAssistantBridge.hasMicPermission(appCtx) && !micDenied
+                // Floating AM ball only requires overlay permission; mic is requested lazily for Voice.
                 val state = com.example.floating.FloatingOrbGeometry.mapVisualState(
-                    hasRequiredPermissions = hasPerms,
-                    voiceModeEnabled = prefsData.voiceModeEnabled,
-                    hasError = !errorMsg.isNullOrBlank(),
+                    hasRequiredPermissions = hasOverlay,
+                    voiceModeEnabled = true,
+                    hasError = !errorMsg.isNullOrBlank() && hasMic,
                     isListening = listening,
                     isThinking = thinking,
                     isSpeaking = speaking
@@ -1029,18 +1033,19 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
                     com.example.floating.FloatingOrbState.THINKING -> "Thinking…"
                     com.example.floating.FloatingOrbState.SPEAKING -> "Speaking…"
                     com.example.floating.FloatingOrbState.ERROR -> errorMsg ?: "Voice attention needed"
-                    com.example.floating.FloatingOrbState.DISABLED -> when {
-                        !prefsData.voiceModeEnabled -> "Voice Mode disabled in Settings"
-                        else -> "Permissions required"
+                    com.example.floating.FloatingOrbState.DISABLED -> "Overlay permission required"
+                    com.example.floating.FloatingOrbState.IDLE -> if (hasMic) {
+                        "Tap orb for quick actions"
+                    } else {
+                        "Orb ready • Allow mic when using Voice"
                     }
-                    com.example.floating.FloatingOrbState.IDLE -> "Tap Speak to talk to AM AI"
                 }
                 com.example.floating.FloatingAssistantBridge.updateFromHost(
                     orbState = state,
                     statusText = statusText,
                     transcript = transcript,
                     assistantPreview = feedback?.take(140).orEmpty(),
-                    errorMessage = errorMsg,
+                    errorMessage = if (hasMic) errorMsg else null,
                     audioLevel = rms,
                     languageLabel = prefsData.language.name.take(8),
                     isMicActive = listening,
@@ -1048,7 +1053,8 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
                     orbSizeDp = prefsData.floatingOrbSizeDp,
                     edge = com.example.floating.FloatingOrbEdge.fromKey(prefsData.floatingOrbEdge),
                     yRatio = prefsData.floatingOrbYRatio,
-                    isHidden = prefsData.floatingOrbHidden
+                    isHidden = prefsData.floatingOrbHidden,
+                    hasMicPermission = hasMic
                 )
             }.collect { }
         }
@@ -1845,6 +1851,14 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun updateFloatingOrbEnabled(enabled: Boolean, startOrStopService: Boolean = true) {
+        val ctx = getApplication<Application>()
+        if (enabled && startOrStopService && !com.example.floating.FloatingAssistantBridge.hasOverlayPermission(ctx)) {
+            com.example.floating.FloatingAssistantBridge.markPendingEnableAfterOverlayGrant(true)
+            com.example.floating.FloatingAssistantBridge.setError(
+                ctx.getString(com.example.R.string.floating_orb_missing_permissions_error)
+            )
+            return
+        }
         _userPreferences.value = _userPreferences.value.copy(
             floatingOrbEnabled = enabled,
             floatingOrbHidden = if (!enabled) false else _userPreferences.value.floatingOrbHidden
@@ -1853,11 +1867,112 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
             preferencesRepo.setFloatingOrbEnabled(enabled)
         }
         if (startOrStopService) {
-            val ctx = getApplication<Application>()
             if (enabled) {
+                com.example.floating.FloatingAssistantBridge.clearError()
                 com.example.floating.FloatingAssistantService.start(ctx)
             } else {
                 com.example.floating.FloatingAssistantService.stop(ctx)
+            }
+        }
+    }
+
+    /**
+     * Reconciles FloatingAssistantService after app resume or process recreation.
+     * Never silently enables the ball if the user turned it OFF.
+     */
+    fun reconcileFloatingOrbService() {
+        val ctx = getApplication<Application>()
+        val hasOverlay = com.example.floating.FloatingAssistantBridge.hasOverlayPermission(ctx)
+        if (com.example.floating.FloatingAssistantBridge.isPendingEnableAfterOverlayGrant() && hasOverlay) {
+            com.example.floating.FloatingAssistantBridge.consumePendingEnableAfterOverlayGrant()
+            updateFloatingOrbEnabled(true, startOrStopService = true)
+            return
+        }
+        val prefs = _userPreferences.value
+        val running = com.example.floating.FloatingAssistantBridge.snapshot.value.isServiceRunning
+        if (prefs.floatingOrbEnabled && hasOverlay && !running) {
+            com.example.floating.FloatingAssistantService.start(ctx)
+        } else if ((!prefs.floatingOrbEnabled || !hasOverlay) && running) {
+            com.example.floating.FloatingAssistantService.stop(ctx)
+        }
+    }
+
+    /**
+     * Routes all 6 floating AM ball quick-menu actions directly to existing AM AI components.
+     * Respects SkydivePrivacyGuard before reading screen text for AI analysis/translation.
+     */
+    fun handleFloatingQuickAction(action: com.example.floating.FloatingOrbQuickAction) {
+        when (action) {
+            com.example.floating.FloatingOrbQuickAction.ASK_AM_AI -> {
+                navigateTo(ScreenDestination.CHAT)
+            }
+
+            com.example.floating.FloatingOrbQuickAction.SKYDIVE_AGENT -> {
+                navigateTo(ScreenDestination.AGENT_CONTROL_CENTER)
+            }
+
+            com.example.floating.FloatingOrbQuickAction.VOICE_ASSISTANT -> {
+                navigateTo(ScreenDestination.VOICE_HUD)
+                val ctx = getApplication<Application>()
+                if (com.example.floating.FloatingAssistantBridge.hasMicPermission(ctx)) {
+                    startVoiceListening()
+                }
+            }
+
+            com.example.floating.FloatingOrbQuickAction.IMAGE_TRANSLATION -> {
+                val snap = agentOrchestrator.refreshScreenSnapshot()
+                val text = snap?.visibleText?.joinToString("\n")?.trim().orEmpty()
+                val policy = com.example.agent.live.SkydivePrivacyGuard.evaluateScreenshotPolicy(
+                    packageName = snap?.packageName.orEmpty(),
+                    screenText = text,
+                    hasPasswordNode = snap?.hasOtpOrPasswordPrompt == true
+                )
+                if (text.isNotBlank() && policy.allowed) {
+                    val targetLang = _selectedLanguage.value.name.lowercase().replaceFirstChar { it.uppercase() }
+                    navigateTo(ScreenDestination.CHAT)
+                    sendMessage("Translate the following visible screen text into clear $targetLang (and keep key labels accurate):\n\n${text.take(2200)}")
+                } else {
+                    navigateTo(ScreenDestination.VISION_SCANNER)
+                }
+            }
+
+            com.example.floating.FloatingOrbQuickAction.CIRCLE_TO_SEARCH -> {
+                val snap = agentOrchestrator.refreshScreenSnapshot()
+                val text = snap?.visibleText?.joinToString("\n")?.trim().orEmpty()
+                val policy = com.example.agent.live.SkydivePrivacyGuard.evaluateScreenshotPolicy(
+                    packageName = snap?.packageName.orEmpty(),
+                    screenText = text,
+                    hasPasswordNode = snap?.hasOtpOrPasswordPrompt == true
+                )
+                if (text.isNotBlank() && policy.allowed) {
+                    val entities = com.example.agent.observation.OcrActionParser.extractEntities(text)
+                    val entityLine = if (entities.isNotEmpty()) {
+                        "\nDetected items: " + entities.joinToString(", ") { it.displayLabel }
+                    } else ""
+                    navigateTo(ScreenDestination.CHAT)
+                    sendMessage("Identify, explain, and search key topics/entities visible on this screen (${snap?.appLabel.orEmpty()}):$entityLine\n\n${text.take(1800)}")
+                } else {
+                    navigateTo(ScreenDestination.VISION_SCANNER)
+                }
+            }
+
+            com.example.floating.FloatingOrbQuickAction.ASK_ABOUT_SCREEN -> {
+                val snap = agentOrchestrator.refreshScreenSnapshot()
+                val text = snap?.visibleText?.joinToString("\n")?.trim().orEmpty()
+                val policy = com.example.agent.live.SkydivePrivacyGuard.evaluateScreenshotPolicy(
+                    packageName = snap?.packageName.orEmpty(),
+                    screenText = text,
+                    hasPasswordNode = snap?.hasOtpOrPasswordPrompt == true
+                )
+                if (text.isNotBlank() && policy.allowed) {
+                    navigateTo(ScreenDestination.CHAT)
+                    sendMessage("Summarize what is currently on my screen (${snap?.appLabel.orEmpty()}) and highlight the main actions I can take:\n\n${text.take(2200)}")
+                } else if (!policy.allowed) {
+                    navigateTo(ScreenDestination.CHAT)
+                    sendMessage("The active screen appears sensitive (${policy.reason}), so AM AI skipped reading it for privacy. How can I help?")
+                } else {
+                    navigateTo(ScreenDestination.AGENT_CONTROL_CENTER)
+                }
             }
         }
     }

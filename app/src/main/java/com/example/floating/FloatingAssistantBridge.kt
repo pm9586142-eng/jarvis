@@ -23,8 +23,10 @@ object FloatingAssistantBridge {
     const val EXTRA_OPEN_VOICE_HUD = "com.example.floating.EXTRA_OPEN_VOICE_HUD"
     const val EXTRA_OPEN_ORB_SETTINGS = "com.example.floating.EXTRA_OPEN_ORB_SETTINGS"
     const val EXTRA_START_VOICE_ON_OPEN = "com.example.floating.EXTRA_START_VOICE_ON_OPEN"
+    const val EXTRA_REQUEST_MIC_ON_OPEN = "com.example.floating.EXTRA_REQUEST_MIC_ON_OPEN"
     const val EXTRA_OPEN_CHAT = "com.example.floating.EXTRA_OPEN_CHAT"
     const val EXTRA_OPEN_SKYDIVE = "com.example.floating.EXTRA_OPEN_SKYDIVE"
+    const val EXTRA_FLOATING_ACTION = "com.example.floating.EXTRA_FLOATING_ACTION"
 
     interface AssistantHostCallbacks {
         fun onOrbStartListening()
@@ -33,13 +35,33 @@ object FloatingAssistantBridge {
         fun onOrbPositionChanged(edge: FloatingOrbEdge, yRatio: Float)
         fun onOrbHiddenChanged(hidden: Boolean)
         fun onOrbEnabledChanged(enabled: Boolean)
+        fun onOrbQuickAction(action: FloatingOrbQuickAction) {}
     }
 
     private val _snapshot = MutableStateFlow(FloatingOrbSnapshot())
     val snapshot: StateFlow<FloatingOrbSnapshot> = _snapshot.asStateFlow()
 
+    /**
+     * Set when the user explicitly toggles the floating AM ball ON while overlay permission
+     * is missing so ON_RESUME can automatically finish enabling it once granted.
+     */
+    @Volatile
+    private var pendingEnableAfterOverlayGrant: Boolean = false
+
     @Volatile
     private var hostCallbacks: AssistantHostCallbacks? = null
+
+    fun markPendingEnableAfterOverlayGrant(pending: Boolean) {
+        pendingEnableAfterOverlayGrant = pending
+    }
+
+    fun consumePendingEnableAfterOverlayGrant(): Boolean {
+        val wasPending = pendingEnableAfterOverlayGrant
+        pendingEnableAfterOverlayGrant = false
+        return wasPending
+    }
+
+    fun isPendingEnableAfterOverlayGrant(): Boolean = pendingEnableAfterOverlayGrant
 
     fun attachHost(callbacks: AssistantHostCallbacks) {
         hostCallbacks = callbacks
@@ -66,7 +88,8 @@ object FloatingAssistantBridge {
         orbSizeDp: Int,
         edge: FloatingOrbEdge,
         yRatio: Float,
-        isHidden: Boolean
+        isHidden: Boolean,
+        hasMicPermission: Boolean = _snapshot.value.hasMicPermission
     ) {
         _snapshot.update { current ->
             current.copy(
@@ -78,6 +101,7 @@ object FloatingAssistantBridge {
                 audioLevel = audioLevel.coerceIn(0f, 1f),
                 languageLabel = languageLabel,
                 isMicActive = isMicActive,
+                hasMicPermission = hasMicPermission,
                 reducedMotion = reducedMotion,
                 orbSizeDp = orbSizeDp.coerceIn(
                     FloatingOrbSnapshot.MIN_ORB_SIZE_DP,
@@ -95,20 +119,36 @@ object FloatingAssistantBridge {
             it.copy(
                 isServiceRunning = running,
                 isExpanded = if (!running) false else it.isExpanded,
+                isQuickMenuOpen = if (!running) false else it.isQuickMenuOpen,
                 isMicActive = if (!running) false else it.isMicActive
             )
         }
     }
 
     fun setExpanded(expanded: Boolean) {
-        _snapshot.update { it.copy(isExpanded = expanded) }
+        _snapshot.update {
+            it.copy(
+                isExpanded = expanded,
+                isQuickMenuOpen = if (expanded) false else it.isQuickMenuOpen
+            )
+        }
+    }
+
+    fun setQuickMenuOpen(open: Boolean) {
+        _snapshot.update {
+            it.copy(
+                isQuickMenuOpen = open,
+                isExpanded = if (open) false else it.isExpanded
+            )
+        }
     }
 
     fun setHidden(hidden: Boolean) {
         _snapshot.update {
             it.copy(
                 isHidden = hidden,
-                isExpanded = if (hidden) false else it.isExpanded
+                isExpanded = if (hidden) false else it.isExpanded,
+                isQuickMenuOpen = if (hidden) false else it.isQuickMenuOpen
             )
         }
         hostCallbacks?.onOrbHiddenChanged(hidden)
@@ -125,6 +165,20 @@ object FloatingAssistantBridge {
         }
     }
 
+    fun clearError() {
+        _snapshot.update { current ->
+            if (current.errorMessage == null && current.orbState != FloatingOrbState.ERROR) {
+                current
+            } else {
+                current.copy(
+                    orbState = if (current.orbState == FloatingOrbState.ERROR) FloatingOrbState.IDLE else current.orbState,
+                    errorMessage = null,
+                    statusText = "Tap orb for quick actions"
+                )
+            }
+        }
+    }
+
     fun notifyPositionSaved(edge: FloatingOrbEdge, yRatio: Float) {
         val clamped = yRatio.coerceIn(0f, 1f)
         _snapshot.update { it.copy(edge = edge, yRatio = clamped) }
@@ -133,6 +187,17 @@ object FloatingAssistantBridge {
 
     fun notifyEnabledChanged(enabled: Boolean) {
         hostCallbacks?.onOrbEnabledChanged(enabled)
+    }
+
+    /**
+     * Dispatches a quick-menu action directly to the attached host ViewModel.
+     * Returns false when no host ViewModel is currently attached (e.g., process death)
+     * so the service can fall back to launching MainActivity with EXTRA_FLOATING_ACTION.
+     */
+    fun requestQuickAction(action: FloatingOrbQuickAction): Boolean {
+        val host = hostCallbacks ?: return false
+        host.onOrbQuickAction(action)
+        return true
     }
 
     /**
@@ -207,6 +272,7 @@ object FloatingAssistantBridge {
     }
 
     internal fun resetForTest() {
+        pendingEnableAfterOverlayGrant = false
         hostCallbacks = null
         _snapshot.value = FloatingOrbSnapshot()
     }
