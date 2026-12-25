@@ -21,7 +21,6 @@ import android.view.WindowManager
 import android.view.animation.OvershootInterpolator
 import android.widget.FrameLayout
 import android.widget.LinearLayout
-import android.widget.ProgressBar
 import android.widget.TextView
 import com.example.R
 import kotlin.math.abs
@@ -35,6 +34,8 @@ class FloatingOrbOverlayManager(
     private val onTapOrb: () -> Unit,
     private val onOpenVoiceHud: () -> Unit,
     private val onOpenSettings: () -> Unit,
+    private val onOpenChat: () -> Unit = {},
+    private val onOpenSkydive: () -> Unit = {},
     private val onHideOrb: () -> Unit,
     private val onCloseService: () -> Unit,
     private val onToggleSpeakStop: () -> Unit
@@ -56,7 +57,7 @@ class FloatingOrbOverlayManager(
     private var cardTranscriptText: TextView? = null
     private var cardReplyText: TextView? = null
     private var cardPrivacyText: TextView? = null
-    private var cardLevelBar: ProgressBar? = null
+    private var cardWaveformView: FloatingWaveformView? = null
     private var cardPrimaryBtn: TextView? = null
     private var cardMiniOrb: FloatingOrbView? = null
 
@@ -364,9 +365,10 @@ class FloatingOrbOverlayManager(
         cardReplyText?.text = reply
 
         val showWave = snapshot.orbState == FloatingOrbState.LISTENING ||
-            snapshot.orbState == FloatingOrbState.SPEAKING
-        cardLevelBar?.visibility = if (showWave) View.VISIBLE else View.GONE
-        cardLevelBar?.progress = (18 + snapshot.audioLevel * 82).toInt().coerceIn(0, 100)
+            snapshot.orbState == FloatingOrbState.SPEAKING ||
+            snapshot.orbState == FloatingOrbState.THINKING
+        cardWaveformView?.visibility = if (showWave) View.VISIBLE else View.GONE
+        cardWaveformView?.applyState(snapshot.orbState, snapshot.audioLevel, snapshot.reducedMotion)
 
         cardPrivacyText?.text = snapshot.micPrivacyLabel
         cardPrimaryBtn?.text = when (snapshot.orbState) {
@@ -481,16 +483,14 @@ class FloatingOrbOverlayManager(
         headerRow.addView(langChip)
         headerRow.addView(closeBtn)
 
-        // RMS waveform bar
-        val levelBar = ProgressBar(context, null, android.R.attr.progressBarStyleHorizontal).apply {
-            max = 100
-            progress = 20
+        // Animated cyan -> electric blue -> violet waveform
+        val waveformView = FloatingWaveformView(context).apply {
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
-                dp(4)
+                dp(26)
             ).apply {
                 topMargin = dp(8)
-                bottomMargin = dp(4)
+                bottomMargin = dp(2)
             }
             visibility = View.GONE
         }
@@ -513,12 +513,54 @@ class FloatingOrbOverlayManager(
             visibility = View.GONE
         }
 
+        // Quick navigation chips: Chat & Skydive
+        val chipRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(8) }
+        }
+        val chatChip = TextView(context).apply {
+            text = context.getString(R.string.floating_orb_chip_chat)
+            gravity = Gravity.CENTER
+            minimumHeight = dp(48)
+            setTextColor(Color.parseColor("#67E8F9"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+            background = pillDrawable(Color.parseColor("#1F0EA5E9"), Color.parseColor("#8038BDF8"), 12)
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginEnd = dp(8)
+            }
+            setOnClickListener {
+                FloatingAssistantBridge.setExpanded(false)
+                onOpenChat()
+            }
+        }
+        val skydiveChip = TextView(context).apply {
+            text = context.getString(R.string.floating_orb_chip_skydive)
+            gravity = Gravity.CENTER
+            minimumHeight = dp(48)
+            setTextColor(Color.parseColor("#DDD6FE"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+            background = pillDrawable(Color.parseColor("#247C3AED"), Color.parseColor("#80A855F7"), 12)
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            setOnClickListener {
+                FloatingAssistantBridge.setExpanded(false)
+                onOpenSkydive()
+            }
+        }
+        chipRow.addView(chatChip)
+        chipRow.addView(skydiveChip)
+
         // Honest microphone privacy caption
         val privacyTxt = TextView(context).apply {
             text = "Mic idle — tap-to-talk only"
             setTextColor(Color.parseColor("#94A3B8"))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
-            setPadding(0, dp(8), 0, dp(8))
+            setPadding(0, dp(6), 0, dp(8))
         }
 
         // Action row: Speak/Stop & Open AM AI (48dp touch height)
@@ -555,9 +597,10 @@ class FloatingOrbOverlayManager(
         actionRow.addView(openBtn)
 
         root.addView(headerRow)
-        root.addView(levelBar)
+        root.addView(waveformView)
         root.addView(transcriptTxt)
         root.addView(replyTxt)
+        root.addView(chipRow)
         root.addView(privacyTxt)
         root.addView(actionRow)
 
@@ -587,7 +630,7 @@ class FloatingOrbOverlayManager(
             cardTranscriptText = transcriptTxt
             cardReplyText = replyTxt
             cardPrivacyText = privacyTxt
-            cardLevelBar = levelBar
+            cardWaveformView = waveformView
             cardPrimaryBtn = primaryBtn
         }
     }
@@ -627,7 +670,7 @@ class FloatingOrbOverlayManager(
         cardTranscriptText = null
         cardReplyText = null
         cardPrivacyText = null
-        cardLevelBar = null
+        cardWaveformView = null
         cardPrimaryBtn = null
     }
 
@@ -793,6 +836,6 @@ class FloatingOrbOverlayManager(
         private const val EDGE_MARGIN_DP = 10
         private const val CARD_MARGIN_DP = 12
         private const val CARD_WIDTH_DP = 296
-        private const val ESTIMATED_CARD_HEIGHT_DP = 216
+        private const val ESTIMATED_CARD_HEIGHT_DP = 276
     }
 }

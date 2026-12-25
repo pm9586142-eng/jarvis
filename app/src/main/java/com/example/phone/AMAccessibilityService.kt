@@ -12,6 +12,7 @@ import android.os.Bundle
 import android.provider.Settings
 import android.text.TextUtils
 import android.view.Display
+import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import com.example.agent.observation.RawScreenNode
@@ -240,14 +241,72 @@ class AMAccessibilityService : AccessibilityService() {
         }
     }
 
+    fun realDisplayMetricsInfo(): com.example.agent.live.SkydiveCoordinateMapper.DisplayMetricsInfo {
+        val wm = getSystemService(WindowManager::class.java)
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && wm != null) {
+            val metrics = wm.currentWindowMetrics
+            val bounds = metrics.bounds
+            val insets = metrics.windowInsets.getInsetsIgnoringVisibility(
+                android.view.WindowInsets.Type.statusBars() or
+                    android.view.WindowInsets.Type.navigationBars() or
+                    android.view.WindowInsets.Type.displayCutout()
+            )
+            com.example.agent.live.SkydiveCoordinateMapper.DisplayMetricsInfo(
+                widthPx = bounds.width().coerceAtLeast(1),
+                heightPx = bounds.height().coerceAtLeast(1),
+                insetLeftPx = insets.left,
+                insetTopPx = insets.top,
+                insetRightPx = insets.right,
+                insetBottomPx = insets.bottom
+            )
+        } else {
+            val outMetrics = android.util.DisplayMetrics()
+            val dm = getSystemService(android.hardware.display.DisplayManager::class.java)
+            @Suppress("DEPRECATION")
+            val realAvailable = runCatching {
+                dm?.getDisplay(android.view.Display.DEFAULT_DISPLAY)?.getRealMetrics(outMetrics)
+                outMetrics.widthPixels > 0 && outMetrics.heightPixels > 0
+            }.getOrDefault(false)
+            val fallback = resources.displayMetrics
+            com.example.agent.live.SkydiveCoordinateMapper.DisplayMetricsInfo(
+                widthPx = if (realAvailable) outMetrics.widthPixels else fallback.widthPixels.coerceAtLeast(1),
+                heightPx = if (realAvailable) outMetrics.heightPixels else fallback.heightPixels.coerceAtLeast(1)
+            )
+        }
+    }
+
+    fun tapAtScreenPx(xPx: Float, yPx: Float): AccessibilityActionResult {
+        val info = realDisplayMetricsInfo()
+        val safeX = xPx.coerceIn(
+            info.insetLeftPx.toFloat().coerceAtMost((info.widthPx - 1).coerceAtLeast(0).toFloat()),
+            (info.widthPx - info.insetRightPx - 1).coerceAtLeast(info.insetLeftPx).toFloat()
+        )
+        val safeY = yPx.coerceIn(
+            info.insetTopPx.toFloat().coerceAtMost((info.heightPx - 1).coerceAtLeast(0).toFloat()),
+            (info.heightPx - info.insetBottomPx - 1).coerceAtLeast(info.insetTopPx).toFloat()
+        )
+        val path = Path().apply { moveTo(safeX, safeY) }
+        val stroke = GestureDescription.StrokeDescription(path, 0, 60L)
+        val gesture = GestureDescription.Builder().addStroke(stroke).build()
+        val dispatched = dispatchGesture(gesture, null, null)
+        return if (dispatched) {
+            AccessibilityActionResult(true, "Tapped screen at ${safeX.toInt()}, ${safeY.toInt()}.")
+        } else {
+            AccessibilityActionResult(false, "Failed to dispatch tap gesture at screen coordinates.")
+        }
+    }
+
     fun tapAtNormalized(xRatio: Float, yRatio: Float): AccessibilityActionResult {
-        val dm = resources.displayMetrics
+        val info = realDisplayMetricsInfo()
         val clampedX = xRatio.coerceIn(0.02f, 0.98f)
         val clampedY = yRatio.coerceIn(0.02f, 0.98f)
-        val px = dm.widthPixels.toFloat() * clampedX
-        val py = dm.heightPixels.toFloat() * clampedY
+        val pt = com.example.agent.live.SkydiveCoordinateMapper.denormalizeToSafeScreen(
+            xRatio = clampedX,
+            yRatio = clampedY,
+            display = info
+        )
 
-        val path = Path().apply { moveTo(px, py) }
+        val path = Path().apply { moveTo(pt.xPx, pt.yPx) }
         val stroke = GestureDescription.StrokeDescription(path, 0, 60L)
         val gesture = GestureDescription.Builder().addStroke(stroke).build()
         val dispatched = dispatchGesture(gesture, null, null)
@@ -269,15 +328,21 @@ class AMAccessibilityService : AccessibilityService() {
         y2Ratio: Float,
         durationMs: Long = 260L
     ): AccessibilityActionResult {
-        val dm = resources.displayMetrics
-        val cx1 = x1Ratio.coerceIn(0.02f, 0.98f)
-        val cy1 = y1Ratio.coerceIn(0.02f, 0.98f)
-        val cx2 = x2Ratio.coerceIn(0.02f, 0.98f)
-        val cy2 = y2Ratio.coerceIn(0.02f, 0.98f)
+        val info = realDisplayMetricsInfo()
+        val start = com.example.agent.live.SkydiveCoordinateMapper.denormalizeToSafeScreen(
+            xRatio = x1Ratio,
+            yRatio = y1Ratio,
+            display = info
+        )
+        val end = com.example.agent.live.SkydiveCoordinateMapper.denormalizeToSafeScreen(
+            xRatio = x2Ratio,
+            yRatio = y2Ratio,
+            display = info
+        )
 
         val path = Path().apply {
-            moveTo(dm.widthPixels.toFloat() * cx1, dm.heightPixels.toFloat() * cy1)
-            lineTo(dm.widthPixels.toFloat() * cx2, dm.heightPixels.toFloat() * cy2)
+            moveTo(start.xPx, start.yPx)
+            lineTo(end.xPx, end.yPx)
         }
         val stroke = GestureDescription.StrokeDescription(path, 0, durationMs.coerceIn(120L, 650L))
         val gesture = GestureDescription.Builder().addStroke(stroke).build()

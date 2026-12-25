@@ -23,6 +23,8 @@ object FloatingAssistantBridge {
     const val EXTRA_OPEN_VOICE_HUD = "com.example.floating.EXTRA_OPEN_VOICE_HUD"
     const val EXTRA_OPEN_ORB_SETTINGS = "com.example.floating.EXTRA_OPEN_ORB_SETTINGS"
     const val EXTRA_START_VOICE_ON_OPEN = "com.example.floating.EXTRA_START_VOICE_ON_OPEN"
+    const val EXTRA_OPEN_CHAT = "com.example.floating.EXTRA_OPEN_CHAT"
+    const val EXTRA_OPEN_SKYDIVE = "com.example.floating.EXTRA_OPEN_SKYDIVE"
 
     interface AssistantHostCallbacks {
         fun onOrbStartListening()

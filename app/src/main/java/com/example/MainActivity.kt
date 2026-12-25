@@ -137,6 +137,10 @@ class MainActivity : ComponentActivity() {
         }
         if (intent.getBooleanExtra(com.example.floating.FloatingAssistantBridge.EXTRA_OPEN_ORB_SETTINGS, false)) {
             viewModel.navigateTo(ScreenDestination.SETTINGS)
+        } else if (intent.getBooleanExtra(com.example.floating.FloatingAssistantBridge.EXTRA_OPEN_CHAT, false)) {
+            viewModel.navigateTo(ScreenDestination.CHAT)
+        } else if (intent.getBooleanExtra(com.example.floating.FloatingAssistantBridge.EXTRA_OPEN_SKYDIVE, false)) {
+            viewModel.navigateTo(ScreenDestination.AGENT_CONTROL_CENTER)
         } else if (intent.getBooleanExtra(com.example.floating.FloatingAssistantBridge.EXTRA_OPEN_VOICE_HUD, false)) {
             viewModel.navigateTo(ScreenDestination.VOICE_HUD)
             if (intent.getBooleanExtra(com.example.floating.FloatingAssistantBridge.EXTRA_START_VOICE_ON_OPEN, false) &&

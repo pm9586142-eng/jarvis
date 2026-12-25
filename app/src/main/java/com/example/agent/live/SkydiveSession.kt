@@ -73,6 +73,14 @@ private suspend fun run(s: AMAccessibilityService, ui: Overlay, goal: String, sh
     }
 
     try {
+        if (!SkydivePrivacyGuard.isConsentAccepted(s)) {
+            val accepted = ui.confirm(SkydivePrivacyGuard.CONSENT_DISCLOSURE_MESSAGE)
+            if (!accepted) {
+                speak("Skydive cancelled.")
+                return
+            }
+            SkydivePrivacyGuard.setConsentAccepted(s, true)
+        }
         if (goal.isNotBlank()) inbox += goal else pause("MIC dabakar kaam boliye.")
         while (true) {
             while (mic.listening) delay(200)
@@ -83,14 +91,25 @@ private suspend fun run(s: AMAccessibilityService, ui: Overlay, goal: String, sh
             val pkg = root?.packageName?.toString().orEmpty()
             val nodes = mutableListOf<AccessibilityNodeInfo>()
             root?.let { collect(it, nodes) }
-            if (nodes.any { it.isPassword }) { pause("Password screen hai. Aap bhariye, phir MIC dabakar 'continue' boliye."); continue }
+            val hasPassword = nodes.any { it.isPassword }
+            if (hasPassword) { pause("Password screen hai. Aap bhariye, phir MIC dabakar 'continue' boliye."); continue }
             val screen = nodes.mapIndexed { i, n ->
                 val label = listOfNotNull(n.text, n.contentDescription).joinToString(" ").take(80)
                 "$i|${n.className?.toString()?.substringAfterLast('.')}|$label|click=${n.isClickable}|edit=${n.isEditable}"
             }.joinToString("\n")
+            val sanitizedScreen = PromptInjectionFence.sanitizeUntrustedText(screen)
+            val screenshotPolicy = SkydivePrivacyGuard.evaluateScreenshotPolicy(
+                packageName = pkg,
+                screenText = screen,
+                hasPasswordNode = hasPassword
+            )
+            if (shot && !screenshotPolicy.allowed) {
+                ui.status("Screenshot skipped: ${screenshotPolicy.reason ?: "sensitive screen"}")
+            }
 
             val step = try {
-                think(asks.takeLast(6).joinToString(" | "), pkg, PromptInjectionFence.sanitizeUntrustedText(screen), history, if (shot) capture(s) else null)
+                val screenshot = if (shot && screenshotPolicy.allowed) capture(s) else null
+                think(asks.takeLast(6).joinToString(" | "), pkg, sanitizedScreen, history, screenshot)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -157,10 +176,17 @@ private suspend fun tap(s: AMAccessibilityService, ui: Overlay, node: Accessibil
         n = n.parent
     }
     val r = Rect().also(node::getBoundsInScreen)
-    val dm = s.resources.displayMetrics
+    val info = s.realDisplayMetricsInfo()
+    val point = SkydiveCoordinateMapper.nodeCenterInSafeScreen(
+        left = r.left,
+        top = r.top,
+        right = r.right,
+        bottom = r.bottom,
+        display = info
+    )
     ui.visible(false)
     delay(100)
-    val ok = s.tapAtNormalized(r.exactCenterX() / dm.widthPixels, r.exactCenterY() / dm.heightPixels).ok
+    val ok = s.tapAtScreenPx(point.xPx, point.yPx).ok
     delay(150)
     ui.visible(true)
     return ok

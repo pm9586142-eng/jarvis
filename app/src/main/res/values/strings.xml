@@ -210,4 +210,6 @@
     <string name="floating_orb_missing_permissions_error">Allow Microphone and Display over other apps to start the floating AM orb.</string>
     <string name="floating_orb_overlay_revoked_error">Overlay permission was turned off. Re-enable Display over other apps in Settings.</string>
     <string name="floating_orb_fgs_restricted_error">Android blocked background microphone startup. Open AM AI and toggle the orb on again.</string>
+    <string name="floating_orb_chip_chat">CHAT</string>
+    <string name="floating_orb_chip_skydive">SKYDIVE</string>
 </resources>

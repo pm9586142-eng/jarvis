@@ -62,8 +62,10 @@ class FloatingAssistantService : Service() {
         overlayManager = FloatingOrbOverlayManager(
             context = this,
             onTapOrb = ::handleOrbTap,
-            onOpenVoiceHud = { openApp(openVoiceHud = true, startVoice = false, openSettings = false) },
-            onOpenSettings = { openApp(openVoiceHud = false, startVoice = false, openSettings = true) },
+            onOpenVoiceHud = { openApp(openVoiceHud = true) },
+            onOpenSettings = { openApp(openSettings = true) },
+            onOpenChat = { openApp(openChat = true) },
+            onOpenSkydive = { openApp(openSkydive = true) },
             onHideOrb = { FloatingAssistantBridge.setHidden(true) },
             onCloseService = ::stopAssistantAndDisable,
             onToggleSpeakStop = ::handleCardPrimaryToggle
@@ -201,7 +203,13 @@ class FloatingAssistantService : Service() {
         stopSelf()
     }
 
-    private fun openApp(openVoiceHud: Boolean, startVoice: Boolean, openSettings: Boolean) {
+    private fun openApp(
+        openVoiceHud: Boolean = false,
+        startVoice: Boolean = false,
+        openSettings: Boolean = false,
+        openChat: Boolean = false,
+        openSkydive: Boolean = false
+    ) {
         val launchIntent = Intent(this, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or
                 Intent.FLAG_ACTIVITY_SINGLE_TOP or
@@ -209,6 +217,8 @@ class FloatingAssistantService : Service() {
             putExtra(FloatingAssistantBridge.EXTRA_OPEN_VOICE_HUD, openVoiceHud)
             putExtra(FloatingAssistantBridge.EXTRA_START_VOICE_ON_OPEN, startVoice)
             putExtra(FloatingAssistantBridge.EXTRA_OPEN_ORB_SETTINGS, openSettings)
+            putExtra(FloatingAssistantBridge.EXTRA_OPEN_CHAT, openChat)
+            putExtra(FloatingAssistantBridge.EXTRA_OPEN_SKYDIVE, openSkydive)
         }
         runCatching { startActivity(launchIntent) }
     }
