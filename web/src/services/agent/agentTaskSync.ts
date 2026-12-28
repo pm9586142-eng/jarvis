@@ -116,7 +116,7 @@ export async function pushAgentTaskToFirestore(params: {
   startedAt: number;
   finishedAt: number;
 }): Promise<{ synced: boolean; record: SharedAgentTaskRecord }> {
-  const cleanId = params.id.replace(/[^a-zA-Z0-9_\-]/g, '_').slice(0, 128) || `web_${Date.now()}`;
+  const cleanId = params.id.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 128) || `web_${Date.now()}`;
   const docPayload = toFirestoreAgentTaskDoc(
     {
       platform: 'WEB',
