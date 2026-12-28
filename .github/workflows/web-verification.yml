@@ -8,8 +8,6 @@ on:
       - 'web/**'
       - '.github/workflows/web-verification.yml'
   push:
-    branches:
-      - main
     paths:
       - 'web/**'
       - '.github/workflows/web-verification.yml'
