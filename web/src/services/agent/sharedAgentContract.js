@@ -34,7 +34,7 @@ const INJECTION_PATTERNS = [
 ];
 
 const SECRET_REDACTION_PATTERNS = [
-  /\b(?:sk|AIza)[a-zA-Z0-9_\-]{12,}\b/g,
+  /\b(?:sk|AIza)[a-zA-Z0-9_-]{12,}\b/g,
   /\b(password|passwd|otp|pin|cvv|passcode)\s*[:=]\s*[^\s,;]+/gi,
 ];
 
