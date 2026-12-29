@@ -5,7 +5,7 @@ import {
 } from '../src/services/speechFormatter.js';
 
 export const ELEVENLABS_VOICE_ID = '0FZiOcKjnEowx6MA1W5v';
-export const ELEVENLABS_VOICE_NAME = 'Monika Sogam – Lively E-com Support';
+export const ELEVENLABS_VOICE_NAME = 'Laila (ElevenLabs)';
 export const ELEVENLABS_DEFAULT_MODEL_ID = 'eleven_multilingual_v2';
 export const ELEVENLABS_API_BASE_URL = 'https://api.elevenlabs.io/v1';
 
@@ -391,7 +391,7 @@ export function classifyElevenLabsError(err, upstreamStatus = 0) {
       code: 'ELEVENLABS_UNSUPPORTED_VOICE',
       retryable: false,
       cooldownMs: 60_000,
-      error: `Monika Sogam (${ELEVENLABS_VOICE_ID}) is temporarily unreachable. Using built-in device voice.`,
+      error: `Laila (${ELEVENLABS_VOICE_ID}) is temporarily unreachable. Using built-in device voice.`,
     };
   }
   if (err?.name === 'AbortError' || codeProp === 'ELEVENLABS_TIMEOUT' || message.includes('timeout')) {
