@@ -1,10 +1,12 @@
 import React, { useEffect, useId, useRef } from 'react';
+import { scaleWaveformAmplitude } from '../services/waveformPeakMath.js';
 
 interface AudioWaveVisualizerProps {
   audioLevel: number; // 0 to 1 real-time RMS volume
   isActive: boolean;
   mode?: 'listening' | 'speaking' | 'processing' | 'executing' | 'playing' | 'paused' | 'standby';
   reducedMotion?: boolean;
+  sensitivity?: number;
 }
 
 const SVG_WIDTH = 600;
@@ -56,6 +58,7 @@ export const AudioWaveVisualizer: React.FC<AudioWaveVisualizerProps> = ({
   isActive,
   mode,
   reducedMotion = false,
+  sensitivity = 1.0,
 }) => {
   const effectiveMode = mode || (isActive ? 'listening' : 'standby');
   const uid = useId().replace(/:/g, '');
@@ -64,7 +67,7 @@ export const AudioWaveVisualizer: React.FC<AudioWaveVisualizerProps> = ({
   const gradFillId = `jarvis-wave-fill-${uid}`;
   const glowFilterId = `jarvis-wave-glow-${uid}`;
 
-  const targetLevelRef = useRef(audioLevel);
+  const targetLevelRef = useRef(scaleWaveformAmplitude(audioLevel, sensitivity));
   const activeRef = useRef(isActive);
   const smoothedLevelRef = useRef(0.06);
   const phaseRef = useRef(0);
@@ -75,8 +78,8 @@ export const AudioWaveVisualizer: React.FC<AudioWaveVisualizerProps> = ({
   const gainLabelRef = useRef<HTMLSpanElement | null>(null);
 
   useEffect(() => {
-    targetLevelRef.current = Math.min(1, Math.max(0, audioLevel));
-  }, [audioLevel]);
+    targetLevelRef.current = scaleWaveformAmplitude(audioLevel, sensitivity);
+  }, [audioLevel, sensitivity]);
 
   useEffect(() => {
     activeRef.current = isActive;

@@ -11,6 +11,7 @@ import {
   RotateCcw,
   Send,
   ShieldAlert,
+  SlidersHorizontal,
   Sparkles,
   Square,
   Volume2,
@@ -20,6 +21,12 @@ import {
 import { AudioWaveVisualizer } from '../components/AudioWaveVisualizer';
 import { MediaEqualizer } from '../components/MediaEqualizer';
 import { QuantumCoreCanvas } from '../components/QuantumCoreCanvas';
+import { WaveformPeakCanvas } from '../components/WaveformPeakCanvas';
+import {
+  DEFAULT_VISUALIZER_SENSITIVITY,
+  MAX_VISUALIZER_SENSITIVITY,
+  MIN_VISUALIZER_SENSITIVITY,
+} from '../services/waveformPeakMath.js';
 import { JARVIS_LANGUAGES } from '../data/agents';
 import {
   AvailableVoiceOption,
@@ -148,9 +155,38 @@ export const VoiceHudView: React.FC<VoiceHudViewProps> = ({
   const sttSupported = isSpeechRecognitionSupported();
   const ttsSupported = isSpeechSynthesisSupported();
   const [typedDirective, setTypedDirective] = useState('');
+  const [isDrawerOpen, setIsDrawerOpen] = useState(false);
+  const [sensitivity, setSensitivity] = useState<number>(() => {
+    try {
+      const saved = Number(window.localStorage.getItem('am_ai_visualizer_sensitivity'));
+      if (Number.isFinite(saved)) {
+        return Math.min(MAX_VISUALIZER_SENSITIVITY, Math.max(MIN_VISUALIZER_SENSITIVITY, saved));
+      }
+    } catch {
+      // Ignore storage errors
+    }
+    return DEFAULT_VISUALIZER_SENSITIVITY;
+  });
   const [voices, setVoices] = useState<AvailableVoiceOption[]>(() =>
     getAvailableVoices(femaleVoiceEnabled)
   );
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem('am_ai_visualizer_sensitivity', String(sensitivity));
+    } catch {
+      // Ignore storage errors
+    }
+  }, [sensitivity]);
+
+  useEffect(() => {
+    if (!isDrawerOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setIsDrawerOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isDrawerOpen]);
 
   useEffect(() => {
     if (!ttsSupported) return;
@@ -199,7 +235,17 @@ export const VoiceHudView: React.FC<VoiceHudViewProps> = ({
 
   return (
     <div className="glass-panel-glow rounded-2xl p-5 sm:p-6 flex flex-col items-center justify-between min-h-[calc(100dvh-9rem)] gap-6">
-      <div className="text-center space-y-2 w-full max-w-3xl">
+      <div className="text-center space-y-2 w-full max-w-3xl relative">
+        <button
+          type="button"
+          data-testid="voice-hud-settings-btn"
+          aria-label="Open audio visualizer settings drawer"
+          onClick={() => setIsDrawerOpen(true)}
+          className="sm:absolute sm:right-0 sm:top-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#0D1527] border border-cyan-400/50 hover:bg-cyan-500/15 font-mono-hud text-[10px] font-bold text-cyan-200 cursor-pointer transition-colors"
+        >
+          <SlidersHorizontal className="w-3.5 h-3.5" />
+          <span>TUNER</span>
+        </button>
         <div className="flex flex-wrap items-center justify-center gap-2">
           <h2 className="font-display text-lg sm:text-xl tracking-[0.2em] text-slate-100">
             AM AI • VOICE INTELLIGENCE MATRIX
@@ -437,6 +483,7 @@ export const VoiceHudView: React.FC<VoiceHudViewProps> = ({
           isActive={isListening || (isSpeaking && !isSpeechPaused) || isProcessing}
           mode={visualizerMode}
           reducedMotion={reducedMotion}
+          sensitivity={sensitivity}
         />
 
         {/* Primary Mic, Continuous Conversation & Stop Speaking Controls */}
@@ -816,6 +863,99 @@ export const VoiceHudView: React.FC<VoiceHudViewProps> = ({
           </div>
         </div>
       </div>
+
+      {/* Slide-over Audio Visualizer Settings Drawer with #sensitivity-slider & Peak Hold Canvas */}
+      {isDrawerOpen && (
+        <div className="fixed inset-0 z-50 flex justify-end">
+          <div
+            aria-hidden="true"
+            onClick={() => setIsDrawerOpen(false)}
+            className="absolute inset-0 bg-black/65 backdrop-blur-xs"
+          />
+          <aside
+            role="dialog"
+            aria-modal="true"
+            aria-label="Audio visualizer settings drawer"
+            data-testid="voice-hud-settings-drawer"
+            className="relative w-full max-w-sm h-full bg-[#040812] border-l border-cyan-500/40 shadow-2xl p-5 flex flex-col gap-5 overflow-y-auto"
+          >
+            <div className="flex items-center justify-between border-b border-slate-800 pb-3">
+              <div className="flex items-center gap-2">
+                <SlidersHorizontal className="w-4 h-4 text-cyan-300" />
+                <div>
+                  <h3 className="font-display text-sm tracking-[0.14em] text-slate-100">
+                    VISUALIZER SETTINGS
+                  </h3>
+                  <p className="font-mono-hud text-[10px] text-slate-400">
+                    Sensitivity calibration &amp; peak hold meter
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                aria-label="Close visualizer settings drawer"
+                onClick={() => setIsDrawerOpen(false)}
+                className="p-2 rounded-lg border border-slate-700 hover:border-cyan-400 text-slate-300 hover:text-white cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="rounded-xl bg-[#070D1B] border border-cyan-500/30 p-4 space-y-3">
+              <div className="flex items-center justify-between font-mono-hud">
+                <label
+                  htmlFor="sensitivity-slider"
+                  className="text-[11px] font-bold text-slate-100 tracking-wider"
+                >
+                  SENSITIVITY CALIBRATION
+                </label>
+                <span className="px-2 py-0.5 rounded-full border border-cyan-400/50 bg-cyan-500/15 text-[10px] font-bold text-cyan-200">
+                  {sensitivity.toFixed(2)}x •{' '}
+                  {sensitivity < 0.85 ? 'SUBTLE' : sensitivity > 1.35 ? 'VIVID' : 'BALANCED'}
+                </span>
+              </div>
+
+              <input
+                id="sensitivity-slider"
+                type="range"
+                min={MIN_VISUALIZER_SENSITIVITY}
+                max={MAX_VISUALIZER_SENSITIVITY}
+                step={0.05}
+                value={sensitivity}
+                aria-label="Audio visualizer sensitivity calibration"
+                onChange={(e) => setSensitivity(Number(e.target.value))}
+                className="w-full accent-cyan-400 cursor-pointer"
+              />
+
+              <div className="flex justify-between font-mono-hud text-[9.5px] text-slate-400">
+                <span>0.4x Subtle</span>
+                <span>1.0x Default</span>
+                <span>2.5x Vivid</span>
+              </div>
+
+              <WaveformPeakCanvas
+                audioLevel={audioLevel}
+                sensitivity={sensitivity}
+                isActive={isListening || (isSpeaking && !isSpeechPaused)}
+                reducedMotion={reducedMotion}
+              />
+
+              {Math.abs(sensitivity - DEFAULT_VISUALIZER_SENSITIVITY) > 0.02 && (
+                <div className="flex justify-end">
+                  <button
+                    type="button"
+                    onClick={() => setSensitivity(DEFAULT_VISUALIZER_SENSITIVITY)}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-cyan-400/50 bg-cyan-500/10 hover:bg-cyan-500/20 font-mono-hud text-[10px] font-bold text-cyan-200 cursor-pointer"
+                  >
+                    <RotateCcw className="w-3 h-3" />
+                    <span>RESET</span>
+                  </button>
+                </div>
+              )}
+            </div>
+          </aside>
+        </div>
+      )}
     </div>
   );
 };
