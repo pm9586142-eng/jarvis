@@ -4,9 +4,11 @@
 
 | Module | Stack | Purpose |
 | --- | --- | --- |
-| `/app` | Kotlin, Jetpack Compose (M3), Room (v11), DataStore, Firebase Auth / Firestore / Storage / FCM, WebRTC (`stream-webrtc-android`), Credential Manager, Robolectric 4.16.1 | Native Android AM AI Personal AI Operating System workspace |
+| `/app` | Kotlin, Jetpack Compose (M3), Room (v15), DataStore, Firebase Auth / Firestore / Storage / FCM / AI, ML Kit OCR, LiteRT-LM, WebRTC (`stream-webrtc-android`), Credential Manager, Robolectric 4.16.1 | Native Android AM AI Personal AI Operating System workspace |
 | `/web` | React 19, TypeScript, Vite 6, Tailwind CSS v4, Express 4, Node `--test` (ESM) | Full-stack AM AI Web HUD client, server API/proxy, Phone Bridge host & Cloud Sync workspace |
-| `/.github/workflows` | GitHub Actions (`android-apk.yml`, `deploy-pages.yml`) | Android Robolectric test + Debug/Release APK builds & Web static/Cloud workflows |
+| `/openjarvis_service` | Python 3 (stdlib-first + optional `psutil`/`nvidia-smi`/`faiss-cpu`) | Local/cloud OpenJarvis hybrid retrieval & hardware telemetry companion |
+| `/windows_companion` | Python 3 (stdlib-first + optional `psutil`/`pyautogui`/`pillow`) | Token-authenticated Windows PC Companion with confirmation-gated destructive actions |
+| `/.github/workflows` | GitHub Actions (`android-apk.yml`, `web-verification.yml`, `am-ai-pr-verification.yml`, `deploy-pages.yml`) | Android Robolectric test + Debug/Release APK builds & Web CI verification |
 
 ---
 
@@ -14,7 +16,8 @@
 
 ### 2.1 Android (`/app`)
 - **Gradle & SDK**: AGP 9.1.1, Kotlin 2.2.10, `compileSdk = 36`, `targetSdk = 36`, `minSdk = 24`. Local `stageRobolectricRuntime` task pre-stages Robolectric runtime jars deterministically across CI and local builds.
-- **Persistence**: Room database `JarvisDatabase` upgraded with non-destructive migrations (`MIGRATION_1_2` through `MIGRATION_10_11`) up to **version 11** across `MemoryEntity`, `ConversationEntity`, `ChatSessionEntity`, `TaskEntity`, `SecurityLogEntity`, `CustomAgentEntity`, `MacroEntity`, `VideoGenerationEntity`, `AiUsageLogEntity`, and `PromptTemplateEntity`. Preferences persist in Jetpack DataStore (`JarvisPreferencesRepository`).
+- **Persistence**: Room database `JarvisDatabase` upgraded with non-destructive migrations up to **version 15** across `MemoryEntity`, `UnifiedMemoryEntities`, `NoteEntity`, `SavedPlaceEntity`, `MediaItemEntity`, `ConversationEntity`, `ChatSessionEntity`, `TaskEntity`, `SecurityLogEntity`, `CustomAgentEntity`, `MacroEntity`, `VideoGenerationEntity`, `AiUsageLogEntity`, and `PromptTemplateEntity`. Preferences persist in Jetpack DataStore (`JarvisPreferencesRepository`).
+- **Document Parsing (`/web/server/documentParser.js`)**: Zero-dependency parsing for **PDF, DOCX, XLSX (Excel), TXT, MD, CSV, and JSON**.
 - **Cloud & Messaging**: Firebase Auth (Google Sign-In via `CredentialManager` + Phone OTP linking), Cloud Firestore (multi-device sync + real-time AM AI Messages), Firebase Storage, and Firebase Cloud Messaging (`AmAiFirebaseMessagingService`).
 - **Voice Architecture**: Unified ElevenLabs streaming TTS (`Voice ID: ohvvU75FpBEB8fdaLOMh`, `Model: eleven_multilingual_v2`) paired with circuit breaker cooldowns and automatic built-in AM AI Android `TextToSpeech` fallback across Hindi, English, and Hinglish.
 - **Phone Bridge & Execution (`PhoneActionExecutor.kt`)**: Supports Camera, Home/Back/Recents navigation, media controls, volume/mute (with DND notification policy permission check), flashlight, battery status, notification/quick-settings panels, Accessibility tap/swipe/type gestures, Find Phone alarm ring, cross-device clipboard sync, confirmation-gated Dialer/SMS intents, and Wi-Fi mDNS + BLE/Bluetooth bridge discovery.
@@ -37,5 +40,7 @@
 | ElevenLabs + Built-in Bilingual Voice (Hindi / English / Hinglish) | **Fully implemented and tested** | Preserves `ohvvU75FpBEB8fdaLOMh` + `eleven_multilingual_v2` with automatic local fallback |
 | Phone Connect, Screen Mirroring & Remote Touch/Clipboard/Ring Controls | **Fully implemented and tested** | HTTP + SSE bridge, WebRTC signaling, Wi-Fi LAN discovery, BLE/BT helpers, Accessibility executor |
 | AM AI Messages & WebRTC Calls (Android + Web) | **Fully implemented and tested** | Phone OTP, 1-on-1 & group threads, attachments, voice notes, Firestore sync |
-| Multi-Session Chat, Long-Term Memory Vault, Smart Tasks & Macro Automation | **Fully implemented and tested** | Room v11 + Cloud sync + client/server deduplication & natural-language task parsing |
+| Multi-Session Chat, Long-Term Memory Vault, Smart Tasks & Macro Automation | **Fully implemented and tested** | Room v15 + Cloud sync + client/server deduplication & natural-language task parsing |
 | Insights Analytics, Research Studio, Music/Video/YouTube Studios & Orbital 3D | **Fully implemented and tested** | Real Web/Android rendering; AI/YouTube routes degrade cleanly when external keys are absent |
+| Document Intelligence (PDF, DOCX, XLSX, TXT, MD, CSV, JSON) | **Implemented** | Zero-dependency `.docx` and `.xlsx` ZIP/XML parsers added; Gemini inline multimodal for PDF |
+| Windows PC Companion (`/windows_companion`) | **Scaffolded & unit-tested (Linux)** | Token-authenticated HTTP API, telemetry, allow-listed app/file controls, confirmation-gated destructive ops; requires Windows hardware verification |

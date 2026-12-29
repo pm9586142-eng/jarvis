@@ -200,7 +200,7 @@ fun PluginsScreen(viewModel: JarvisViewModel) {
                                                 val res = viewModel.pluginManager.executePluginTool(
                                                     pluginId = plugin.id,
                                                     toolId = tool.id,
-                                                    params = mapOf("workflow_name" to "production-deploy", "scene_name" to "Stark Lab Focus")
+                                                    params = mapOf("workflow_name" to "production-deploy", "scene_name" to "AM AI Focus Mode")
                                                 )
                                                 executionResultText = res.summary
                                             }

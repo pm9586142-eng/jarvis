@@ -1,0 +1,5 @@
+# Optional dependencies for live CPU/RAM/battery/network telemetry & GUI automation on Windows.
+# Core HTTP server, auth, workspace file tools, confirmation engine, and tests use Python 3 stdlib only.
+# psutil>=5.9.0
+# pyautogui>=0.9.54
+# pillow>=10.0.0

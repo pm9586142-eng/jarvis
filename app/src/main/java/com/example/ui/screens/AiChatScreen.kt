@@ -1790,7 +1790,7 @@ private fun EmptyChatGreeting(
         Spacer(modifier = Modifier.height(24.dp))
         val prompts = when (agent) {
             JarvisAgent.VERONICA_RESEARCH -> listOf(
-                "VERONICA, what is the current weather forecast?",
+                "AM AI, what is the current weather forecast?",
                 "Provide an intelligence briefing on global tech news",
                 "Fact check: What are the principles of quantum computing?"
             )
@@ -1800,12 +1800,12 @@ private fun EmptyChatGreeting(
                 "Explain the time complexity of A* pathfinding"
             )
             JarvisAgent.FRIDAY_COORDINATOR -> listOf(
-                "FRIDAY, give me the morning executive briefing",
-                "Add a task: Review Mark 85 thruster telemetry",
+                "AM AI, give me the morning executive briefing",
+                "Add a task: Review weekly sprint milestones",
                 "What is my agenda for today?"
             )
             JarvisAgent.HOMER_DIAGNOSTICS -> listOf(
-                "HOMER, run a full system diagnostics check",
+                "AM AI, run a full system diagnostics check",
                 "What is our current RAM and storage allocation?",
                 "Check perimeter security and DEFCON status"
             )

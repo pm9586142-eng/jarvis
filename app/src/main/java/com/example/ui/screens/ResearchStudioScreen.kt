@@ -88,7 +88,7 @@ fun ResearchStudioScreen(viewModel: JarvisViewModel) {
     ) {
         JarvisHeader(
             title = "RESEARCH & REPORTS",
-            subtitle = "VERONICA Grounded Web Search & Report Studio",
+            subtitle = "AM AI Grounded Web Search & Report Studio",
             telemetry = telemetry,
             currentLanguage = prefs.language,
             onLanguageSelected = { viewModel.selectLanguage(it) },
@@ -319,7 +319,7 @@ fun ResearchStudioScreen(viewModel: JarvisViewModel) {
             if (result == null && !isLoading) {
                 NeuralGlassCard(modifier = Modifier.fillMaxWidth()) {
                     Text(
-                        text = "Tip: Ask VERONICA for real-time technical summaries or paste raw notes in Report Generator to build structured briefs.",
+                        text = "Tip: Ask AM AI Research for real-time technical summaries or paste raw notes in Report Generator to build structured briefs.",
                         color = tokens.textMuted,
                         fontSize = 12.sp
                     )

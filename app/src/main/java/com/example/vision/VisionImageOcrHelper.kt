@@ -7,6 +7,7 @@ import com.example.agent.core.PromptInjectionFence
 import com.example.agent.live.SkydivePrivacyGuard
 import com.example.agent.observation.OcrActionParser
 import com.example.agent.observation.OcrEntity
+import com.example.agent.observation.OcrEntityType
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
@@ -25,6 +26,18 @@ data class VisionOcrResult(
     val entities: List<OcrEntity>,
     val isSensitive: Boolean,
     val privacyReason: String?
+)
+
+enum class VisionEntityActionType {
+    OPEN_URL,
+    SEND_EMAIL,
+    DIAL_PHONE,
+    COPY_ONLY
+}
+
+data class VisionEntityAction(
+    val type: VisionEntityActionType,
+    val uriString: String?
 )
 
 object VisionImageOcrHelper {
@@ -78,6 +91,34 @@ object VisionImageOcrHelper {
 
     fun buildAskAiPrompt(safeText: String): String {
         return "Analyze and explain the following text scanned from an image, highlighting key facts, answers, or next actions:\n\n${safeText.take(2400)}"
+    }
+
+    fun resolveEntityAction(entity: OcrEntity): VisionEntityAction {
+        val raw = entity.value.trim()
+        return when (entity.type) {
+            OcrEntityType.URL -> {
+                val safe = raw.startsWith("https://", ignoreCase = true) ||
+                    raw.startsWith("http://", ignoreCase = true)
+                if (safe) VisionEntityAction(VisionEntityActionType.OPEN_URL, raw)
+                else VisionEntityAction(VisionEntityActionType.COPY_ONLY, null)
+            }
+            OcrEntityType.EMAIL -> {
+                if (raw.contains("@") && !raw.contains(":")) {
+                    VisionEntityAction(VisionEntityActionType.SEND_EMAIL, "mailto:$raw")
+                } else {
+                    VisionEntityAction(VisionEntityActionType.COPY_ONLY, null)
+                }
+            }
+            OcrEntityType.PHONE -> {
+                val digits = raw.filter { it.isDigit() || it == '+' }
+                if (digits.length >= 6) {
+                    VisionEntityAction(VisionEntityActionType.DIAL_PHONE, "tel:$digits")
+                } else {
+                    VisionEntityAction(VisionEntityActionType.COPY_ONLY, null)
+                }
+            }
+            OcrEntityType.DATE_TIME -> VisionEntityAction(VisionEntityActionType.COPY_ONLY, null)
+        }
     }
 
     fun createTempCaptureUri(context: Context): Uri {

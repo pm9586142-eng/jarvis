@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -19,6 +20,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -39,11 +41,14 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.DocumentScanner
+import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Shield
@@ -82,6 +87,7 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import coil.compose.AsyncImage
 import com.example.R
+import com.example.agents.JarvisLanguage
 import com.example.ui.JarvisViewModel
 import com.example.ui.ScreenDestination
 import com.example.ui.components.JarvisHeader
@@ -89,6 +95,7 @@ import com.example.ui.components.NeuralGlassCard
 import com.example.ui.theme.AlertCrimson
 import com.example.ui.theme.LocalJarvisTokens
 import com.example.ui.theme.SentinelEmerald
+import com.example.vision.VisionEntityActionType
 import com.example.vision.VisionImageOcrHelper
 import com.example.vision.VisionOcrResult
 import kotlinx.coroutines.launch
@@ -108,6 +115,7 @@ fun VisionScannerScreen(viewModel: JarvisViewModel) {
     var ocrResult by remember { mutableStateOf<VisionOcrResult?>(null) }
     var statusMessage by remember { mutableStateOf<String?>(null) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
+    var translateTargetLanguage by remember(language) { mutableStateOf(language) }
 
     fun scanImage(uri: Uri) {
         selectedImageUri = uri
@@ -557,6 +565,57 @@ fun VisionScannerScreen(viewModel: JarvisViewModel) {
                         }
                     }
 
+                    // Target language selector for Translate
+                    if (!result.isSensitive) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                text = stringResource(R.string.vision_scanner_translate_to),
+                                color = tokens.textMuted,
+                                fontSize = 10.5.sp,
+                                fontFamily = FontFamily.Monospace,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                JarvisLanguage.entries.forEach { lang ->
+                                    val selected = lang == translateTargetLanguage
+                                    Surface(
+                                        onClick = { translateTargetLanguage = lang },
+                                        shape = RoundedCornerShape(999.dp),
+                                        color = if (selected) tokens.accent.copy(alpha = 0.22f) else tokens.glassBg,
+                                        border = BorderStroke(
+                                            1.dp,
+                                            if (selected) tokens.accentBright else tokens.glassBorder
+                                        ),
+                                        modifier = Modifier
+                                            .defaultMinSize(minHeight = 48.dp)
+                                            .testTag("vision_target_lang_${lang.name.lowercase()}")
+                                    ) {
+                                        Box(
+                                            contentAlignment = Alignment.Center,
+                                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+                                        ) {
+                                            Text(
+                                                text = lang.name.lowercase().replaceFirstChar { it.uppercase() },
+                                                color = if (selected) tokens.accentBright else tokens.textMuted,
+                                                fontSize = 11.sp,
+                                                fontFamily = FontFamily.Monospace,
+                                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
                     // Post-OCR Actions: Copy, Translate, Ask AI (48dp touch height)
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -596,7 +655,7 @@ fun VisionScannerScreen(viewModel: JarvisViewModel) {
 
                         Button(
                             onClick = {
-                                val targetLang = language.name.lowercase().replaceFirstChar { it.uppercase() }
+                                val targetLang = translateTargetLanguage.name.lowercase().replaceFirstChar { it.uppercase() }
                                 val prompt = VisionImageOcrHelper.buildTranslatePrompt(result.safeText, targetLang)
                                 viewModel.navigateTo(ScreenDestination.CHAT)
                                 viewModel.sendMessage(prompt)
@@ -674,23 +733,60 @@ fun VisionScannerScreen(viewModel: JarvisViewModel) {
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             result.entities.forEach { entity ->
+                                val resolved = VisionImageOcrHelper.resolveEntityAction(entity)
+                                val icon = when (resolved.type) {
+                                    VisionEntityActionType.OPEN_URL -> Icons.AutoMirrored.Filled.OpenInNew
+                                    VisionEntityActionType.SEND_EMAIL -> Icons.Default.Email
+                                    VisionEntityActionType.DIAL_PHONE -> Icons.Default.Call
+                                    VisionEntityActionType.COPY_ONLY -> Icons.Default.ContentCopy
+                                }
                                 Surface(
                                     onClick = {
-                                        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                                        clipboard?.setPrimaryClip(
-                                            ClipData.newPlainText(entity.type.name, entity.value)
-                                        )
-                                        statusMessage = context.getString(R.string.vision_scanner_copied)
+                                        val launched = resolved.uriString?.let { uriStr ->
+                                            runCatching {
+                                                val intentAction = when (resolved.type) {
+                                                    VisionEntityActionType.OPEN_URL -> Intent.ACTION_VIEW
+                                                    VisionEntityActionType.SEND_EMAIL -> Intent.ACTION_SENDTO
+                                                    VisionEntityActionType.DIAL_PHONE -> Intent.ACTION_DIAL
+                                                    VisionEntityActionType.COPY_ONLY -> null
+                                                } ?: return@runCatching false
+                                                val intent = Intent(intentAction, Uri.parse(uriStr)).apply {
+                                                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                                }
+                                                context.startActivity(intent)
+                                                true
+                                            }.getOrDefault(false)
+                                        } ?: false
+                                        if (launched) {
+                                            errorMessage = null
+                                            statusMessage = context.getString(
+                                                R.string.vision_scanner_entity_opened,
+                                                entity.displayLabel
+                                            )
+                                        } else {
+                                            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                            clipboard?.setPrimaryClip(
+                                                ClipData.newPlainText(entity.type.name, entity.value)
+                                            )
+                                            statusMessage = context.getString(R.string.vision_scanner_copied)
+                                        }
                                     },
                                     shape = RoundedCornerShape(10.dp),
                                     color = tokens.accent.copy(alpha = 0.12f),
                                     border = BorderStroke(1.dp, tokens.accent.copy(alpha = 0.4f)),
                                     modifier = Modifier.defaultMinSize(minHeight = 48.dp)
                                 ) {
-                                    Box(
-                                        contentAlignment = Alignment.Center,
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
                                     ) {
+                                        Icon(
+                                            imageVector = icon,
+                                            contentDescription = null,
+                                            tint = tokens.accentBright,
+                                            modifier = Modifier.size(14.dp)
+                                        )
                                         Text(
                                             text = entity.displayLabel,
                                             color = tokens.accentBright,

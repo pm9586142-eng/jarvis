@@ -1,5 +1,8 @@
 package com.example
 
+import com.example.agent.observation.OcrEntity
+import com.example.agent.observation.OcrEntityType
+import com.example.vision.VisionEntityActionType
 import com.example.vision.VisionImageOcrHelper
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -66,5 +69,32 @@ class VisionImageOcrTest {
         val huge = "A".repeat(8000)
         val result = VisionImageOcrHelper.evaluateAndPrepare(huge)
         assertTrue(result.safeText.length <= 4000)
+    }
+
+    @Test
+    fun `resolveEntityAction maps safe schemes and blocks unsafe URLs`() {
+        val url = VisionImageOcrHelper.resolveEntityAction(
+            OcrEntity(OcrEntityType.URL, "https://example.org", "example.org")
+        )
+        assertEquals(VisionEntityActionType.OPEN_URL, url.type)
+        assertEquals("https://example.org", url.uriString)
+
+        val unsafe = VisionImageOcrHelper.resolveEntityAction(
+            OcrEntity(OcrEntityType.URL, "javascript:alert(1)", "bad")
+        )
+        assertEquals(VisionEntityActionType.COPY_ONLY, unsafe.type)
+        assertNull(unsafe.uriString)
+
+        val email = VisionImageOcrHelper.resolveEntityAction(
+            OcrEntity(OcrEntityType.EMAIL, "team@example.com", "team@example.com")
+        )
+        assertEquals(VisionEntityActionType.SEND_EMAIL, email.type)
+        assertEquals("mailto:team@example.com", email.uriString)
+
+        val phone = VisionImageOcrHelper.resolveEntityAction(
+            OcrEntity(OcrEntityType.PHONE, "+1 (555) 010-9999", "+1 (555) 010-9999")
+        )
+        assertEquals(VisionEntityActionType.DIAL_PHONE, phone.type)
+        assertEquals("tel:+15550109999", phone.uriString)
     }
 }

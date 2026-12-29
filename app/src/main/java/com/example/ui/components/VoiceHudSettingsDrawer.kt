@@ -2,6 +2,12 @@ package com.example.ui.components
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
@@ -46,14 +52,23 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -75,7 +90,10 @@ import com.example.ui.theme.ObsidianGlassBorder
 import com.example.ui.theme.QuantumGold
 import com.example.ui.theme.SentinelEmerald
 import com.example.voice.JarvisVoiceManager
+import kotlinx.coroutines.delay
+import kotlin.math.abs
 import kotlin.math.roundToInt
+import kotlin.math.sin
 
 /**
  * Right-edge slide-over settings drawer for the Voice Intelligence HUD.
@@ -202,11 +220,12 @@ fun VoiceHudSettingsDrawer(
                         .verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
-                    // Featured Voice Sensitivity Meter + Slider Card
+                    // Featured Voice Sensitivity Meter + Slider + Live Waveform Card
                     VoiceSensitivityMeterCard(
                         sensitivity = prefs.voiceSensitivity,
                         audioRms = audioRms,
                         isListening = isListening,
+                        reducedMotion = prefs.reducedMotion || prefs.powerSaving,
                         onSensitivityChange = onSensitivityChange
                     )
 
@@ -295,6 +314,7 @@ private fun VoiceSensitivityMeterCard(
     sensitivity: Float,
     audioRms: Float,
     isListening: Boolean,
+    reducedMotion: Boolean,
     onSensitivityChange: (Float) -> Unit
 ) {
     val minSens = JarvisVoiceManager.MIN_VOICE_SENSITIVITY
@@ -487,6 +507,14 @@ private fun VoiceSensitivityMeterCard(
             )
         }
 
+        // Real-time scrolling audio waveform directly beneath the sensitivity slider
+        LiveSensitivityWaveform(
+            audioRms = clampedRms,
+            isListening = isListening,
+            accentColor = tierColor,
+            reducedMotion = reducedMotion
+        )
+
         if (isModified) {
             Box(
                 modifier = Modifier.fillMaxWidth(),
@@ -562,6 +590,224 @@ private fun VoiceDrawerSliderRow(
                 .testTag(tag)
         )
     }
+}
+
+private const val WAVEFORM_SAMPLE_COUNT = 32
+
+@Composable
+private fun LiveSensitivityWaveform(
+    audioRms: Float,
+    isListening: Boolean,
+    accentColor: Color,
+    reducedMotion: Boolean
+) {
+    val latestRms by rememberUpdatedState(audioRms)
+    val samples = remember {
+        mutableStateListOf<Float>().apply {
+            repeat(WAVEFORM_SAMPLE_COUNT) { add(0f) }
+        }
+    }
+
+    LaunchedEffect(isListening, reducedMotion) {
+        if (isListening) {
+            // Shift new live mic sample in continuously at a steady cadence while listening
+            while (true) {
+                val updated = appendWaveformSample(samples.toList(), latestRms, WAVEFORM_SAMPLE_COUNT)
+                for (i in updated.indices) {
+                    if (i < samples.size) samples[i] = updated[i] else samples.add(updated[i])
+                }
+                delay(if (reducedMotion) 140L else 60L)
+            }
+        } else {
+            // Gracefully decay back to honest flat baseline when not listening
+            if (samples.any { it > 0.01f }) {
+                while (samples.any { it > 0.01f }) {
+                    val decayed = appendWaveformSample(samples.toList(), 0f, WAVEFORM_SAMPLE_COUNT)
+                    for (i in decayed.indices) {
+                        if (i < samples.size) samples[i] = decayed[i] else samples.add(decayed[i])
+                    }
+                    delay(45L)
+                }
+                for (i in samples.indices) samples[i] = 0f
+            }
+        }
+    }
+
+    val phase = if (isListening && !reducedMotion) {
+        val transition = rememberInfiniteTransition(label = "drawer_waveform_phase")
+        val animated by transition.animateFloat(
+            initialValue = 0f,
+            targetValue = 6.2831855f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 1200, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "drawer_waveform_offset"
+        )
+        animated
+    } else {
+        0f
+    }
+
+    val statusText = if (isListening) {
+        stringResource(R.string.voice_hud_waveform_listening)
+    } else {
+        stringResource(R.string.voice_hud_waveform_standby)
+    }
+    val waveformDesc = stringResource(R.string.voice_hud_waveform_desc)
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .background(ObsidianBlack.copy(alpha = 0.88f))
+            .border(
+                1.dp,
+                if (isListening) accentColor.copy(alpha = 0.55f) else ObsidianGlassBorder,
+                RoundedCornerShape(10.dp)
+            )
+            .padding(horizontal = 10.dp, vertical = 8.dp)
+            .semantics { contentDescription = "$waveformDesc ($statusText)" }
+            .testTag("voice_hud_sensitivity_waveform"),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                text = stringResource(R.string.voice_hud_waveform_label),
+                color = MetallicSilverMuted,
+                fontSize = 9.5.sp,
+                fontFamily = FontFamily.Monospace,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 0.8.sp
+            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(6.dp)
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(if (isListening) SentinelEmerald else MetallicSilverMuted.copy(alpha = 0.5f))
+                )
+                Text(
+                    text = statusText,
+                    color = if (isListening) SentinelEmerald else MetallicSilverMuted,
+                    fontSize = 9.sp,
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.testTag("voice_hud_waveform_status")
+                )
+            }
+        }
+
+        Canvas(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(44.dp)
+        ) {
+            val midY = size.height / 2f
+            val count = samples.size.coerceAtLeast(1)
+            val stepX = size.width / count
+            val barWidth = (stepX * 0.52f).coerceAtLeast(2.dp.toPx())
+
+            // Subtle horizontal center baseline
+            drawLine(
+                color = ObsidianGlassBorder.copy(alpha = 0.8f),
+                start = Offset(0f, midY),
+                end = Offset(size.width, midY),
+                strokeWidth = 1.dp.toPx()
+            )
+
+            val upperPath = Path()
+            val lowerPath = Path()
+
+            for (i in 0 until count) {
+                val sample = samples[i].coerceIn(0f, 1f)
+                val xCenter = i * stepX + stepX / 2f
+                val waveMod = if (isListening && sample > 0.01f && !reducedMotion) {
+                    val norm = i.toFloat() / count
+                    0.78f + 0.22f * abs(sin(norm * 8.5f + phase))
+                } else {
+                    1f
+                }
+                val amplitudeFraction = computeWaveformBarFraction(sample * waveMod)
+                val halfBar = (size.height * amplitudeFraction) / 2f
+
+                val barTop = midY - halfBar
+                val barBottom = midY + halfBar
+                if (i == 0) {
+                    upperPath.moveTo(xCenter, barTop)
+                    lowerPath.moveTo(xCenter, barBottom)
+                } else {
+                    upperPath.lineTo(xCenter, barTop)
+                    lowerPath.lineTo(xCenter, barBottom)
+                }
+
+                val barColor = if (sample > 0.01f) {
+                    Brush.verticalGradient(
+                        colors = listOf(IceBlueBright, accentColor, SentinelEmerald),
+                        startY = barTop,
+                        endY = barBottom
+                    )
+                } else {
+                    Brush.verticalGradient(
+                        colors = listOf(
+                            ObsidianGlassBorder.copy(alpha = 0.65f),
+                            ObsidianGlassBorder.copy(alpha = 0.45f)
+                        ),
+                        startY = barTop,
+                        endY = barBottom
+                    )
+                }
+
+                drawRoundRect(
+                    brush = barColor,
+                    topLeft = Offset(xCenter - barWidth / 2f, barTop),
+                    size = Size(barWidth, (halfBar * 2f).coerceAtLeast(2.dp.toPx())),
+                    cornerRadius = CornerRadius(2.dp.toPx(), 2.dp.toPx())
+                )
+            }
+
+            if (isListening || samples.any { it > 0.04f }) {
+                val stroke = Stroke(
+                    width = 1.4.dp.toPx(),
+                    cap = StrokeCap.Round,
+                    join = StrokeJoin.Round
+                )
+                drawPath(path = upperPath, color = IceBlueBright.copy(alpha = 0.55f), style = stroke)
+                drawPath(path = lowerPath, color = accentColor.copy(alpha = 0.4f), style = stroke)
+            }
+        }
+    }
+}
+
+internal fun appendWaveformSample(
+    current: List<Float>,
+    nextSample: Float,
+    maxSamples: Int = WAVEFORM_SAMPLE_COUNT
+): List<Float> {
+    val safeSize = maxSamples.coerceAtLeast(1)
+    val clamped = if (nextSample.isFinite()) nextSample.coerceIn(0f, 1f) else 0f
+    val padded = if (current.size >= safeSize) {
+        current.takeLast(safeSize)
+    } else {
+        List(safeSize - current.size) { 0f } + current
+    }
+    return padded.drop(1) + clamped
+}
+
+internal fun computeWaveformBarFraction(
+    amplitude: Float,
+    minFraction: Float = 0.08f
+): Float {
+    if (!amplitude.isFinite()) return minFraction
+    val clamped = amplitude.coerceIn(0f, 1f)
+    return (minFraction + clamped * (0.92f - minFraction)).coerceIn(minFraction, 0.96f)
 }
 
 private fun formatTwoDecimals(value: Float): String {

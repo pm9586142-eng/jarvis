@@ -3,7 +3,7 @@
   "version": "2.0.50",
   "private": true,
   "type": "module",
-  "description": "JARVIS AI - Cosmic Intelligence Web Application converted from Android with Express + Google Gemini SDK backend",
+  "description": "AM AI - Independent Personal AI Platform Web Application (React + Vite + TypeScript + Express)",
   "scripts": {
     "dev:server": "node server/index.js --dev",
     "dev:client": "vite",

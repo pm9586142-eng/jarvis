@@ -205,7 +205,7 @@ fun SecurityCenterScreen(viewModel: JarvisViewModel) {
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Master Stark PIN Gate",
+                                text = "AM AI Security PIN Gate",
                                 color = MetallicSilver,
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.SemiBold

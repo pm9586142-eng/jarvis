@@ -271,4 +271,10 @@
     <string name="voice_hud_volume_label">Voice Volume</string>
     <string name="voice_hud_rate_label">Speech Rate</string>
     <string name="voice_hud_pitch_label">Speech Pitch</string>
+    <string name="voice_hud_waveform_label">LIVE WAVEFORM</string>
+    <string name="voice_hud_waveform_listening">ACTIVE</string>
+    <string name="voice_hud_waveform_standby">STANDBY</string>
+    <string name="voice_hud_waveform_desc">Real-time audio waveform reflecting live microphone input level</string>
+    <string name="vision_scanner_translate_to">TRANSLATE TO</string>
+    <string name="vision_scanner_entity_opened">Opened %1$s</string>
 </resources>

@@ -2,8 +2,10 @@ package com.example.security
 
 import android.Manifest
 import android.content.Context
+import android.content.SharedPreferences
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
+import android.util.Base64
 import androidx.core.content.ContextCompat
 import com.example.data.db.SecurityLogEntity
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -11,6 +13,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import java.security.MessageDigest
 import java.security.SecureRandom
+import javax.crypto.SecretKeyFactory
+import javax.crypto.spec.PBEKeySpec
 
 data class VulnerabilityCheck(
     val title: String,
@@ -30,23 +34,62 @@ data class SecurityReport(
 
 class SecurityAuditModule(private val context: Context) {
 
-    private val _isLockdownActive = MutableStateFlow(false)
+    private val prefs: SharedPreferences =
+        context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+
+    private val _isLockdownActive = MutableStateFlow(prefs.getBoolean(KEY_LOCKDOWN_ACTIVE, false))
     val isLockdownActive: StateFlow<Boolean> = _isLockdownActive.asStateFlow()
 
-    private var pinSalt: ByteArray = ByteArray(16).also { SecureRandom().nextBytes(it) }
-    private var pinHash: ByteArray? = null
+    private var pinSalt: ByteArray = loadSalt()
+    private var pinHash: ByteArray? = loadHash()
+    private var pinAlgo: String = prefs.getString(KEY_PIN_ALGO, ALGO_PBKDF2) ?: ALGO_PBKDF2
 
-    private val _isPinProtected = MutableStateFlow(false)
+    private val _isPinProtected = MutableStateFlow(
+        prefs.getBoolean(KEY_PIN_PROTECTED, false) && pinHash != null
+    )
     val isPinProtected: StateFlow<Boolean> = _isPinProtected.asStateFlow()
 
     private val _securityReport = MutableStateFlow(generateInitialReport())
     val securityReport: StateFlow<SecurityReport> = _securityReport.asStateFlow()
 
-    private fun hashPin(pin: String, salt: ByteArray): ByteArray {
+    private fun loadSalt(): ByteArray {
+        val encoded = prefs.getString(KEY_PIN_SALT, null)
+        if (!encoded.isNullOrBlank()) {
+            runCatching { return Base64.decode(encoded, Base64.NO_WRAP) }
+        }
+        return ByteArray(SALT_BYTES).also { SecureRandom().nextBytes(it) }
+    }
+
+    private fun loadHash(): ByteArray? {
+        val encoded = prefs.getString(KEY_PIN_HASH, null) ?: return null
+        return runCatching { Base64.decode(encoded, Base64.NO_WRAP) }
+            .getOrNull()
+            ?.takeIf { it.isNotEmpty() }
+    }
+
+    private fun hashPinPbkdf2(pin: String, salt: ByteArray): ByteArray {
+        val spec = PBEKeySpec(pin.toCharArray(), salt, PBKDF2_ITERATIONS, PBKDF2_KEY_BITS)
+        return try {
+            SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).encoded
+        } finally {
+            spec.clearPassword()
+        }
+    }
+
+    private fun hashPinLegacySha256(pin: String, salt: ByteArray): ByteArray {
         val digest = MessageDigest.getInstance("SHA-256")
         digest.update(salt)
         digest.update(pin.toByteArray(Charsets.UTF_8))
         return digest.digest()
+    }
+
+    private fun persistPinState(salt: ByteArray, hash: ByteArray, enabled: Boolean, algo: String = ALGO_PBKDF2) {
+        prefs.edit()
+            .putString(KEY_PIN_SALT, Base64.encodeToString(salt, Base64.NO_WRAP))
+            .putString(KEY_PIN_HASH, Base64.encodeToString(hash, Base64.NO_WRAP))
+            .putString(KEY_PIN_ALGO, algo)
+            .putBoolean(KEY_PIN_PROTECTED, enabled)
+            .apply()
     }
 
     private fun isReleaseBuildHardened(): Boolean {
@@ -78,7 +121,7 @@ class SecurityAuditModule(private val context: Context) {
                 title = "API Credential Isolation",
                 description = "Zero hardcoded credentials or static default PINs in application source code",
                 isSecure = true,
-                recommendation = "Server secrets isolated off-device; local PIN uses salted SHA-256"
+                recommendation = "Server secrets isolated off-device; local PIN uses persistent salted PBKDF2-SHA256"
             ),
             VulnerabilityCheck(
                 title = "Release Hardening Posture",
@@ -89,10 +132,17 @@ class SecurityAuditModule(private val context: Context) {
         )
         return SecurityReport(
             score = if (isReleaseBuildHardened()) 100 else 94,
-            defconLevel = 5,
-            threatStatus = "DEFCON 5: OPTIMAL SECURITY - PERIMETER HARDENED",
+            defconLevel = if (_isLockdownActive.value) 1 else 5,
+            threatStatus = if (_isLockdownActive.value) {
+                "DEFCON 1: CRITICAL - EMERGENCY LOCKDOWN ENGAGED"
+            } else {
+                "DEFCON 5: OPTIMAL SECURITY - PERIMETER HARDENED"
+            },
             checks = checks,
-            alerts = listOf("All systems functioning inside normal security tolerances."),
+            alerts = listOf(
+                if (_isLockdownActive.value) "ALERT: Emergency lockdown protocol is actively engaged."
+                else "All systems functioning inside normal security tolerances."
+            ),
             lastScanTime = System.currentTimeMillis()
         )
     }
@@ -158,12 +208,12 @@ class SecurityAuditModule(private val context: Context) {
             VulnerabilityCheck(
                 title = "Salted PIN Access Gate",
                 description = when {
-                    _isPinProtected.value && pinHash != null -> "User-configured salted SHA-256 PIN gate engaged"
+                    _isPinProtected.value && pinHash != null -> "Persistent salted PBKDF2-HMAC-SHA256 PIN gate engaged"
                     _isPinProtected.value -> "PIN protection enabled — awaiting custom PIN setup"
                     else -> "Optional PIN protection standby"
                 },
                 isSecure = !_isPinProtected.value || pinHash != null,
-                recommendation = if (pinHash != null) "Pass. Custom salted PIN gate operational." else "Set a custom PIN to activate PIN lock."
+                recommendation = if (pinHash != null) "Pass. Custom persistent salted PIN gate operational." else "Set a custom PIN to activate PIN lock."
             )
         )
 
@@ -190,30 +240,76 @@ class SecurityAuditModule(private val context: Context) {
     fun verifyPin(input: String): Boolean {
         if (!_isPinProtected.value) return true
         val configuredHash = pinHash ?: return false
-        val candidateHash = hashPin(input, pinSalt)
-        return MessageDigest.isEqual(configuredHash, candidateHash)
+        val candidateHash = if (pinAlgo == ALGO_LEGACY_SHA256) {
+            hashPinLegacySha256(input, pinSalt)
+        } else {
+            hashPinPbkdf2(input, pinSalt)
+        }
+        val matched = MessageDigest.isEqual(configuredHash, candidateHash)
+        if (matched && pinAlgo == ALGO_LEGACY_SHA256) {
+            val upgradedHash = hashPinPbkdf2(input, pinSalt)
+            pinHash = upgradedHash
+            pinAlgo = ALGO_PBKDF2
+            persistPinState(pinSalt, upgradedHash, _isPinProtected.value, ALGO_PBKDF2)
+        }
+        return matched
     }
 
     fun setPin(newPin: String) {
         if (newPin.length >= 4 && !newPin.all { it == newPin.first() }) {
-            pinSalt = ByteArray(16).also { SecureRandom().nextBytes(it) }
-            pinHash = hashPin(newPin, pinSalt)
+            val freshSalt = ByteArray(SALT_BYTES).also { SecureRandom().nextBytes(it) }
+            val derivedHash = hashPinPbkdf2(newPin, freshSalt)
+            pinSalt = freshSalt
+            pinHash = derivedHash
+            pinAlgo = ALGO_PBKDF2
             _isPinProtected.value = true
+            persistPinState(freshSalt, derivedHash, enabled = true, algo = ALGO_PBKDF2)
         }
+    }
+
+    fun clearPin() {
+        pinHash = null
+        pinSalt = ByteArray(SALT_BYTES).also { SecureRandom().nextBytes(it) }
+        pinAlgo = ALGO_PBKDF2
+        _isPinProtected.value = false
+        prefs.edit()
+            .remove(KEY_PIN_SALT)
+            .remove(KEY_PIN_HASH)
+            .remove(KEY_PIN_ALGO)
+            .putBoolean(KEY_PIN_PROTECTED, false)
+            .apply()
     }
 
     fun setPinProtection(enabled: Boolean) {
         _isPinProtected.value = enabled
+        prefs.edit().putBoolean(KEY_PIN_PROTECTED, enabled).apply()
     }
 
     fun toggleEmergencyLockdown() {
-        _isLockdownActive.value = !_isLockdownActive.value
+        val next = !_isLockdownActive.value
+        _isLockdownActive.value = next
+        prefs.edit().putBoolean(KEY_LOCKDOWN_ACTIVE, next).apply()
         _securityReport.value = _securityReport.value.copy(
-            defconLevel = if (_isLockdownActive.value) 1 else 5,
-            threatStatus = if (_isLockdownActive.value)
+            defconLevel = if (next) 1 else 5,
+            threatStatus = if (next) {
                 "DEFCON 1: CRITICAL - EMERGENCY LOCKDOWN ENGAGED"
-            else
+            } else {
                 "DEFCON 5: OPTIMAL SECURITY - PERIMETER HARDENED"
+            }
         )
+    }
+
+    companion object {
+        private const val PREFS_NAME = "am_ai_security_vault"
+        private const val KEY_PIN_SALT = "pin_salt_b64"
+        private const val KEY_PIN_HASH = "pin_hash_b64"
+        private const val KEY_PIN_ALGO = "pin_algo"
+        private const val KEY_PIN_PROTECTED = "pin_protected"
+        private const val KEY_LOCKDOWN_ACTIVE = "lockdown_active"
+        private const val ALGO_PBKDF2 = "pbkdf2_hmac_sha256"
+        private const val ALGO_LEGACY_SHA256 = "sha256_salted"
+        private const val SALT_BYTES = 16
+        private const val PBKDF2_ITERATIONS = 12_000
+        private const val PBKDF2_KEY_BITS = 256
     }
 }

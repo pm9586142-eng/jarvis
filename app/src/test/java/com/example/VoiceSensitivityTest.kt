@@ -1,6 +1,8 @@
 package com.example
 
 import com.example.data.preferences.JarvisUserPreferences
+import com.example.ui.components.appendWaveformSample
+import com.example.ui.components.computeWaveformBarFraction
 import com.example.voice.JarvisVoiceManager
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -49,5 +51,23 @@ class VoiceSensitivityTest {
     fun `non-finite RMS or sensitivity values fall back safely`() {
         assertEquals(0.1f, JarvisVoiceManager.normalizeRmsWithSensitivity(Float.NaN, 1.0f), 0.001f)
         assertEquals(0.1f, JarvisVoiceManager.normalizeRmsWithSensitivity(4f, Float.POSITIVE_INFINITY), 0.001f)
+    }
+
+    @Test
+    fun `waveform sample buffer shifts fixed window and clamps invalid values`() {
+        val initial = listOf(0.2f, 0.4f, 0.6f, 0.8f)
+        val shifted = appendWaveformSample(initial, 1.5f, maxSamples = 4)
+        assertEquals(listOf(0.4f, 0.6f, 0.8f, 1.0f), shifted)
+
+        val padded = appendWaveformSample(listOf(0.5f), Float.NaN, maxSamples = 4)
+        assertEquals(listOf(0f, 0f, 0.5f, 0f), padded)
+    }
+
+    @Test
+    fun `waveform bar fraction maps zero to baseline and peaks cleanly`() {
+        assertEquals(0.08f, computeWaveformBarFraction(0f), 0.001f)
+        assertEquals(0.08f, computeWaveformBarFraction(Float.NaN), 0.001f)
+        assertEquals(0.92f, computeWaveformBarFraction(1f), 0.001f)
+        assertTrue(computeWaveformBarFraction(0.5f) > computeWaveformBarFraction(0.1f))
     }
 }

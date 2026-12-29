@@ -99,7 +99,7 @@ fun MultiAgentScreen(viewModel: JarvisViewModel) {
         nameDraft = existing?.name ?: ""
         codenameDraft = existing?.codename ?: ""
         promptDraft = existing?.systemPrompt
-            ?: "You are a specialized Stark Lab agent. Address the owner as Sir and be concise."
+            ?: "You are a specialized AM AI agent. Be accurate, helpful, and concise."
         keywordsDraft = existing?.keywords ?: ""
         colorDraft = existing?.colorHex ?: AGENT_COLOR_CHOICES.first()
         showBuilderDialog = true

@@ -116,6 +116,109 @@ export function extractTextFromDocxBuffer(buffer) {
   return decoded;
 }
 
+function listZipEntryNames(zipBuffer) {
+  if (!Buffer.isBuffer(zipBuffer) || zipBuffer.length < 22) return [];
+  const minOffset = Math.max(0, zipBuffer.length - 65557);
+  let eocdOffset = -1;
+  for (let i = zipBuffer.length - 22; i >= minOffset; i -= 1) {
+    if (zipBuffer.readUInt32LE(i) === ZIP_EOCD_SIG) {
+      eocdOffset = i;
+      break;
+    }
+  }
+  if (eocdOffset < 0) return [];
+  const centralDirSize = zipBuffer.readUInt32LE(eocdOffset + 12);
+  const centralDirOffset = zipBuffer.readUInt32LE(eocdOffset + 16);
+  const end = Math.min(zipBuffer.length, centralDirOffset + centralDirSize);
+  const names = [];
+  let cursor = centralDirOffset;
+  while (cursor + 46 <= end) {
+    if (zipBuffer.readUInt32LE(cursor) !== ZIP_CENTRAL_DIR_SIG) break;
+    const fileNameLength = zipBuffer.readUInt16LE(cursor + 28);
+    const extraLength = zipBuffer.readUInt16LE(cursor + 30);
+    const commentLength = zipBuffer.readUInt16LE(cursor + 32);
+    const nameStart = cursor + 46;
+    const nameEnd = nameStart + fileNameLength;
+    if (nameEnd <= zipBuffer.length) {
+      names.push(zipBuffer.slice(nameStart, nameEnd).toString('utf8'));
+    }
+    cursor = nameEnd + extraLength + commentLength;
+  }
+  return names;
+}
+
+function extractSharedStrings(zipBuffer) {
+  const sharedBuf = extractZipEntryBuffer(zipBuffer, 'xl/sharedStrings.xml');
+  if (!sharedBuf) return [];
+  const xml = sharedBuf.toString('utf8');
+  const strings = [];
+  const siMatches = xml.match(/<si\b[^>]*>[\s\S]*?<\/si>/g) || [];
+  for (const si of siMatches) {
+    const tMatches = [...si.matchAll(/<t(?:\s+[^>]*)?>([\s\S]*?)<\/t>/g)];
+    const value = tMatches.map((m) => decodeXmlEntities(m[1])).join('');
+    strings.push(value);
+  }
+  return strings;
+}
+
+export function extractTextFromXlsxBuffer(buffer, maxChars = 120000) {
+  const sheetNames = listZipEntryNames(buffer)
+    .filter((name) => /^xl\/worksheets\/sheet\d+\.xml$/i.test(name))
+    .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+
+  if (sheetNames.length === 0) {
+    throw new Error('XLSX archive does not contain any worksheet XML files.');
+  }
+
+  const sharedStrings = extractSharedStrings(buffer);
+  const sheetSections = [];
+
+  for (const sheetEntry of sheetNames) {
+    const sheetBuf = extractZipEntryBuffer(buffer, sheetEntry);
+    if (!sheetBuf) continue;
+    const xml = sheetBuf.toString('utf8');
+    const rowMatches = xml.match(/<row\b[^>]*>[\s\S]*?<\/row>/g) || [];
+    const lines = [];
+
+    for (const rowXml of rowMatches) {
+      const cellMatches = [...rowXml.matchAll(/<c\b([^>]*)>([\s\S]*?)<\/c>/g)];
+      if (cellMatches.length === 0) continue;
+      const values = [];
+      for (const [, attrs, inner] of cellMatches) {
+        const typeMatch = attrs.match(/\bt="([^"]+)"/);
+        const cellType = typeMatch ? typeMatch[1] : '';
+        if (cellType === 'inlineStr') {
+          const inlineTexts = [...inner.matchAll(/<t(?:\s+[^>]*)?>([\s\S]*?)<\/t>/g)];
+          values.push(inlineTexts.map((m) => decodeXmlEntities(m[1])).join('').trim());
+        } else {
+          const vMatch = inner.match(/<v\b[^>]*>([\s\S]*?)<\/v>/);
+          if (!vMatch) {
+            values.push('');
+          } else {
+            const rawVal = decodeXmlEntities(vMatch[1]).trim();
+            if (cellType === 's') {
+              const idx = Number.parseInt(rawVal, 10);
+              values.push(Number.isInteger(idx) && idx >= 0 && idx < sharedStrings.length ? sharedStrings[idx].trim() : rawVal);
+            } else {
+              values.push(rawVal);
+            }
+          }
+        }
+      }
+      if (values.some((v) => v.length > 0)) {
+        lines.push(values.join(' | '));
+      }
+    }
+
+    if (lines.length > 0) {
+      const label = sheetEntry.replace(/^xl\/worksheets\//i, '').replace(/\.xml$/i, '').toUpperCase();
+      sheetSections.push(`[${label}]\n${lines.join('\n')}`);
+    }
+  }
+
+  return sheetSections.join('\n\n').trim().slice(0, maxChars);
+}
+
 export function parseDocumentPayload({ fileName = 'document', mimeType = '', fileBase64 = '', textContent = '' }) {
   const lowerName = String(fileName || '').toLowerCase();
   const safeMime = String(mimeType || '').toLowerCase();
@@ -158,6 +261,22 @@ export function parseDocumentPayload({ fileName = 'document', mimeType = '', fil
     };
   }
 
+  const isXlsx =
+    lowerName.endsWith('.xlsx') ||
+    safeMime === 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+
+  if (isXlsx) {
+    const extracted = extractTextFromXlsxBuffer(buffer, 120000);
+    return {
+      kind: 'xlsx',
+      fileName,
+      mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      text: extracted,
+      charCount: extracted.length,
+      wordCount: extracted.split(/\s+/).filter(Boolean).length,
+    };
+  }
+
   const isText =
     safeMime.startsWith('text/') ||
     safeMime === 'application/json' ||
@@ -189,6 +308,6 @@ export function parseDocumentPayload({ fileName = 'document', mimeType = '', fil
   }
 
   throw new Error(
-    `Unsupported document type "${safeMime || lowerName}". Supported formats: PDF, DOCX, TXT, MD, CSV, JSON.`
+    `Unsupported document type "${safeMime || lowerName}". Supported formats: PDF, DOCX, XLSX, TXT, MD, CSV, JSON.`
   );
 }
