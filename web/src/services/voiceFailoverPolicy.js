@@ -2,11 +2,11 @@
 // Imported by WebVoiceEngine (TypeScript) and tested directly in Node unit/integration tests.
 
 export const ELEVENLABS_VOICE_ID = '0FZiOcKjnEowx6MA1W5v';
-export const ELEVENLABS_VOICE_NAME = 'Monika Sogam – Lively E-com Support';
+export const ELEVENLABS_VOICE_NAME = 'Laila';
 export const ELEVENLABS_MODEL_ID = 'eleven_multilingual_v2';
 
 export const VOICE_STATUS_LABELS = {
-  ELEVENLABS_ACTIVE: 'ElevenLabs – Monika Sogam',
+  ELEVENLABS_ACTIVE: 'ElevenLabs – Laila',
   BUILTIN_FALLBACK: 'AM AI Built-in Voice – Active',
   ELEVENLABS_RECONNECTING: 'ElevenLabs – Reconnecting',
   VOICE_UNAVAILABLE: 'Voice unavailable',

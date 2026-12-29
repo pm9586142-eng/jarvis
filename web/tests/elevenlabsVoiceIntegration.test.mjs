@@ -44,9 +44,9 @@ function makeFakeValidMp3(size = 256, marker = 0x11) {
   return buf;
 }
 
-test('Scenario 1-2: ElevenLabs Monika Sogam voice ID, model eleven_multilingual_v2, and secret isolation', async () => {
+test('Scenario 1-2: ElevenLabs Laila voice ID, model eleven_multilingual_v2, and secret isolation', async () => {
   assert.equal(ELEVENLABS_VOICE_ID, '0FZiOcKjnEowx6MA1W5v');
-  assert.equal(ELEVENLABS_VOICE_NAME, 'Monika Sogam – Lively E-com Support');
+  assert.equal(ELEVENLABS_VOICE_NAME, 'Laila');
   assert.equal(ELEVENLABS_DEFAULT_MODEL_ID, 'eleven_multilingual_v2');
 
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-elevenlabs-'));
@@ -92,7 +92,7 @@ test('Scenario 1-2: ElevenLabs Monika Sogam voice ID, model eleven_multilingual_
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        text: 'Hello! Main Monika hoon, AM AI voice system ready hai.',
+        text: 'Hello! Main Laila hoon, AM AI voice system ready hai.',
         responseFormat: 'mp3',
       }),
     });
@@ -277,7 +277,7 @@ test('Scenario 19: Streaming responseFormat=stream handles valid audio and insta
     const res = await fetch(`${baseUrl}/api/tts/synthesize`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ text: 'Streaming hello from Monika.', responseFormat: 'stream' }),
+      body: JSON.stringify({ text: 'Streaming hello from Laila.', responseFormat: 'stream' }),
     });
     assert.equal(res.status, 200);
     assert.equal(res.headers.get('content-type'), 'audio/mpeg');

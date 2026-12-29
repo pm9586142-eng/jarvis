@@ -105,7 +105,7 @@ class VoiceAssistantTest {
     fun elevenLabsSpec_and_truthfulStatusLabels_matchExactRequirements() {
         assertEquals("0FZiOcKjnEowx6MA1W5v", com.example.voice.ElevenLabsSpec.VOICE_ID)
         assertEquals("eleven_multilingual_v2", com.example.voice.ElevenLabsSpec.MODEL_ID)
-        assertEquals("ElevenLabs – Monika Sogam", com.example.voice.VoiceStatusLabels.ELEVENLABS_ACTIVE)
+        assertEquals("ElevenLabs – Laila", com.example.voice.VoiceStatusLabels.ELEVENLABS_ACTIVE)
         assertEquals("AM AI Built-in Voice – Active", com.example.voice.VoiceStatusLabels.BUILTIN_FALLBACK)
         assertEquals("ElevenLabs – Reconnecting", com.example.voice.VoiceStatusLabels.ELEVENLABS_RECONNECTING)
         assertEquals("Voice unavailable", com.example.voice.VoiceStatusLabels.VOICE_UNAVAILABLE)
