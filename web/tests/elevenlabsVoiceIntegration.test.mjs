@@ -45,7 +45,7 @@ function makeFakeValidMp3(size = 256, marker = 0x11) {
 }
 
 test('Scenario 1-2: ElevenLabs Monika Sogam voice ID, model eleven_multilingual_v2, and secret isolation', async () => {
-  assert.equal(ELEVENLABS_VOICE_ID, 'ohvvU75FpBEB8fdaLOMh');
+  assert.equal(ELEVENLABS_VOICE_ID, '0FZiOcKjnEowx6MA1W5v');
   assert.equal(ELEVENLABS_VOICE_NAME, 'Monika Sogam – Lively E-com Support');
   assert.equal(ELEVENLABS_DEFAULT_MODEL_ID, 'eleven_multilingual_v2');
 
@@ -77,13 +77,13 @@ test('Scenario 1-2: ElevenLabs Monika Sogam voice ID, model eleven_multilingual_
       const json = JSON.parse(rawText);
       if (route === '/api/health') {
         assert.equal(json.elevenLabsConfigured, true);
-        assert.equal(json.ttsVoiceId, 'ohvvU75FpBEB8fdaLOMh');
+        assert.equal(json.ttsVoiceId, '0FZiOcKjnEowx6MA1W5v');
         assert.equal(json.ttsModelId, 'eleven_multilingual_v2');
       }
       if (route.includes('probe=true')) {
         assert.equal(json.verification?.ok, true);
         assert.equal(json.verification?.verified, true);
-        assert.equal(json.verification?.voiceId, 'ohvvU75FpBEB8fdaLOMh');
+        assert.equal(json.verification?.voiceId, '0FZiOcKjnEowx6MA1W5v');
       }
     }
 
@@ -99,11 +99,11 @@ test('Scenario 1-2: ElevenLabs Monika Sogam voice ID, model eleven_multilingual_
     assert.equal(synthRes.status, 200);
     assert.equal(synthRes.headers.get('content-type'), 'audio/mpeg');
     assert.equal(synthRes.headers.get('x-tts-engine'), 'elevenlabs');
-    assert.equal(synthRes.headers.get('x-tts-voice-id'), 'ohvvU75FpBEB8fdaLOMh');
+    assert.equal(synthRes.headers.get('x-tts-voice-id'), '0FZiOcKjnEowx6MA1W5v');
     assert.equal(synthRes.headers.get('x-tts-model'), 'eleven_multilingual_v2');
     const outBytes = new Uint8Array(await synthRes.arrayBuffer());
     assert.equal(isValidMpegAudioBytes(outBytes), true);
-    assert.ok(observedCalls.some((c) => c.voiceId === 'ohvvU75FpBEB8fdaLOMh' && c.modelId === 'eleven_multilingual_v2'));
+    assert.ok(observedCalls.some((c) => c.voiceId === '0FZiOcKjnEowx6MA1W5v' && c.modelId === 'eleven_multilingual_v2'));
   } finally {
     server.close();
     fs.rmSync(tmpDir, { recursive: true, force: true });
@@ -212,7 +212,7 @@ test('Scenario 7-13: Failover on missing key, 401, 402, 429, 500, timeout, offli
   assert.equal(second.ok, true);
   assert.equal(second.cached, true);
   assert.equal(netCalls, 1);
-  assert.ok(buildAudioCacheKey({ text: 'Cache me please.' }).includes('ohvvU75FpBEB8fdaLOMh'));
+  assert.ok(buildAudioCacheKey({ text: 'Cache me please.' }).includes('0FZiOcKjnEowx6MA1W5v'));
 });
 
 test('Scenario 14-18: Circuit breaker cooldown, half-open recovery, and truthful UI voice status labels', () => {

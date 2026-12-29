@@ -1,7 +1,7 @@
 package com.example.voice
 
 object ElevenLabsSpec {
-    const val VOICE_ID = "ohvvU75FpBEB8fdaLOMh"
+    const val VOICE_ID = "0FZiOcKjnEowx6MA1W5v"
     const val VOICE_NAME = "Monika Sogam – Lively E-com Support"
     const val MODEL_ID = "eleven_multilingual_v2"
 }

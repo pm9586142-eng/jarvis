@@ -4,7 +4,7 @@ import {
   splitSpeechIntoBilingualSegments,
 } from '../src/services/speechFormatter.js';
 
-export const ELEVENLABS_VOICE_ID = 'ohvvU75FpBEB8fdaLOMh';
+export const ELEVENLABS_VOICE_ID = '0FZiOcKjnEowx6MA1W5v';
 export const ELEVENLABS_VOICE_NAME = 'Monika Sogam – Lively E-com Support';
 export const ELEVENLABS_DEFAULT_MODEL_ID = 'eleven_multilingual_v2';
 export const ELEVENLABS_API_BASE_URL = 'https://api.elevenlabs.io/v1';
@@ -1129,7 +1129,7 @@ export function createTtsService(options = {}) {
     const profile =
       LAILA_VOICE_PROFILES[stylePreset] || LAILA_VOICE_PROFILES[DEFAULT_TTS_VOICE_STYLE];
 
-    // Primary Runtime Path: ElevenLabs (Monika Sogam – ohvvU75FpBEB8fdaLOMh, eleven_flash_v2_5)
+    // Primary Runtime Path: ElevenLabs (Laila – 0FZiOcKjnEowx6MA1W5v, eleven_multilingual_v2)
     if (!useLegacyHookOnly) {
       try {
         if (responseFormat === 'mp3') {

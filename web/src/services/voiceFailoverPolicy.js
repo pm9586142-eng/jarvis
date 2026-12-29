@@ -1,7 +1,7 @@
 // Shared Voice Failover, Circuit Breaker, Status Labels, Audio Cache & Pipeline Policy
 // Imported by WebVoiceEngine (TypeScript) and tested directly in Node unit/integration tests.
 
-export const ELEVENLABS_VOICE_ID = 'ohvvU75FpBEB8fdaLOMh';
+export const ELEVENLABS_VOICE_ID = '0FZiOcKjnEowx6MA1W5v';
 export const ELEVENLABS_VOICE_NAME = 'Monika Sogam – Lively E-com Support';
 export const ELEVENLABS_MODEL_ID = 'eleven_multilingual_v2';
 
