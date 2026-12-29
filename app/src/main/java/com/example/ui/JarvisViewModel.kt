@@ -922,6 +922,7 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
 
     // OpenJarvis Isolated Extension State
     private val openJarvisRepository = OpenJarvisRepository(
+        defaultBackendUrlProvider = { resolveEffectiveBackendUrl() },
         authTokenProvider = { authRepository.getSessionToken() }
     )
     private val _openJarvisSnapshot = MutableStateFlow(OpenJarvisUiSnapshot())
