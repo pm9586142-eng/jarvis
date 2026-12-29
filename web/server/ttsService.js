@@ -5,7 +5,7 @@ import {
 } from '../src/services/speechFormatter.js';
 
 export const ELEVENLABS_VOICE_ID = '0FZiOcKjnEowx6MA1W5v';
-export const ELEVENLABS_VOICE_NAME = 'Laila (ElevenLabs)';
+export const ELEVENLABS_VOICE_NAME = 'Laila';
 export const ELEVENLABS_DEFAULT_MODEL_ID = 'eleven_multilingual_v2';
 export const ELEVENLABS_API_BASE_URL = 'https://api.elevenlabs.io/v1';
 
