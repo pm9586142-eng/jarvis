@@ -92,15 +92,33 @@ export function setActiveUserNamespace(namespace: string): string {
   return sanitized;
 }
 
+function getStoredAmAiSessionToken(): string {
+  if (typeof window === 'undefined') return '';
+  const key = 'am_ai_auth_session_v1';
+  for (const storage of [window.sessionStorage, window.localStorage]) {
+    try {
+      const raw = storage.getItem(key);
+      if (!raw) continue;
+      const session = JSON.parse(raw) as { token?: unknown; expiresAt?: unknown };
+      const token = typeof session?.token === 'string' ? session.token.trim() : '';
+      const expiresAt = typeof session?.expiresAt === 'string' ? Date.parse(session.expiresAt) : 0;
+      if (token && (!expiresAt || expiresAt > Date.now())) return token;
+    } catch {
+      // Ignore inaccessible or malformed stored sessions.
+    }
+  }
+  return '';
+}
+
 export function buildJsonHeaders(): Record<string, string> {
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
     'X-Jarvis-User-Id': getActiveUserNamespace(),
   };
   const token = getStoredAccessToken();
-  if (token) {
-    headers.Authorization = `Bearer ${token}`;
-  }
+  if (token) headers.Authorization = `Bearer ${token}`;
+  const sessionToken = getStoredAmAiSessionToken();
+  if (sessionToken) headers['X-AM-Auth-Token'] = sessionToken;
   return headers;
 }
 
