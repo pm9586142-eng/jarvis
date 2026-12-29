@@ -1176,10 +1176,10 @@ export function createApp(options = {}) {
     const bearerMatch = authHeader.match(/^Bearer\s+(.+)$/i);
     const providedToken = bearerMatch ? bearerMatch[1].trim() : '';
 
-    if (!timingSafeTokenEqual(providedToken, expectedToken)) {
+    if (!timingSafeTokenEqual(providedToken, expectedToken) && !req.amAiUser?.id) {
       return res.status(401).json({
         code: 'UNAUTHORIZED',
-        error: 'Valid Bearer APP_ACCESS_TOKEN is required.',
+        error: 'Valid Bearer APP_ACCESS_TOKEN or signed-in AM AI session is required.',
       });
     }
     return next();
