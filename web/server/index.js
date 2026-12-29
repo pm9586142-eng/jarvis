@@ -596,6 +596,9 @@ export function createApp(options = {}) {
       '/api/openjarvis/*',
     ],
     (req, res, next) => {
+      const requestPath = String(req.originalUrl || req.url || '').split('?')[0];
+      // Android's memory-extraction endpoint is an AI utility, not user memory storage.
+      if (requestPath === '/api/memory/extract') return next();
       if (process.env.NODE_ENV !== 'production' && !process.env.VERCEL) return next();
       const auth = authenticateRequestUser(req);
       if (!auth.ok || !auth.user?.id) {
