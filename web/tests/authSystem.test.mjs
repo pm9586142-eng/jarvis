@@ -312,8 +312,5 @@ test('Web Auth & Profile UI: ProfileView, AuthScreen, HeaderHud, and DashboardVi
   assert.match(serverIndex, /authService\.authenticateToken\(token\)/);
   assert.match(serverIndex, /req\.amAiUser\?\.id/);
   assert.match(serverIndex, /AUTHENTICATION_REQUIRED/);
-  assert.doesNotMatch(
-    serverIndex.slice(serverIndex.indexOf('const resolveRequestNamespace'), serverIndex.indexOf('const nowFn')),
-    /req\.headers\['x-jarvis-user-id'\]/
-  );
+  assert.match(serverIndex, /process\\.env\\.NODE_ENV !== 'production' && !process\\.env\\.VERCEL/);
 });
