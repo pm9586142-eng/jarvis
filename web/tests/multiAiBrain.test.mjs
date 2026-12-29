@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createApp } from '../server/index.js';
-import { BUILTIN_PROVIDER_DEFINITIONS } from '../server/brain/providerRegistry.js';
+import { BUILTIN_PROVIDER_DEFINITIONS, createProviderManager } from '../server/brain/providerRegistry.js';
 import { SPECIALIST_AGENT_DEFINITIONS } from '../server/brain/specialistAgents.js';
 import { classifyTaskDomain } from '../server/brain/intelligentRouter.js';
 import { analyzeTaskComplexity } from '../server/brain/chiefCoordinator.js';
@@ -79,6 +79,29 @@ test('Phase 2: Provider catalog registers all 11+ providers with honest free/pai
     assert.equal(provider.label, expectedLabel);
     assert.equal(provider.eligibleForZeroCost, false, `${id} must be blocked in strict $0 mode`);
     assert.ok(provider.models.every((model) => model.freeVerified === false), `${id} models must not be marked freeVerified`);
+  }
+});
+
+test('Strict $0 provider manager blocks configured keys for unverified billing plans', () => {
+  const manager = createProviderManager({
+    strictZeroCost: true,
+    env: {
+      MISTRAL_API_KEY: 'test-mistral-key-123456',
+      SAMBANOVA_API_KEY: 'test-sambanova-key-123456',
+      NVIDIA_API_KEY: 'test-nvidia-key-123456',
+      CLOUDFLARE_API_TOKEN: 'test-cloudflare-token-123456',
+      CLOUDFLARE_ACCOUNT_ID: 'test-cloudflare-account-123456',
+      COHERE_API_KEY: 'test-cohere-key-123456',
+      HF_TOKEN: 'test-huggingface-token-123456',
+    },
+  });
+
+  for (const id of ['mistral', 'sambanova', 'nvidia', 'cloudflare', 'cohere', 'huggingface']) {
+    const provider = manager.getProvider(id);
+    assert.equal(provider.configured, true, `${id} test key should be detected`);
+    assert.equal(provider.enabled, false, `${id} must remain disabled under Strict $0 Policy`);
+    assert.equal(provider.status, 'blocked_paid', `${id} must report blocked_paid`);
+    assert.match(provider.lastProbeMessage, /verified, account-independent \$0 API entitlement/i);
   }
 });
 
