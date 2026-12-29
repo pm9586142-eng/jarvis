@@ -66,8 +66,17 @@ test('Phase 2: Provider catalog registers all 11+ providers with honest free/pai
 
   // Providers whose current plans can require payment, prepaid credits, or production billing
   // must never be advertised as verified $0 providers by the strict router.
-  for (const id of ['mistral', 'sambanova', 'nvidia', 'cloudflare', 'cohere', 'huggingface']) {
+  const restrictedProviders = {
+    mistral: 'Mistral AI (API Plan Required)',
+    sambanova: 'SambaNova Cloud (Credits Required)',
+    nvidia: 'NVIDIA NIM (Development Only)',
+    cloudflare: 'Cloudflare Workers AI (Plan-Dependent)',
+    cohere: 'Cohere API (Trial Only)',
+    huggingface: 'Hugging Face Router (Credits Required)',
+  };
+  for (const [id, expectedLabel] of Object.entries(restrictedProviders)) {
     const provider = BUILTIN_PROVIDER_DEFINITIONS.find((p) => p.id === id);
+    assert.equal(provider.label, expectedLabel);
     assert.equal(provider.eligibleForZeroCost, false, `${id} must be blocked in strict $0 mode`);
     assert.ok(provider.models.every((model) => model.freeVerified === false), `${id} models must not be marked freeVerified`);
   }
