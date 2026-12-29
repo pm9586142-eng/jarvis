@@ -544,13 +544,86 @@ export function createApp(options = {}) {
     timeoutMs: options.youtubeTimeoutMs,
   });
 
-  const resolveRequestNamespace = (req) =>
-    sanitizeUserNamespace(
-      req.headers['x-jarvis-user-id'] ||
-        req.query?.namespace ||
-        req.body?.namespace ||
-        'default'
-    );
+  const authService = createAuthService({
+    baseDir: webRootDir,
+    filePath: options.authFile || null,
+    sessionSecret: options.authSessionSecret,
+    googleClientId: options.googleClientId,
+    verifyGoogleIdTokenFn: options.verifyGoogleIdTokenFn,
+    fetchImpl: options.authFetchImpl || options.fetchImpl,
+    resendApiKey: options.resendApiKey,
+    mailerWebhookUrl: options.mailerWebhookUrl,
+    nowFn: options.nowFn,
+  });
+
+  const extractUserSessionToken = (req) => {
+    const customHeader = String(req.headers['x-am-auth-token'] || '').trim();
+    if (customHeader) {
+      const m = customHeader.match(/^Bearer\\s+(.+)$/i);
+      return m ? m[1].trim() : customHeader;
+    }
+    const authHeader = String(req.headers.authorization || '').trim();
+    const bearer = authHeader.match(/^Bearer\\s+(.+)$/i);
+    if (bearer && !getAccessToken()) return bearer[1].trim();
+    return '';
+  };
+
+  const authenticateRequestUser = (req) => {
+    const token = extractUserSessionToken(req);
+    if (!token) return { ok: false, status: 401, error: 'A signed-in AM AI session is required.' };
+    return authService.authenticateToken(token);
+  };
+
+  // User-owned data endpoints must use a verified account identity. Client-provided
+  // namespace headers/query/body values are never an authentication mechanism.
+  expressApp.use(
+    [
+      '/api/memory',
+      '/api/memory/*',
+      '/api/memories',
+      '/api/memories/*',
+      '/api/tasks',
+      '/api/tasks/*',
+      '/api/notes',
+      '/api/notes/*',
+      '/api/automations',
+      '/api/automations/*',
+      '/api/macros',
+      '/api/macros/*',
+      '/api/sync',
+      '/api/sync/*',
+      '/api/brain',
+      '/api/brain/*',
+      '/api/openjarvis',
+      '/api/openjarvis/*',
+    ],
+    (req, res, next) => {
+      if (process.env.NODE_ENV !== 'production' && !process.env.VERCEL) return next();
+      const auth = authenticateRequestUser(req);
+      if (!auth.ok || !auth.user?.id) {
+        return res.status(auth.status || 401).json({
+          ok: false,
+          code: 'AUTHENTICATION_REQUIRED',
+          error: auth.error || 'A valid AM AI session is required.',
+        });
+      }
+      req.amAiUser = auth.user;
+      return next();
+    }
+  );
+
+  const resolveRequestNamespace = (req) => {
+    if (req.amAiUser?.id) return sanitizeUserNamespace(req.amAiUser.id);
+    if (process.env.NODE_ENV !== 'production' && !process.env.VERCEL) {
+      return sanitizeUserNamespace(
+        req.headers['x-jarvis-user-id'] ||
+          req.query?.namespace ||
+          req.body?.namespace ||
+          'default'
+      );
+    }
+    return 'default';
+  };
 
   const nowFn = typeof options.nowFn === 'function' ? options.nowFn : Date.now;
   const quotaTracker = createQuotaCooldownTracker({ nowFn });
@@ -4780,18 +4853,6 @@ expressApp.get('/api/video/interactions/:id', async (req, res) => {
   // =========================================================================
   // Unified AM AI Authentication & User Info Profile API
   // =========================================================================
-  const authService = createAuthService({
-    baseDir: webRootDir,
-    filePath: options.authFile || null,
-    sessionSecret: options.authSessionSecret,
-    googleClientId: options.googleClientId,
-    verifyGoogleIdTokenFn: options.verifyGoogleIdTokenFn,
-    fetchImpl: options.authFetchImpl || options.fetchImpl,
-    resendApiKey: options.resendApiKey,
-    mailerWebhookUrl: options.mailerWebhookUrl,
-    nowFn: options.nowFn,
-  });
-
   const authAttemptLimiter = rateLimit({
     windowMs: 60 * 1000,
     max: Number(options.authRateLimitMax) || 25,
@@ -4805,20 +4866,6 @@ expressApp.get('/api/video/interactions/:id', async (req, res) => {
       });
     },
   });
-
-  const extractUserSessionToken = (req) => {
-    const customHeader = String(req.headers['x-am-auth-token'] || '').trim();
-    if (customHeader) {
-      const m = customHeader.match(/^Bearer\s+(.+)$/i);
-      return m ? m[1].trim() : customHeader;
-    }
-    const authHeader = String(req.headers.authorization || '').trim();
-    const bearer = authHeader.match(/^Bearer\s+(.+)$/i);
-    if (bearer && !getAccessToken()) {
-      return bearer[1].trim();
-    }
-    return '';
-  };
 
   expressApp.get('/api/auth/config', (_req, res) => {
     res.setHeader('Cache-Control', 'no-store');
