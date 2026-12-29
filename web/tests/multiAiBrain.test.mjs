@@ -63,6 +63,14 @@ test('Phase 2: Provider catalog registers all 11+ providers with honest free/pai
   const openrouter = BUILTIN_PROVIDER_DEFINITIONS.find((p) => p.id === 'openrouter');
   assert.equal(openrouter.requiresLiveZeroPricing, true);
   assert.ok(openrouter.models.every((m) => m.id.endsWith(':free') || m.id === 'openrouter/free'));
+
+  // Providers whose current plans can require payment, prepaid credits, or production billing
+  // must never be advertised as verified $0 providers by the strict router.
+  for (const id of ['mistral', 'sambanova', 'nvidia', 'cloudflare', 'cohere', 'huggingface']) {
+    const provider = BUILTIN_PROVIDER_DEFINITIONS.find((p) => p.id === id);
+    assert.equal(provider.eligibleForZeroCost, false, `${id} must be blocked in strict $0 mode`);
+    assert.ok(provider.models.every((model) => model.freeVerified === false), `${id} models must not be marked freeVerified`);
+  }
 });
 
 test('Phase 4: Specialist Agent catalog includes all 14 distinct specialists', () => {
