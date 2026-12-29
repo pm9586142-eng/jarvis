@@ -362,7 +362,7 @@ export function createProviderManager(options = {}) {
       lastProbeAt: null,
       lastProbeLatencyMs: null,
       lastProbeMessage: !def.eligibleForZeroCost && strictZeroCost
-        ? 'Blocked by Strict $0 Policy (DeepSeek direct API has no standing free tier).'
+        ? 'Blocked by Strict $0 Policy: this provider has no verified, account-independent $0 API entitlement.'
         : creds.configured
           ? 'API key detected on server; run Test Connection to verify live connectivity.'
           : `Set ${def.envVars.join(' + ')} on the server to enable.`,
