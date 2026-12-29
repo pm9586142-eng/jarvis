@@ -94,9 +94,16 @@ class AiRepository(
     configuredFallbackModels: List<String>? = null,
     private val backendUrlOverride: String? = null,
     private val runtimeBackendUrlProvider: (() -> String)? = null,
-    private val backendFirstTokenTimeoutMs: Long = BACKEND_FIRST_TOKEN_TIMEOUT_MS
+    private val backendFirstTokenTimeoutMs: Long = BACKEND_FIRST_TOKEN_TIMEOUT_MS,
+    private val authTokenProvider: () -> String = { "" }
 ) {
     private val TAG = "AiRepository"
+
+    private fun Request.Builder.addAmAiSessionToken(): Request.Builder {
+        val token = runCatching { authTokenProvider().trim() }.getOrDefault("")
+        if (token.isNotEmpty()) addHeader("X-AM-Auth-Token", token)
+        return this
+    }
 
     private val client = OkHttpClient.Builder()
         .withNetworkPolicyGuard()
@@ -668,6 +675,7 @@ class AiRepository(
         }
         return Request.Builder()
             .url("${backendUrl}/api/brain/coordinate/stream")
+            .addAmAiSessionToken()
             .apply {
                 if (appAccessToken.isNotBlank()) {
                     addHeader("Authorization", "Bearer $appAccessToken")
@@ -1885,6 +1893,7 @@ class AiRepository(
 
         return Request.Builder()
             .url(requestUrl)
+            .addAmAiSessionToken()
             .apply {
                 if (appAccessToken.isNotBlank()) {
                     addHeader("Authorization", "Bearer $appAccessToken")
@@ -2092,6 +2101,7 @@ class AiRepository(
                 }
                 val req = Request.Builder()
                     .url("${backendUrl}/api/chat/summarize")
+                    .addAmAiSessionToken()
                     .apply {
                         if (appAccessToken.isNotBlank()) addHeader("Authorization", "Bearer $appAccessToken")
                     }
@@ -2201,6 +2211,7 @@ class AiRepository(
                 }
                 val req = Request.Builder()
                     .url("${backendUrl}/api/memory/extract")
+                    .addAmAiSessionToken()
                     .apply {
                         if (appAccessToken.isNotBlank()) {
                             addHeader("Authorization", "Bearer $appAccessToken")
@@ -2301,6 +2312,7 @@ class AiRepository(
                 }
                 val req = Request.Builder()
                     .url("${backendUrl}/api/reminders/parse")
+                    .addAmAiSessionToken()
                     .apply {
                         if (appAccessToken.isNotBlank()) {
                             addHeader("Authorization", "Bearer $appAccessToken")
@@ -2483,6 +2495,7 @@ class AiRepository(
                     }
                     val req = Request.Builder()
                         .url("${backendUrl}/api/briefing")
+                        .addAmAiSessionToken()
                         .apply {
                             if (appAccessToken.isNotBlank()) addHeader("Authorization", "Bearer $appAccessToken")
                         }
@@ -2583,6 +2596,7 @@ class AiRepository(
                 }
                 val req = Request.Builder()
                     .url("${backendUrl}/api/brain/coordinate")
+                    .addAmAiSessionToken()
                     .apply {
                         if (appAccessToken.isNotBlank()) addHeader("Authorization", "Bearer $appAccessToken")
                     }
