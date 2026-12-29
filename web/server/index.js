@@ -934,6 +934,10 @@ export function createApp(options = {}) {
       openrouterConfigured,
       aiConfigured,
       zeroCostEnforced: strictZeroCost,
+      zeroCostEnforcementScope: 'model-and-provider-eligibility',
+      zeroCostBillingWarning: strictZeroCost
+        ? 'Strict $0 mode blocks known paid models and providers, but API keys do not reveal whether Gemini or Groq accounts are on paid billing plans. Keep those provider accounts on their free plans to avoid charges.'
+        : 'Strict $0 mode is disabled; paid API usage may occur.',
       tavilyConfigured,
       youtubeConfigured: youtubeSearchService.isConfigured(),
       elevenLabsConfigured: Boolean(ttsSummary.elevenLabsConfigured),
