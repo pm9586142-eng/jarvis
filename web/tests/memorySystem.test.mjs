@@ -212,6 +212,9 @@ test('health diagnostics explicitly identify ephemeral serverless memory and wor
     const response = await fetch(`${baseUrl}/api/health`);
     assert.equal(response.status, 200);
     const health = await response.json();
+    assert.equal(health.zeroCostEnforced, true);
+    assert.equal(health.zeroCostEnforcementScope, 'model-and-provider-eligibility');
+    assert.match(health.zeroCostBillingWarning, /API keys do not reveal whether Gemini or Groq accounts are on paid billing plans/i);
     assert.equal(health.brain.runtime, 'vercel-serverless');
     assert.equal(health.brain.storageProvider, 'filesystem');
     assert.equal(health.brain.storageScope, 'serverless-instance');
