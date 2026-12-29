@@ -2,12 +2,12 @@ package com.example.voice
 
 object ElevenLabsSpec {
     const val VOICE_ID = "0FZiOcKjnEowx6MA1W5v"
-    const val VOICE_NAME = "Monika Sogam – Lively E-com Support"
+    const val VOICE_NAME = "Laila"
     const val MODEL_ID = "eleven_multilingual_v2"
 }
 
 object VoiceStatusLabels {
-    const val ELEVENLABS_ACTIVE = "ElevenLabs – Monika Sogam"
+    const val ELEVENLABS_ACTIVE = "ElevenLabs – Laila"
     const val BUILTIN_FALLBACK = "AM AI Built-in Voice – Active"
     const val ELEVENLABS_RECONNECTING = "ElevenLabs – Reconnecting"
     const val VOICE_UNAVAILABLE = "Voice unavailable"
