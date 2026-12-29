@@ -312,5 +312,5 @@ test('Web Auth & Profile UI: ProfileView, AuthScreen, HeaderHud, and DashboardVi
   assert.match(serverIndex, /authService\.authenticateToken\(token\)/);
   assert.match(serverIndex, /req\.amAiUser\?\.id/);
   assert.match(serverIndex, /AUTHENTICATION_REQUIRED/);
-  assert.match(serverIndex, /process\\.env\\.NODE_ENV !== 'production' && !process\\.env\\.VERCEL/);
+  assert.match(serverIndex, /process\.env\.NODE_ENV !== 'production' && !process\.env\.VERCEL/);
 });
