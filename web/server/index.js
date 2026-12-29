@@ -559,11 +559,11 @@ export function createApp(options = {}) {
   const extractUserSessionToken = (req) => {
     const customHeader = String(req.headers['x-am-auth-token'] || '').trim();
     if (customHeader) {
-      const m = customHeader.match(/^Bearer\\s+(.+)$/i);
+      const m = customHeader.match(/^Bearer\s+(.+)$/i);
       return m ? m[1].trim() : customHeader;
     }
     const authHeader = String(req.headers.authorization || '').trim();
-    const bearer = authHeader.match(/^Bearer\\s+(.+)$/i);
+    const bearer = authHeader.match(/^Bearer\s+(.+)$/i);
     if (bearer && !getAccessToken()) return bearer[1].trim();
     return '';
   };
