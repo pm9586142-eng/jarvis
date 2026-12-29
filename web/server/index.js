@@ -958,6 +958,10 @@ export function createApp(options = {}) {
         routingMode: brainIntelligentRouter.getPolicy().mode,
         runtime: process.env.VERCEL ? 'vercel-serverless' : 'node-express',
         storageMode: process.env.VERCEL ? 'ephemeral-tmp' : 'local-disk',
+        storageDurability: process.env.VERCEL ? 'ephemeral' : 'host-filesystem',
+        storageWarning: process.env.VERCEL
+          ? 'Memories and workspace data use temporary filesystem storage and may be lost between serverless invocations or deployments. Configure a durable database adapter before relying on cross-instance persistence.'
+          : null,
       },
       openjarvis: {
         enabled: true,
