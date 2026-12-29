@@ -934,6 +934,10 @@ export function createApp(options = {}) {
       openrouterConfigured,
       aiConfigured,
       zeroCostEnforced: strictZeroCost,
+      zeroCostEnforcementScope: 'model-and-provider-eligibility',
+      zeroCostBillingWarning: strictZeroCost
+        ? 'Strict $0 mode blocks known paid models and providers, but API keys do not reveal whether Gemini or Groq accounts are on paid billing plans. Keep those provider accounts on their free plans to avoid charges.'
+        : 'Strict $0 mode is disabled; paid API usage may occur.',
       tavilyConfigured,
       youtubeConfigured: youtubeSearchService.isConfigured(),
       elevenLabsConfigured: Boolean(ttsSummary.elevenLabsConfigured),
@@ -958,6 +962,13 @@ export function createApp(options = {}) {
         routingMode: brainIntelligentRouter.getPolicy().mode,
         runtime: process.env.VERCEL ? 'vercel-serverless' : 'node-express',
         storageMode: process.env.VERCEL ? 'ephemeral-tmp' : 'local-disk',
+        storageProvider: 'filesystem',
+        storageScope: process.env.VERCEL ? 'serverless-instance' : 'single-host',
+        storageDurability: process.env.VERCEL ? 'ephemeral' : 'host-filesystem',
+        memoryAndWorkspaceDurableDatabaseAdapter: false,
+        storageWarning: process.env.VERCEL
+          ? 'Memories and workspace data use temporary filesystem storage and may be lost between serverless invocations or deployments. No durable database adapter is connected to these stores.'
+          : 'Memories and workspace data use the host filesystem. They are not shared across multiple backend instances; configure a durable database adapter for multi-instance production.',
       },
       openjarvis: {
         enabled: true,
