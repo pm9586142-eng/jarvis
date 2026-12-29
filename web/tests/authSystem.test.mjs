@@ -303,4 +303,17 @@ test('Web Auth & Profile UI: ProfileView, AuthScreen, HeaderHud, and DashboardVi
     /welcome to AM AI\. Your personal AI assistant is ready\./,
   );
   assert.match(authClient, /welcome back\. How are you today\?/);
+
+  const apiService = fs.readFileSync(path.join(webRoot, 'src/services/api.ts'), 'utf8');
+  const serverIndex = fs.readFileSync(path.join(webRoot, 'server/index.js'), 'utf8');
+  assert.match(apiService, /am_ai_auth_session_v1/);
+  assert.match(apiService, /X-AM-Auth-Token/);
+  assert.match(apiService, /getStoredAmAiSessionToken/);
+  assert.match(serverIndex, /authService\.authenticateToken\(token\)/);
+  assert.match(serverIndex, /req\.amAiUser\?\.id/);
+  assert.match(serverIndex, /AUTHENTICATION_REQUIRED/);
+  assert.doesNotMatch(
+    serverIndex.slice(serverIndex.indexOf('const resolveRequestNamespace'), serverIndex.indexOf('const nowFn')),
+    /req\.headers\['x-jarvis-user-id'\]/
+  );
 });
