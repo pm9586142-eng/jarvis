@@ -97,7 +97,7 @@ export const BUILTIN_PROVIDER_DEFINITIONS = Object.freeze([
   },
   {
     id: 'mistral',
-    label: 'Mistral AI Free Tier',
+    label: 'Mistral AI (API Plan Required)',
     protocol: 'openai-compatible',
     envVars: ['MISTRAL_API_KEY'],
     baseUrl: 'https://api.mistral.ai/v1',
@@ -117,7 +117,7 @@ export const BUILTIN_PROVIDER_DEFINITIONS = Object.freeze([
   },
   {
     id: 'sambanova',
-    label: 'SambaNova Cloud Free',
+    label: 'SambaNova Cloud (Credits Required)',
     protocol: 'openai-compatible',
     envVars: ['SAMBANOVA_API_KEY'],
     baseUrl: 'https://api.sambanova.ai/v1',
@@ -137,7 +137,7 @@ export const BUILTIN_PROVIDER_DEFINITIONS = Object.freeze([
   },
   {
     id: 'nvidia',
-    label: 'NVIDIA NIM Developer',
+    label: 'NVIDIA NIM (Development Only)',
     protocol: 'openai-compatible',
     envVars: ['NVIDIA_API_KEY'],
     baseUrl: 'https://integrate.api.nvidia.com/v1',
@@ -157,7 +157,7 @@ export const BUILTIN_PROVIDER_DEFINITIONS = Object.freeze([
   },
   {
     id: 'cloudflare',
-    label: 'Cloudflare Workers AI',
+    label: 'Cloudflare Workers AI (Plan-Dependent)',
     protocol: 'cloudflare-openai',
     envVars: ['CLOUDFLARE_API_TOKEN', 'CLOUDFLARE_ACCOUNT_ID'],
     baseUrl: 'https://api.cloudflare.com/client/v4',
@@ -177,7 +177,7 @@ export const BUILTIN_PROVIDER_DEFINITIONS = Object.freeze([
   },
   {
     id: 'cohere',
-    label: 'Cohere Trial API',
+    label: 'Cohere API (Trial Only)',
     protocol: 'cohere-compat',
     envVars: ['COHERE_API_KEY'],
     baseUrl: 'https://api.cohere.ai/compatibility/v1',
@@ -196,7 +196,7 @@ export const BUILTIN_PROVIDER_DEFINITIONS = Object.freeze([
   },
   {
     id: 'huggingface',
-    label: 'Hugging Face Router',
+    label: 'Hugging Face Router (Credits Required)',
     protocol: 'openai-compatible',
     envVars: ['HF_TOKEN', 'HUGGINGFACE_API_KEY'],
     baseUrl: 'https://router.huggingface.co/v1',
