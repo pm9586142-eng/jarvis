@@ -19,6 +19,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import java.net.InetSocketAddress
 import java.nio.charset.StandardCharsets
+import java.util.concurrent.atomic.AtomicReference
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36])
@@ -39,10 +40,14 @@ class AndroidBackendIntegrationTest {
 
     @Test
     fun backendProxy_healthChatSummarizeAndBriefingSucceedViaLocalHttpFixture(): Unit = runBlocking {
-        val server = startLocalBackendFixtureServer()
+        val capturedSessionToken = AtomicReference<String?>(null)
+        val server = startLocalBackendFixtureServer { capturedSessionToken.set(it) }
         try {
             val baseUrl = "http://127.0.0.1:${server.address.port}"
-            val repo = AiRepository(backendUrlOverride = baseUrl)
+            val repo = AiRepository(
+                backendUrlOverride = baseUrl,
+                authTokenProvider = { "test-am-ai-session" }
+            )
             assertTrue(repo.usesBackendProxy)
             assertEquals(baseUrl, repo.backendUrl)
 
@@ -76,6 +81,7 @@ class AndroidBackendIntegrationTest {
 
             val finalReply = chunks.lastOrNull().orEmpty().trim()
             assertTrue("Expected non-empty AI chat response from backend", finalReply.isNotEmpty())
+            assertEquals("test-am-ai-session", capturedSessionToken.get())
             assertFalse(
                 "Chat response returned error payload instead of AI output: $finalReply",
                 AiRepository.isErrorConversation(ConversationEntity(sessionId = "s", role = "jarvis", text = finalReply))
@@ -109,7 +115,7 @@ class AndroidBackendIntegrationTest {
         }
     }
 
-    private fun startLocalBackendFixtureServer(): HttpServer {
+    private fun startLocalBackendFixtureServer(onSessionToken: (String?) -> Unit = {}): HttpServer {
         val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
         server.createContext("/api/health") { exchange ->
             val json = JSONObject().apply {
@@ -126,6 +132,7 @@ class AndroidBackendIntegrationTest {
             exchange.responseBody.use { it.write(bytes) }
         }
         server.createContext("/api/chat/stream") { exchange ->
+            onSessionToken(exchange.requestHeaders.getFirst("X-AM-Auth-Token"))
             exchange.requestBody.use { it.readBytes() }
             val ssePayload = buildString {
                 append(
