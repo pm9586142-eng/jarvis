@@ -201,3 +201,28 @@ test('Express /api/memory CRUD endpoints support create, conflict update, search
     }
   }
 });
+
+test('health diagnostics explicitly identify ephemeral serverless memory and workspace storage', async () => {
+  const previousVercel = process.env.VERCEL;
+  process.env.VERCEL = '1';
+  const app = createApp({ accessToken: '', rateLimitMax: 100 });
+  const { server, baseUrl } = await startEphemeralServer(app);
+
+  try {
+    const response = await fetch(`${baseUrl}/api/health`);
+    assert.equal(response.status, 200);
+    const health = await response.json();
+    assert.equal(health.brain.runtime, 'vercel-serverless');
+    assert.equal(health.brain.storageProvider, 'filesystem');
+    assert.equal(health.brain.storageScope, 'serverless-instance');
+    assert.equal(health.brain.storageDurability, 'ephemeral');
+    assert.equal(health.brain.memoryAndWorkspaceDurableDatabaseAdapter, false);
+    assert.match(health.brain.storageWarning, /temporary filesystem storage/i);
+    assert.match(health.brain.storageWarning, /No durable database adapter/i);
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+    if (previousVercel === undefined) delete process.env.VERCEL;
+    else process.env.VERCEL = previousVercel;
+  }
+});
+
