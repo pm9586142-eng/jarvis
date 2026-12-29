@@ -5,8 +5,11 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -112,7 +115,8 @@ fun VoiceHudSettingsDrawer(
     onVolumeChange: (Float) -> Unit,
     onSpeechRateChange: (Float) -> Unit,
     onSpeechPitchChange: (Float) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onVisualizerSensitivityChange: (Float) -> Unit = {}
 ) {
     BackHandler(enabled = visible) { onDismiss() }
 
@@ -223,10 +227,19 @@ fun VoiceHudSettingsDrawer(
                     // Featured Voice Sensitivity Meter + Slider + Live Waveform Card
                     VoiceSensitivityMeterCard(
                         sensitivity = prefs.voiceSensitivity,
+                        visualizerSensitivity = prefs.visualizerSensitivity,
                         audioRms = audioRms,
                         isListening = isListening,
                         reducedMotion = prefs.reducedMotion || prefs.powerSaving,
                         onSensitivityChange = onSensitivityChange
+                    )
+
+                    // Audio Visualizer Sensitivity Calibration Card
+                    AudioVisualizerSettingsCard(
+                        calibration = prefs.visualizerSensitivity,
+                        audioRms = audioRms,
+                        isListening = isListening,
+                        onCalibrationChange = onVisualizerSensitivityChange
                     )
 
                     // Voice Mode Toggle
@@ -312,6 +325,7 @@ fun VoiceHudSettingsDrawer(
 @Composable
 private fun VoiceSensitivityMeterCard(
     sensitivity: Float,
+    visualizerSensitivity: Float,
     audioRms: Float,
     isListening: Boolean,
     reducedMotion: Boolean,
@@ -509,7 +523,7 @@ private fun VoiceSensitivityMeterCard(
 
         // Real-time scrolling audio waveform directly beneath the sensitivity slider
         LiveSensitivityWaveform(
-            audioRms = clampedRms,
+            audioRms = calibrateVisualizerLevel(clampedRms, visualizerSensitivity),
             isListening = isListening,
             accentColor = tierColor,
             reducedMotion = reducedMotion
@@ -525,6 +539,227 @@ private fun VoiceSensitivityMeterCard(
                     modifier = Modifier
                         .defaultMinSize(minHeight = 48.dp)
                         .testTag("voice_hud_sensitivity_reset_btn")
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Refresh,
+                        contentDescription = null,
+                        tint = IceBlueBright,
+                        modifier = Modifier.size(14.dp)
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(
+                        text = stringResource(R.string.voice_hud_sensitivity_reset),
+                        color = IceBlueBright,
+                        fontSize = 10.5.sp,
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AudioVisualizerSettingsCard(
+    calibration: Float,
+    audioRms: Float,
+    isListening: Boolean,
+    onCalibrationChange: (Float) -> Unit
+) {
+    val minCal = MIN_VISUALIZER_SENSITIVITY
+    val maxCal = MAX_VISUALIZER_SENSITIVITY
+    val clampedCal = if (calibration.isFinite()) calibration.coerceIn(minCal, maxCal) else DEFAULT_VISUALIZER_SENSITIVITY
+    val rawActiveRms = if (isListening) audioRms.coerceIn(0f, 1f) else 0f
+    val calibratedLevel = calibrateVisualizerLevel(rawActiveRms, clampedCal)
+    val calibratedPercent = (calibratedLevel * 100f).roundToInt()
+
+    val tierLabel = when {
+        clampedCal < 0.85f -> stringResource(R.string.voice_hud_visualizer_tier_subtle)
+        clampedCal > 1.35f -> stringResource(R.string.voice_hud_visualizer_tier_vivid)
+        else -> stringResource(R.string.voice_hud_visualizer_tier_balanced)
+    }
+    val tierColor = when {
+        clampedCal < 0.85f -> IceBlueBright
+        clampedCal > 1.35f -> QuantumGold
+        else -> SentinelEmerald
+    }
+    val isModified = abs(clampedCal - DEFAULT_VISUALIZER_SENSITIVITY) > 0.02f
+    val meterDesc = stringResource(R.string.voice_hud_visualizer_meter_desc)
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(ObsidianGlass)
+            .border(1.dp, ObsidianGlassBorder, RoundedCornerShape(14.dp))
+            .padding(12.dp)
+            .testTag("voice_hud_visualizer_settings_card"),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        // Header row with title + tier badge
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Tune,
+                    contentDescription = null,
+                    tint = tierColor,
+                    modifier = Modifier.size(16.dp)
+                )
+                Text(
+                    text = stringResource(R.string.voice_hud_visualizer_title),
+                    color = MetallicSilver,
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    fontFamily = FontFamily.Monospace
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(tierColor.copy(alpha = 0.16f))
+                    .border(1.dp, tierColor.copy(alpha = 0.5f), RoundedCornerShape(999.dp))
+                    .padding(horizontal = 8.dp, vertical = 3.dp)
+                    .testTag("voice_hud_visualizer_badge")
+            ) {
+                Text(
+                    text = "${formatTwoDecimals(clampedCal)}x • $tierLabel",
+                    color = tierColor,
+                    fontSize = 9.5.sp,
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+        }
+
+        // Calibration label + calibrated response percentage
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                text = stringResource(R.string.voice_hud_visualizer_calibration_label),
+                color = MetallicSilver,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Medium
+            )
+            Text(
+                text = "$calibratedPercent%",
+                color = if (isListening) tierColor else MetallicSilverMuted,
+                fontSize = 10.5.sp,
+                fontFamily = FontFamily.Monospace,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.testTag("voice_hud_visualizer_response_pct")
+            )
+        }
+
+        // Live calibrated visualizer response bar with 1.0x nominal tick mark
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(10.dp)
+                .clip(RoundedCornerShape(999.dp))
+                .background(ObsidianBlack.copy(alpha = 0.85f))
+                .border(1.dp, ObsidianGlassBorder, RoundedCornerShape(999.dp))
+                .semantics { contentDescription = "$meterDesc, $calibratedPercent%" }
+                .testTag("voice_hud_visualizer_response_bar")
+        ) {
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                if (calibratedLevel > 0.005f) {
+                    val fillWidth = (size.width * calibratedLevel).coerceIn(4f, size.width)
+                    drawRoundRect(
+                        brush = Brush.horizontalGradient(
+                            colors = listOf(IceBlueBright, tierColor)
+                        ),
+                        topLeft = Offset.Zero,
+                        size = Size(fillWidth, size.height),
+                        cornerRadius = CornerRadius(size.height / 2f, size.height / 2f)
+                    )
+                }
+                // Marker showing the unscaled raw RMS input level when active
+                if (rawActiveRms > 0.01f) {
+                    val rawX = (rawActiveRms * size.width).coerceIn(2f, size.width - 2f)
+                    drawLine(
+                        color = MetallicSilver.copy(alpha = 0.85f),
+                        start = Offset(rawX, 0f),
+                        end = Offset(rawX, size.height),
+                        strokeWidth = 2.dp.toPx()
+                    )
+                }
+            }
+        }
+
+        Slider(
+            value = clampedCal,
+            onValueChange = onCalibrationChange,
+            valueRange = minCal..maxCal,
+            colors = SliderDefaults.colors(
+                thumbColor = tierColor,
+                activeTrackColor = tierColor,
+                inactiveTrackColor = ObsidianGlassBorder
+            ),
+            modifier = Modifier
+                .fillMaxWidth()
+                .defaultMinSize(minHeight = 48.dp)
+                .testTag("voice_hud_visualizer_sensitivity_slider")
+        )
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                text = stringResource(R.string.voice_hud_visualizer_min_label),
+                color = MetallicSilverMuted,
+                fontSize = 9.5.sp,
+                fontFamily = FontFamily.Monospace
+            )
+            Text(
+                text = stringResource(R.string.voice_hud_visualizer_default_label),
+                color = MetallicSilverMuted,
+                fontSize = 9.5.sp,
+                fontFamily = FontFamily.Monospace
+            )
+            Text(
+                text = stringResource(R.string.voice_hud_visualizer_max_label),
+                color = MetallicSilverMuted,
+                fontSize = 9.5.sp,
+                fontFamily = FontFamily.Monospace
+            )
+        }
+
+        Text(
+            text = if (isListening) {
+                stringResource(R.string.voice_hud_visualizer_hint_live) + " • " +
+                    stringResource(R.string.voice_hud_visualizer_calibration_desc)
+            } else {
+                stringResource(R.string.voice_hud_visualizer_hint_idle) + " • " +
+                    stringResource(R.string.voice_hud_visualizer_calibration_desc)
+            },
+            color = MetallicSilverMuted,
+            fontSize = 10.sp,
+            lineHeight = 14.sp
+        )
+
+        if (isModified) {
+            Box(
+                modifier = Modifier.fillMaxWidth(),
+                contentAlignment = Alignment.CenterEnd
+            ) {
+                TextButton(
+                    onClick = { onCalibrationChange(DEFAULT_VISUALIZER_SENSITIVITY) },
+                    modifier = Modifier
+                        .defaultMinSize(minHeight = 48.dp)
+                        .testTag("voice_hud_visualizer_reset_btn")
                 ) {
                     Icon(
                         imageVector = Icons.Default.Refresh,
@@ -602,33 +837,55 @@ private fun LiveSensitivityWaveform(
     reducedMotion: Boolean
 ) {
     val latestRms by rememberUpdatedState(audioRms)
+    val smoothLiveRms by animateFloatAsState(
+        targetValue = if (isListening) audioRms.coerceIn(0f, 1f) else 0f,
+        animationSpec = if (reducedMotion) {
+            snap()
+        } else {
+            spring(dampingRatio = 0.72f, stiffness = 420f)
+        },
+        label = "waveform_live_rms"
+    )
     val samples = remember {
+        mutableStateListOf<Float>().apply {
+            repeat(WAVEFORM_SAMPLE_COUNT) { add(0f) }
+        }
+    }
+    val peaks = remember {
         mutableStateListOf<Float>().apply {
             repeat(WAVEFORM_SAMPLE_COUNT) { add(0f) }
         }
     }
 
     LaunchedEffect(isListening, reducedMotion) {
+        val peakDecay = if (reducedMotion) 0.06f else 0.032f
         if (isListening) {
-            // Shift new live mic sample in continuously at a steady cadence while listening
+            // Shift live mic sample and peak envelope in lockstep while listening
             while (true) {
                 val updated = appendWaveformSample(samples.toList(), latestRms, WAVEFORM_SAMPLE_COUNT)
+                val shiftedPeaks = appendWaveformSample(peaks.toList(), 0f, WAVEFORM_SAMPLE_COUNT)
+                val updatedPeaks = updateWaveformPeaks(shiftedPeaks, updated, decayPerTick = peakDecay)
                 for (i in updated.indices) {
                     if (i < samples.size) samples[i] = updated[i] else samples.add(updated[i])
+                    if (i < peaks.size) peaks[i] = updatedPeaks[i] else peaks.add(updatedPeaks[i])
                 }
                 delay(if (reducedMotion) 140L else 60L)
             }
         } else {
-            // Gracefully decay back to honest flat baseline when not listening
-            if (samples.any { it > 0.01f }) {
-                while (samples.any { it > 0.01f }) {
+            // Gracefully decay bars and peak caps back to honest flat baseline when idle
+            if (samples.any { it > 0.01f } || peaks.any { it > 0.01f }) {
+                while (samples.any { it > 0.01f } || peaks.any { it > 0.01f }) {
                     val decayed = appendWaveformSample(samples.toList(), 0f, WAVEFORM_SAMPLE_COUNT)
+                    val shiftedPeaks = appendWaveformSample(peaks.toList(), 0f, WAVEFORM_SAMPLE_COUNT)
+                    val decayedPeaks = updateWaveformPeaks(shiftedPeaks, decayed, decayPerTick = 0.055f)
                     for (i in decayed.indices) {
                         if (i < samples.size) samples[i] = decayed[i] else samples.add(decayed[i])
+                        if (i < peaks.size) peaks[i] = decayedPeaks[i] else peaks.add(decayedPeaks[i])
                     }
                     delay(45L)
                 }
                 for (i in samples.indices) samples[i] = 0f
+                for (i in peaks.indices) peaks[i] = 0f
             }
         }
     }
@@ -708,12 +965,14 @@ private fun LiveSensitivityWaveform(
         Canvas(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(44.dp)
+                .height(48.dp)
         ) {
             val midY = size.height / 2f
             val count = samples.size.coerceAtLeast(1)
             val stepX = size.width / count
             val barWidth = (stepX * 0.52f).coerceAtLeast(2.dp.toPx())
+            val capHeight = 2.dp.toPx()
+            val capGap = 1.5.dp.toPx()
 
             // Subtle horizontal center baseline
             drawLine(
@@ -723,32 +982,41 @@ private fun LiveSensitivityWaveform(
                 strokeWidth = 1.dp.toPx()
             )
 
-            val upperPath = Path()
-            val lowerPath = Path()
+            val upperPeakPoints = ArrayList<Offset>(count)
+            val lowerPeakPoints = ArrayList<Offset>(count)
+            var hasActiveSignal = false
 
             for (i in 0 until count) {
-                val sample = samples[i].coerceIn(0f, 1f)
+                val rawSample = if (i == count - 1 && isListening) {
+                    maxOf(samples[i], smoothLiveRms).coerceIn(0f, 1f)
+                } else {
+                    samples[i].coerceIn(0f, 1f)
+                }
+                val rawPeak = maxOf(peaks.getOrNull(i) ?: 0f, rawSample).coerceIn(0f, 1f)
+                if (rawPeak > 0.02f) hasActiveSignal = true
+
                 val xCenter = i * stepX + stepX / 2f
-                val waveMod = if (isListening && sample > 0.01f && !reducedMotion) {
+                val waveMod = if (isListening && rawPeak > 0.01f && !reducedMotion) {
                     val norm = i.toFloat() / count
-                    0.78f + 0.22f * abs(sin(norm * 8.5f + phase))
+                    0.82f + 0.18f * abs(sin(norm * 7.5f + phase))
                 } else {
                     1f
                 }
-                val amplitudeFraction = computeWaveformBarFraction(sample * waveMod)
+
+                val amplitudeFraction = computeWaveformBarFraction(rawSample * waveMod)
                 val halfBar = (size.height * amplitudeFraction) / 2f
+                val barTop = (midY - halfBar).coerceAtLeast(capHeight + 1f)
+                val barBottom = (midY + halfBar).coerceAtMost(size.height - capHeight - 1f)
 
-                val barTop = midY - halfBar
-                val barBottom = midY + halfBar
-                if (i == 0) {
-                    upperPath.moveTo(xCenter, barTop)
-                    lowerPath.moveTo(xCenter, barBottom)
-                } else {
-                    upperPath.lineTo(xCenter, barTop)
-                    lowerPath.lineTo(xCenter, barBottom)
-                }
+                val peakFraction = computeWaveformBarFraction(rawPeak * waveMod)
+                val peakHalfBar = (size.height * peakFraction) / 2f
+                val peakTop = (midY - peakHalfBar).coerceIn(capHeight, barTop)
+                val peakBottom = (midY + peakHalfBar).coerceIn(barBottom, size.height - capHeight)
 
-                val barColor = if (sample > 0.01f) {
+                upperPeakPoints.add(Offset(xCenter, peakTop))
+                lowerPeakPoints.add(Offset(xCenter, peakBottom))
+
+                val barColor = if (rawSample > 0.01f) {
                     Brush.verticalGradient(
                         colors = listOf(IceBlueBright, accentColor, SentinelEmerald),
                         startY = barTop,
@@ -768,19 +1036,111 @@ private fun LiveSensitivityWaveform(
                 drawRoundRect(
                     brush = barColor,
                     topLeft = Offset(xCenter - barWidth / 2f, barTop),
-                    size = Size(barWidth, (halfBar * 2f).coerceAtLeast(2.dp.toPx())),
+                    size = Size(barWidth, (barBottom - barTop).coerceAtLeast(2.dp.toPx())),
                     cornerRadius = CornerRadius(2.dp.toPx(), 2.dp.toPx())
                 )
+
+                // Floating reactive peak-hold caps on active bars
+                if (rawPeak > 0.03f) {
+                    val capColor = when {
+                        rawPeak > 0.85f -> AlertCrimson
+                        rawPeak > 0.65f -> QuantumGold
+                        else -> IceBlueBright
+                    }
+                    val upperCapY = (minOf(peakTop, barTop - capGap)).coerceIn(0f, midY - capHeight)
+                    val lowerCapY = (maxOf(peakBottom, barBottom + capGap) - capHeight)
+                        .coerceIn(midY, size.height - capHeight)
+                    if (rawPeak > 0.65f && !reducedMotion) {
+                        drawRoundRect(
+                            color = capColor.copy(alpha = 0.28f),
+                            topLeft = Offset(xCenter - barWidth * 0.7f, upperCapY - 1.dp.toPx()),
+                            size = Size(barWidth * 1.4f, capHeight + 2.dp.toPx()),
+                            cornerRadius = CornerRadius(2.dp.toPx(), 2.dp.toPx())
+                        )
+                        drawRoundRect(
+                            color = capColor.copy(alpha = 0.28f),
+                            topLeft = Offset(xCenter - barWidth * 0.7f, lowerCapY - 1.dp.toPx()),
+                            size = Size(barWidth * 1.4f, capHeight + 2.dp.toPx()),
+                            cornerRadius = CornerRadius(2.dp.toPx(), 2.dp.toPx())
+                        )
+                    }
+                    drawRoundRect(
+                        color = capColor.copy(alpha = 0.92f),
+                        topLeft = Offset(xCenter - barWidth / 2f, upperCapY),
+                        size = Size(barWidth, capHeight),
+                        cornerRadius = CornerRadius(1.5.dp.toPx(), 1.5.dp.toPx())
+                    )
+                    drawRoundRect(
+                        color = capColor.copy(alpha = 0.78f),
+                        topLeft = Offset(xCenter - barWidth / 2f, lowerCapY),
+                        size = Size(barWidth, capHeight),
+                        cornerRadius = CornerRadius(1.5.dp.toPx(), 1.5.dp.toPx())
+                    )
+                }
             }
 
-            if (isListening || samples.any { it > 0.04f }) {
+            if (isListening || hasActiveSignal) {
+                val upperSmoothPath = buildSmoothEnvelopePath(upperPeakPoints)
+                val lowerSmoothPath = buildSmoothEnvelopePath(lowerPeakPoints)
+
+                // Soft translucent envelope fill between mirrored peak curves
+                if (upperPeakPoints.size >= 2 && lowerPeakPoints.size >= 2) {
+                    val fillPath = Path().apply {
+                        addPath(upperSmoothPath)
+                        for (i in lowerPeakPoints.lastIndex downTo 0) {
+                            val pt = lowerPeakPoints[i]
+                            if (i == lowerPeakPoints.lastIndex) {
+                                lineTo(pt.x, pt.y)
+                            } else {
+                                val next = lowerPeakPoints[i + 1]
+                                val midX = (next.x + pt.x) / 2f
+                                val midYPt = (next.y + pt.y) / 2f
+                                quadraticTo(next.x, next.y, midX, midYPt)
+                            }
+                        }
+                        close()
+                    }
+                    drawPath(
+                        path = fillPath,
+                        brush = Brush.verticalGradient(
+                            colors = listOf(
+                                IceBlueBright.copy(alpha = 0.14f),
+                                accentColor.copy(alpha = 0.03f),
+                                accentColor.copy(alpha = 0.12f)
+                            )
+                        )
+                    )
+                }
+
                 val stroke = Stroke(
-                    width = 1.4.dp.toPx(),
+                    width = 1.5.dp.toPx(),
                     cap = StrokeCap.Round,
                     join = StrokeJoin.Round
                 )
-                drawPath(path = upperPath, color = IceBlueBright.copy(alpha = 0.55f), style = stroke)
-                drawPath(path = lowerPath, color = accentColor.copy(alpha = 0.4f), style = stroke)
+                drawPath(path = upperSmoothPath, color = IceBlueBright.copy(alpha = 0.65f), style = stroke)
+                drawPath(path = lowerSmoothPath, color = accentColor.copy(alpha = 0.45f), style = stroke)
+
+                // Live crest glow dot at the newest incoming sample edge
+                if (isListening && smoothLiveRms > 0.02f && upperPeakPoints.isNotEmpty()) {
+                    val crest = upperPeakPoints.last()
+                    val crestColor = when {
+                        smoothLiveRms > 0.85f -> AlertCrimson
+                        smoothLiveRms > 0.65f -> QuantumGold
+                        else -> IceBlueBright
+                    }
+                    if (!reducedMotion) {
+                        drawCircle(
+                            color = crestColor.copy(alpha = 0.32f),
+                            radius = 5.5.dp.toPx(),
+                            center = crest
+                        )
+                    }
+                    drawCircle(
+                        color = crestColor,
+                        radius = 2.4.dp.toPx(),
+                        center = crest
+                    )
+                }
             }
         }
     }
@@ -799,6 +1159,43 @@ internal fun appendWaveformSample(
         List(safeSize - current.size) { 0f } + current
     }
     return padded.drop(1) + clamped
+}
+
+internal fun updateWaveformPeaks(
+    currentPeaks: List<Float>,
+    samples: List<Float>,
+    decayPerTick: Float = 0.045f
+): List<Float> {
+    val safeDecay = if (decayPerTick.isFinite()) decayPerTick.coerceAtLeast(0f) else 0.045f
+    return List(samples.size) { i ->
+        val rawSample = samples[i]
+        val sample = if (rawSample.isFinite()) rawSample.coerceIn(0f, 1f) else 0f
+        val rawPeak = currentPeaks.getOrNull(i) ?: 0f
+        val prevPeak = if (rawPeak.isFinite()) rawPeak.coerceIn(0f, 1f) else 0f
+        if (sample >= prevPeak) {
+            sample
+        } else {
+            val decayed = (prevPeak - safeDecay).coerceAtLeast(0f)
+            maxOf(sample, if (decayed < 0.005f) 0f else decayed)
+        }
+    }
+}
+
+private fun buildSmoothEnvelopePath(points: List<Offset>): Path {
+    val path = Path()
+    if (points.isEmpty()) return path
+    path.moveTo(points[0].x, points[0].y)
+    if (points.size == 1) return path
+    for (i in 1 until points.size) {
+        val prev = points[i - 1]
+        val curr = points[i]
+        val midX = (prev.x + curr.x) / 2f
+        val midY = (prev.y + curr.y) / 2f
+        path.quadraticTo(prev.x, prev.y, midX, midY)
+    }
+    val last = points.last()
+    path.lineTo(last.x, last.y)
+    return path
 }
 
 internal fun computeWaveformBarFraction(

@@ -1763,6 +1763,14 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
         viewModelScope.launch { preferencesRepo.setVoiceSensitivity(clamped) }
     }
 
+    fun updateVisualizerSensitivity(sensitivity: Float) {
+        val clamped = sensitivity.coerceIn(
+            com.example.ui.components.MIN_VISUALIZER_SENSITIVITY,
+            com.example.ui.components.MAX_VISUALIZER_SENSITIVITY
+        )
+        viewModelScope.launch { preferencesRepo.setVisualizerSensitivity(clamped) }
+    }
+
     fun setVoiceMuted(muted: Boolean) {
         voiceManager.setMuted(muted)
         viewModelScope.launch { preferencesRepo.setVoiceMuted(muted) }

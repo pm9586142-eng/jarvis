@@ -277,4 +277,16 @@
     <string name="voice_hud_waveform_desc">Real-time audio waveform reflecting live microphone input level</string>
     <string name="vision_scanner_translate_to">TRANSLATE TO</string>
     <string name="vision_scanner_entity_opened">Opened %1$s</string>
+    <string name="voice_hud_visualizer_title">AUDIO VISUALIZER</string>
+    <string name="voice_hud_visualizer_calibration_label">Sensitivity Calibration</string>
+    <string name="voice_hud_visualizer_calibration_desc">Scales waveform and visualizer bar reactivity without changing microphone gain.</string>
+    <string name="voice_hud_visualizer_tier_subtle">SUBTLE</string>
+    <string name="voice_hud_visualizer_tier_balanced">BALANCED</string>
+    <string name="voice_hud_visualizer_tier_vivid">VIVID</string>
+    <string name="voice_hud_visualizer_min_label">0.4x Subtle</string>
+    <string name="voice_hud_visualizer_default_label">1.0x Default</string>
+    <string name="voice_hud_visualizer_max_label">2.5x Vivid</string>
+    <string name="voice_hud_visualizer_meter_desc">Calibrated audio visualizer response level</string>
+    <string name="voice_hud_visualizer_hint_idle">Standby • Ready to react to voice input</string>
+    <string name="voice_hud_visualizer_hint_live">Calibrated visualizer response</string>
 </resources>

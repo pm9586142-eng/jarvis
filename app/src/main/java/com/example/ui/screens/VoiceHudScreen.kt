@@ -612,7 +612,8 @@ fun VoiceHudScreen(viewModel: JarvisViewModel) {
                 audioLevel = audioRms,
                 isActive = isSpeaking || isListening || isAiThinking,
                 mode = visualizerMode,
-                height = 42.dp
+                height = 42.dp,
+                sensitivity = prefs.visualizerSensitivity
             )
 
             // Natural AI Voice Output Controls (Pause / Resume / Stop)
@@ -888,7 +889,8 @@ fun VoiceHudScreen(viewModel: JarvisViewModel) {
             onVoiceModeChange = { viewModel.updateVoiceModeEnabled(it) },
             onVolumeChange = { viewModel.updateVoiceVolume(it) },
             onSpeechRateChange = { viewModel.updateSpeechRate(it) },
-            onSpeechPitchChange = { viewModel.updateSpeechPitch(it) }
+            onSpeechPitchChange = { viewModel.updateSpeechPitch(it) },
+            onVisualizerSensitivityChange = { viewModel.updateVisualizerSensitivity(it) }
         )
     }
 }
