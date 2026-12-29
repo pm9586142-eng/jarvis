@@ -95,14 +95,14 @@ export function setActiveUserNamespace(namespace: string): string {
 function getStoredAmAiSessionToken(): string {
   if (typeof window === 'undefined') return '';
   const key = 'am_ai_auth_session_v1';
-  for (const storage of [window.sessionStorage, window.localStorage]) {
+  for (const storageKind of ['sessionStorage', 'localStorage'] as const) {
     try {
-      const raw = storage.getItem(key);
+      const raw = window[storageKind].getItem(key);
       if (!raw) continue;
       const session = JSON.parse(raw) as { token?: unknown; expiresAt?: unknown };
       const token = typeof session?.token === 'string' ? session.token.trim() : '';
-      const expiresAt = typeof session?.expiresAt === 'string' ? Date.parse(session.expiresAt) : 0;
-      if (token && (!expiresAt || expiresAt > Date.now())) return token;
+      const expiresAt = typeof session?.expiresAt === 'string' ? Date.parse(session.expiresAt) : NaN;
+      if (token && Number.isFinite(expiresAt) && expiresAt > Date.now()) return token;
     } catch {
       // Ignore inaccessible or malformed stored sessions.
     }
