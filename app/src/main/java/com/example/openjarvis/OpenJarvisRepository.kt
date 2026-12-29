@@ -123,7 +123,8 @@ data class OpenJarvisRunOutcome(
 )
 
 class OpenJarvisRepository(
-    private val defaultBackendUrlProvider: () -> String = { normalizeBackendUrl(BuildConfig.BACKEND_URL) }
+    private val defaultBackendUrlProvider: () -> String = { normalizeBackendUrl(BuildConfig.BACKEND_URL) },
+    private val authTokenProvider: () -> String = { "" }
 ) {
     private val httpClient = OkHttpClient.Builder()
         .withNetworkPolicyGuard()
@@ -330,11 +331,19 @@ class OpenJarvisRepository(
             }
         }
 
+    private fun addSessionTokenForOwnedBackend(reqBuilder: Request.Builder, url: String) {
+        val defaultBase = runCatching { defaultBackendUrlProvider().trimEnd('/') }.getOrDefault("")
+        if (defaultBase.isBlank() || !url.startsWith("$defaultBase/")) return
+        val token = runCatching { authTokenProvider().trim() }.getOrDefault("")
+        if (token.isNotEmpty()) reqBuilder.addHeader("X-AM-Auth-Token", token)
+    }
+
     private fun executeGet(url: String): String {
         val reqBuilder = Request.Builder().url(url).get().addHeader("Accept", "application/json")
         if (appAccessToken.isNotBlank()) {
             reqBuilder.addHeader("Authorization", "Bearer $appAccessToken")
         }
+        addSessionTokenForOwnedBackend(reqBuilder, url)
         httpClient.newCall(reqBuilder.build()).execute().use { resp ->
             val body = resp.body?.string().orEmpty()
             if (!resp.isSuccessful) {
@@ -352,6 +361,7 @@ class OpenJarvisRepository(
         if (appAccessToken.isNotBlank()) {
             reqBuilder.addHeader("Authorization", "Bearer $appAccessToken")
         }
+        addSessionTokenForOwnedBackend(reqBuilder, url)
         httpClient.newCall(reqBuilder.build()).execute().use { resp ->
             return resp.code to resp.body?.string().orEmpty()
         }

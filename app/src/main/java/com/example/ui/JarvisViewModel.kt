@@ -359,7 +359,10 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
     val securityModule = SecurityAuditModule(application)
     val pluginManager = PluginManager()
     val agentSystem = MultiAgentSystem()
-    val aiRepository = AiRepository(runtimeBackendUrlProvider = { resolveEffectiveBackendUrl() })
+    val aiRepository = AiRepository(
+        runtimeBackendUrlProvider = { resolveEffectiveBackendUrl() },
+        authTokenProvider = { authRepository.getSessionToken() }
+    )
     val liteRtLmManager = LiteRtLmManager(application)
     val youTubeRepository = YouTubeRepository(backendUrlProvider = { resolveEffectiveBackendUrl() })
     val remoteConfigSyncManager = AndroidRemoteConfigSyncManager(backendUrlProvider = { resolveEffectiveBackendUrl() })
@@ -918,7 +921,10 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
     val youTubeState: StateFlow<YouTubeMediaUiState> = _youTubeState.asStateFlow()
 
     // OpenJarvis Isolated Extension State
-    private val openJarvisRepository = OpenJarvisRepository()
+    private val openJarvisRepository = OpenJarvisRepository(
+        defaultBackendUrlProvider = { resolveEffectiveBackendUrl() },
+        authTokenProvider = { authRepository.getSessionToken() }
+    )
     private val _openJarvisSnapshot = MutableStateFlow(OpenJarvisUiSnapshot())
     val openJarvisSnapshot: StateFlow<OpenJarvisUiSnapshot> = _openJarvisSnapshot.asStateFlow()
 
