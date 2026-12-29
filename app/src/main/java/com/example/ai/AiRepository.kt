@@ -1931,6 +1931,7 @@ class AiRepository(
 
         return Request.Builder()
             .url(requestUrl)
+            .addAmAiSessionToken()
             .apply {
                 if (appAccessToken.isNotBlank()) {
                     addHeader("Authorization", "Bearer $appAccessToken")
