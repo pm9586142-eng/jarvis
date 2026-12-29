@@ -124,7 +124,9 @@ class FloatingAssistantService : Service() {
         // Render immediately so the orb appears without waiting for the next host emission
         overlayManager?.applySnapshot(FloatingAssistantBridge.snapshot.value)
         observeBridgeState()
-        return START_NOT_STICKY
+        // Let Android recreate the user-enabled orb after an unexpected process/service kill.
+        // Explicit ACTION_STOP and permission failures above remain NOT_STICKY.
+        return START_STICKY
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
