@@ -592,8 +592,6 @@ export function createApp(options = {}) {
       '/api/macros/*',
       '/api/sync',
       '/api/sync/*',
-      '/api/brain',
-      '/api/brain/*',
       '/api/openjarvis',
       '/api/openjarvis/*',
     ],
