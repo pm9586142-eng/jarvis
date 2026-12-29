@@ -91,14 +91,20 @@ class FloatingShortcutLifecycleTest {
         controller.startCommand(0, 2)
         assertTrue(FloatingAssistantBridge.snapshot.value.isServiceRunning)
 
-        // ACTION_STOP disables cleanly and stops service
-        controller.get().onStartCommand(
+        // Android may recreate a sticky foreground service with a null intent after a kill.
+        val restartResult = controller.get().onStartCommand(null, 0, 3)
+        assertEquals(android.app.Service.START_STICKY, restartResult)
+        assertTrue(FloatingAssistantBridge.snapshot.value.isServiceRunning)
+
+        // ACTION_STOP disables cleanly and stops service (and must not request sticky restart).
+        val stopResult = controller.get().onStartCommand(
             Intent(app, FloatingAssistantService::class.java).apply {
                 action = FloatingAssistantService.ACTION_STOP
             },
             0,
-            3
+            4
         )
+        assertEquals(android.app.Service.START_NOT_STICKY, stopResult)
         assertEquals(listOf(false), enabledCallbacks)
         assertFalse(FloatingAssistantBridge.snapshot.value.isServiceRunning)
 
