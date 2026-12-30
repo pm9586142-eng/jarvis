@@ -1,9 +1,12 @@
 import { WebSocketServer } from 'ws';
 
 /**
- * Gemini Live API WebSocket Proxy for real-time voice streaming and low-latency conversational interactions.
+ * AM AI Live Voice WebSocket Proxy.
+ * Never returns mocked AI text or fake audio chunks: handles heartbeat and
+ * barge-in interrupt signals, and reports honestly when no upstream real-time
+ * duplex voice session is attached so clients use /api/ai/chat + /api/tts (Laila).
  */
-export function setupGeminiLiveProxy(server, options = {}) {
+export function setupGeminiLiveProxy(server) {
   const wss = new WebSocketServer({ noServer: true });
 
   server.on('upgrade', (request, socket, head) => {
@@ -12,44 +15,71 @@ export function setupGeminiLiveProxy(server, options = {}) {
       wss.handleUpgrade(request, socket, head, (ws) => {
         wss.emit('connection', ws, request);
       });
-    } else {
-      // Do not destroy other upgrade handlers (like Vite HMR if any)
     }
   });
 
-  wss.on('connection', (ws, req) => {
-    console.log('[GeminiLiveProxy] Client connected to live voice stream proxy');
-    
+  wss.on('connection', (ws) => {
     ws.send(JSON.stringify({
       type: 'connection_established',
-      message: 'Connected to JARVIS Gemini Live API Proxy v2.0',
-      timestamp: new Date().toISOString()
+      mode: 'control_and_interrupt',
+      upstreamLiveConfigured: false,
+      recommendedPipeline: {
+        chat: '/api/ai/chat',
+        tts: '/api/tts',
+      },
+      message: 'Connected to AM AI Live Voice Control Proxy. Use /api/ai/chat and /api/tts for real responses and Laila voice playback.',
+      timestamp: new Date().toISOString(),
     }));
 
     ws.on('message', (message) => {
       try {
         const data = JSON.parse(message.toString());
-        console.log('[GeminiLiveProxy] Received message type:', data.type || 'unknown');
-        
-        // Echo / simulate real-time live voice/text response or forward to Gemini Live API
-        if (data.type === 'audio_chunk' || data.type === 'text_input') {
-          ws.send(JSON.stringify({
-            type: 'live_response',
-            text: `[Gemini Live AI Echo]: Acknowledged your live stream input. Systems operational.`,
-            audioChunkMock: true,
-            timestamp: new Date().toISOString()
-          }));
-        } else if (data.type === 'ping') {
-          ws.send(JSON.stringify({ type: 'pong', timestamp: new Date().toISOString() }));
-        }
-      } catch (err) {
-        console.error('[GeminiLiveProxy] Error parsing client message:', err);
-        ws.send(JSON.stringify({ type: 'error', error: 'Invalid JSON message' }));
-      }
-    });
+        const msgType = String(data?.type || '').toLowerCase();
 
-    ws.on('close', () => {
-      console.log('[GeminiLiveProxy] Client disconnected from live voice stream proxy');
+        if (msgType === 'ping') {
+          ws.send(JSON.stringify({ type: 'pong', timestamp: new Date().toISOString() }));
+          return;
+        }
+        if (msgType === 'barge_in' || msgType === 'interrupt' || msgType === 'stop') {
+          ws.send(JSON.stringify({
+            type: 'interrupted',
+            reason: 'user_barge_in',
+            timestamp: new Date().toISOString(),
+          }));
+          return;
+        }
+        if (msgType === 'session_init') {
+          ws.send(JSON.stringify({
+            type: 'session_status',
+            upstreamLiveConfigured: false,
+            fallbackPipeline: 'speech_recognition_plus_http_ai_plus_elevenlabs_laila',
+            timestamp: new Date().toISOString(),
+          }));
+          return;
+        }
+        if (msgType === 'audio_chunk' || msgType === 'text_input') {
+          ws.send(JSON.stringify({
+            type: 'proxy_unavailable',
+            code: 'UPSTREAM_LIVE_NOT_CONFIGURED',
+            error: 'Direct duplex Gemini Live streaming is not configured on this server. Route input through /api/ai/chat and /api/tts (Laila voice).',
+            timestamp: new Date().toISOString(),
+          }));
+          return;
+        }
+        ws.send(JSON.stringify({
+          type: 'error',
+          code: 'UNSUPPORTED_MESSAGE_TYPE',
+          error: `Unsupported live proxy message type '${msgType || 'unknown'}'.`,
+          timestamp: new Date().toISOString(),
+        }));
+      } catch {
+        ws.send(JSON.stringify({
+          type: 'error',
+          code: 'INVALID_JSON',
+          error: 'Invalid JSON message.',
+          timestamp: new Date().toISOString(),
+        }));
+      }
     });
   });
 

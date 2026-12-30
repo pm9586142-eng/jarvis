@@ -6,21 +6,28 @@ import {
   Cloud,
   CloudOff,
   Eye,
+  Mic,
+  MicOff,
+  Monitor,
+  MonitorOff,
   Pause,
   Play,
   PlugZap,
   RefreshCw,
   RotateCcw,
   ShieldAlert,
+  ShieldCheck,
   Smartphone,
   Square,
   Globe,
+  Wrench,
 } from 'lucide-react';
 import {
   buildWebAgentPlan,
   DomObservation,
   SharedAgentTaskRecord,
   verifyBrowserStep,
+  verifyRecipientMatch,
   WebAgentStep,
   WebLoopDetector,
 } from '../services/agent/sharedAgentContract.js';
@@ -29,11 +36,26 @@ import {
   ExtensionBridgeStatus,
 } from '../services/agent/extensionBridgeClient';
 import {
+  AgentTaskCheckpoint,
+  clearAgentCheckpoint,
+  loadAgentCheckpoint,
   loadLocalAgentTasks,
   mergeAgentTaskLists,
   pushAgentTaskToFirestore,
+  saveAgentCheckpoint,
   subscribeRemoteAgentTasks,
 } from '../services/agent/agentTaskSync';
+import {
+  LiveScreenShareHandle,
+  ScreenVisionFrame,
+  ScreenVisionMetrics,
+  startLiveScreenShare,
+} from '../services/agent/webScreenVision.js';
+import {
+  createWebToolRegistry,
+  WebToolDescriptor,
+  WebToolLogEntry,
+} from '../services/agent/webToolRegistry.js';
 
 const SAMPLE_PROMPTS = [
   'Open Wikipedia and search for autonomous agents',
@@ -41,6 +63,29 @@ const SAMPLE_PROMPTS = [
   'Scroll down',
   'YouTube kholo',
 ];
+
+const INITIAL_SCREEN_METRICS: ScreenVisionMetrics = {
+  streaming: false,
+  paused: false,
+  pausedSensitive: false,
+  lastPauseReason: null,
+  framesAccepted: 0,
+  framesDeduplicated: 0,
+  framesSkippedSensitive: 0,
+  lastFrameAtMs: 0,
+};
+
+interface BrowserSpeechRecognition {
+  lang: string;
+  interimResults: boolean;
+  continuous: boolean;
+  onresult: ((ev: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null;
+  onerror: ((ev: { error?: string }) => void) | null;
+  onend: (() => void) | null;
+  start: () => void;
+  stop: () => void;
+  abort: () => void;
+}
 
 export const WebAgentControlCenter: React.FC = () => {
   const [command, setCommand] = useState('');
@@ -62,14 +107,66 @@ export const WebAgentControlCenter: React.FC = () => {
   const [cloudSynced, setCloudSynced] = useState(false);
   const [pendingConfirmStep, setPendingConfirmStep] = useState<WebAgentStep | null>(null);
   const [confirmEditText, setConfirmEditText] = useState('');
+  const [confirmWarning, setConfirmWarning] = useState<string | null>(null);
+  const [checkpoint, setCheckpoint] = useState<AgentTaskCheckpoint | null>(() => loadAgentCheckpoint());
+
+  // Live Screen Vision (getDisplayMedia with pre-encode privacy gate)
+  const [screenMetrics, setScreenMetrics] = useState<ScreenVisionMetrics>(INITIAL_SCREEN_METRICS);
+  const [lastScreenFrame, setLastScreenFrame] = useState<ScreenVisionFrame | null>(null);
+  const [screenError, setScreenError] = useState<string | null>(null);
+  const screenHandleRef = useRef<LiveScreenShareHandle | null>(null);
+  const latestObsRef = useRef<DomObservation | null>(null);
+
+  // Voice Mode (Push-to-talk STT + instant barge-in)
+  const [voiceLang, setVoiceLang] = useState<'en-IN' | 'hi-IN'>('en-IN');
+  const [voiceListening, setVoiceListening] = useState(false);
+  const [voiceStatus, setVoiceStatus] = useState<string | null>(null);
+  const speechRecRef = useRef<BrowserSpeechRecognition | null>(null);
+
+  // Unified Tool Registry & MCP bridge state
+  const toolRegistryRef = useRef(createWebToolRegistry({ maxLogs: 60 }));
+  const [tools, setTools] = useState<WebToolDescriptor[]>(() => toolRegistryRef.current.listTools());
+  const [toolLogs, setToolLogs] = useState<WebToolLogEntry[]>([]);
+  const [mcpStatus, setMcpStatus] = useState<string>('Backend MCP not probed yet.');
 
   const stopRequestedRef = useRef(false);
   const pausedRef = useRef(false);
   const confirmResolverRef = useRef<((decision: { approved: boolean; editedText?: string }) => void) | null>(null);
 
+  useEffect(() => {
+    latestObsRef.current = observation;
+  }, [observation]);
+
   const refreshBridge = useCallback(async () => {
     const status = await extensionBridgeClient.getStatus();
     setExtStatus(status);
+  }, []);
+
+  const refreshMcpTools = useCallback(async () => {
+    try {
+      const resp = await fetch('/api/openjarvis/mcp/servers', { headers: { Accept: 'application/json' } });
+      if (!resp.ok) {
+        setMcpStatus(`MCP endpoint returned HTTP ${resp.status}.`);
+        return;
+      }
+      const data = await resp.json() as {
+        ok?: boolean;
+        servers?: Array<{ id: string; name: string; status: string; discoveredTools?: Array<{ name: string; description?: string }> }>;
+      };
+      const servers = Array.isArray(data?.servers) ? data.servers : [];
+      let totalDiscovered = 0;
+      for (const s of servers) {
+        totalDiscovered += toolRegistryRef.current.registerMcpTools(s.id, s.discoveredTools || []);
+      }
+      setTools(toolRegistryRef.current.listTools());
+      setMcpStatus(
+        servers.length === 0
+          ? 'No external MCP servers registered on backend.'
+          : `${servers.length} MCP server(s), ${totalDiscovered} tool(s) loaded (confirmation required).`
+      );
+    } catch {
+      setMcpStatus('Backend MCP unreachable in this environment.');
+    }
   }, []);
 
   useEffect(() => {
@@ -80,8 +177,84 @@ export const WebAgentControlCenter: React.FC = () => {
         setHistory((prev) => mergeAgentTaskLists(prev, remote));
       }
     });
-    return () => unsub();
+    return () => {
+      unsub();
+      screenHandleRef.current?.stop();
+      speechRecRef.current?.abort();
+    };
   }, [refreshBridge]);
+
+  const handleToggleScreenShare = async () => {
+    setScreenError(null);
+    if (screenHandleRef.current) {
+      screenHandleRef.current.stop();
+      screenHandleRef.current = null;
+      return;
+    }
+    try {
+      const handle = await startLiveScreenShare({
+        getContextMeta: () => ({
+          url: latestObsRef.current?.url || '',
+          title: latestObsRef.current?.title || '',
+          visibleText: latestObsRef.current?.visibleText || [],
+          hasPasswordInput: Boolean(latestObsRef.current?.hasOtpOrPasswordPrompt),
+        }),
+        onFrame: (frame) => setLastScreenFrame(frame),
+        onPrivacyPause: (reason) => setScreenError(`Privacy pause: ${reason}`),
+        onMetrics: (m) => setScreenMetrics(m),
+        onStopped: () => {
+          screenHandleRef.current = null;
+          setScreenMetrics((prev) => ({ ...prev, streaming: false, paused: false }));
+        },
+      });
+      screenHandleRef.current = handle;
+    } catch (err) {
+      setScreenError(err instanceof Error ? err.message : 'Screen share permission denied or unsupported.');
+    }
+  };
+
+  const handleVoiceBargeIn = () => {
+    try {
+      window.speechSynthesis?.cancel();
+    } catch {
+      // ignore speech cancellation errors
+    }
+    if (voiceListening) {
+      speechRecRef.current?.stop();
+      setVoiceListening(false);
+      setVoiceStatus('Listening stopped.');
+      return;
+    }
+    const win = window as unknown as {
+      SpeechRecognition?: new () => BrowserSpeechRecognition;
+      webkitSpeechRecognition?: new () => BrowserSpeechRecognition;
+    };
+    const Ctor = win.SpeechRecognition || win.webkitSpeechRecognition;
+    if (!Ctor) {
+      setVoiceStatus('Browser SpeechRecognition API is not supported here.');
+      return;
+    }
+    const rec = new Ctor();
+    rec.lang = voiceLang;
+    rec.interimResults = false;
+    rec.continuous = false;
+    rec.onresult = (ev) => {
+      const transcript = ev.results?.[0]?.[0]?.transcript?.trim() || '';
+      if (transcript) {
+        setCommand(transcript);
+        setVoiceStatus(`Heard: "${transcript}"`);
+      }
+    };
+    rec.onerror = (ev) => {
+      setVoiceListening(false);
+      setVoiceStatus(`Voice error: ${ev?.error || 'permission denied'}`);
+    };
+    rec.onend = () => setVoiceListening(false);
+    speechRecRef.current = rec;
+    setVoiceListening(true);
+    setVoiceStatus(`Listening (${voiceLang})...`);
+    rec.start();
+  };
 
   const handleObserve = useCallback(async () => {
     setResultSummary(null);
@@ -103,8 +276,12 @@ export const WebAgentControlCenter: React.FC = () => {
     refreshBridge();
   };
 
-  const requestUserConfirmation = (step: WebAgentStep): Promise<{ approved: boolean; editedText?: string }> => {
+  const requestUserConfirmation = (
+    step: WebAgentStep,
+    warning?: string | null
+  ): Promise<{ approved: boolean; editedText?: string }> => {
     setConfirmEditText(step.text || '');
+    setConfirmWarning(warning || null);
     setPendingConfirmStep(step);
     setTaskStatus('AWAITING_CONFIRMATION');
     return new Promise((resolve) => {
@@ -117,6 +294,7 @@ export const WebAgentControlCenter: React.FC = () => {
     confirmResolverRef.current = null;
     const edited = confirmEditText;
     setPendingConfirmStep(null);
+    setConfirmWarning(null);
     if (resolver) resolver({ approved, editedText: edited });
   };
 
@@ -200,10 +378,16 @@ export const WebAgentControlCenter: React.FC = () => {
         }
 
         let step = updatedSteps[i];
-        if (step.requiresConfirmation) {
-          updatedSteps[i] = { ...step, status: 'AWAITING_USER', detail: step.riskReason || 'Confirmation required.' };
+        const recipientCheck = verifyRecipientMatch(
+          step.targetLabel || '',
+          curObs?.visibleText?.slice(0, 3) || [],
+          step.type
+        );
+        if (step.requiresConfirmation || recipientCheck.requiresManualConfirmation) {
+          const confirmNote = recipientCheck.reason || step.riskReason || 'Confirmation required.';
+          updatedSteps[i] = { ...step, status: 'AWAITING_USER', detail: confirmNote };
           setSteps([...updatedSteps]);
-          const decision = await requestUserConfirmation(step);
+          const decision = await requestUserConfirmation(step, recipientCheck.reason);
           if (!decision.approved || stopRequestedRef.current) {
             updatedSteps[i] = { ...step, status: 'SKIPPED', detail: 'Denied by user.' };
             setSteps([...updatedSteps]);
@@ -229,7 +413,23 @@ export const WebAgentControlCenter: React.FC = () => {
         updatedSteps[i] = { ...step, status: 'RUNNING' };
         setSteps([...updatedSteps]);
 
-        const outcome = await extensionBridgeClient.executeAction(id, step, curTabId);
+        const toolName = `browser.${step.type.toLowerCase()}`;
+        const hasRegisteredTool = Boolean(toolRegistryRef.current.getTool(toolName));
+        const outcome = (hasRegisteredTool
+          ? await toolRegistryRef.current.executeTool({
+              toolName,
+              params: {
+                url: step.url,
+                targetLabel: step.targetLabel,
+                text: step.text,
+              },
+              confirmed: true,
+              handler: async () => (await extensionBridgeClient.executeAction(id, step, curTabId)) as unknown as Record<string, unknown>,
+            })
+          : await extensionBridgeClient.executeAction(id, step, curTabId)) as Awaited<
+          ReturnType<typeof extensionBridgeClient.executeAction>
+        >;
+        setToolLogs(toolRegistryRef.current.getLogs());
         if (outcome.tabId) {
           curTabId = outcome.tabId;
           setActiveTabId(outcome.tabId);
@@ -303,6 +503,24 @@ export const WebAgentControlCenter: React.FC = () => {
 
       setTaskStatus(finalStatus);
       setResultSummary(summary);
+      if (finalStatus === 'FAILED' || finalStatus === 'CANCELLED' || finalStatus === 'UNVERIFIED') {
+        const nextIdx = Math.max(0, updatedSteps.findIndex((s) => s.status !== 'VERIFIED'));
+        const cp: AgentTaskCheckpoint = {
+          taskId: id,
+          rawCommand: cleanCmd,
+          language: plan.language,
+          nextStepIndex: nextIdx,
+          steps: updatedSteps,
+          activeApp: curObs?.hostname || status.activeDomain || 'Browser Agent',
+          reason: summary,
+          savedAt: Date.now(),
+        };
+        saveAgentCheckpoint(cp);
+        setCheckpoint(cp);
+      } else {
+        clearAgentCheckpoint();
+        setCheckpoint(null);
+      }
       const saved = await pushAgentTaskToFirestore({
         id,
         rawCommand: cleanCmd,
@@ -324,9 +542,18 @@ export const WebAgentControlCenter: React.FC = () => {
     stopRequestedRef.current = true;
     pausedRef.current = false;
     resolveConfirmation(false);
+    screenHandleRef.current?.stop();
+    screenHandleRef.current = null;
+    try {
+      speechRecRef.current?.abort();
+      window.speechSynthesis?.cancel();
+    } catch {
+      // ignore cancellation errors
+    }
+    setVoiceListening(false);
     await extensionBridgeClient.emergencyStop();
     setTaskStatus('CANCELLED');
-    setResultSummary('Emergency stop triggered.');
+    setResultSummary('Emergency stop triggered (agent, live screen, and voice halted).');
   };
 
   const isRunning = ['OBSERVING', 'PLANNING', 'EXECUTING', 'VERIFYING', 'AWAITING_CONFIRMATION'].includes(taskStatus);
@@ -413,6 +640,27 @@ export const WebAgentControlCenter: React.FC = () => {
             placeholder="Command the Browser Agent in English, Hindi, or Hinglish..."
             className="flex-1 bg-[#040812] border border-slate-700 focus:border-cyan-400 rounded-xl px-3.5 py-2.5 text-xs text-slate-100 placeholder-slate-500 focus:outline-none"
           />
+          <button
+            type="button"
+            onClick={handleVoiceBargeIn}
+            title="Voice push-to-talk & instant barge-in"
+            className={`px-3 py-2.5 rounded-xl border font-mono-hud text-[10px] flex items-center justify-center gap-1.5 cursor-pointer ${
+              voiceListening
+                ? 'bg-rose-500/20 border-rose-400/70 text-rose-200 animate-pulse'
+                : 'bg-[#040812] border-slate-700 hover:border-cyan-400/60 text-cyan-200'
+            }`}
+          >
+            {voiceListening ? <MicOff className="w-3.5 h-3.5" /> : <Mic className="w-3.5 h-3.5" />}
+            <span>{voiceListening ? 'STOP MIC' : voiceLang}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setVoiceLang((prev) => (prev === 'en-IN' ? 'hi-IN' : 'en-IN'))}
+            title="Switch voice recognition language (English / Hindi)"
+            className="px-2.5 py-2.5 rounded-xl bg-[#040812] border border-slate-700 hover:border-cyan-400/50 font-mono-hud text-[10px] text-slate-300 cursor-pointer"
+          >
+            {voiceLang === 'en-IN' ? 'HI?' : 'EN?'}
+          </button>
           <button
             type="submit"
             disabled={!command.trim() || isRunning}
@@ -502,6 +750,11 @@ export const WebAgentControlCenter: React.FC = () => {
             </span>
           </div>
           <p className="text-xs text-slate-200">{pendingConfirmStep.description}</p>
+          {confirmWarning && (
+            <p className="text-[11px] text-rose-300 bg-rose-500/10 border border-rose-400/40 rounded-lg px-2.5 py-1.5">
+              {confirmWarning}
+            </p>
+          )}
           {pendingConfirmStep.text !== undefined && (
             <textarea
               rows={2}
@@ -613,6 +866,144 @@ export const WebAgentControlCenter: React.FC = () => {
                 </p>
               )}
             </div>
+          )}
+        </div>
+      </div>
+
+      {/* Live Screen Vision, Tool/MCP Registry & Permissions */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-3">
+        <div className="p-3.5 rounded-xl bg-[#040812] border border-slate-800 space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="font-mono-hud text-[11px] font-bold text-cyan-300 flex items-center gap-1.5">
+              <Monitor className="w-3.5 h-3.5" />
+              <span>LIVE SCREEN VISION</span>
+            </h3>
+            <button
+              type="button"
+              onClick={handleToggleScreenShare}
+              className={`px-2 py-1 rounded-md border font-mono-hud text-[9px] flex items-center gap-1 cursor-pointer ${
+                screenMetrics.streaming
+                  ? 'bg-rose-500/20 border-rose-400/60 text-rose-200'
+                  : 'bg-cyan-500/15 border-cyan-400/40 text-cyan-200'
+              }`}
+            >
+              {screenMetrics.streaming ? <MonitorOff className="w-3 h-3" /> : <Monitor className="w-3 h-3" />}
+              <span>{screenMetrics.streaming ? 'Stop Share' : 'Share Screen'}</span>
+            </button>
+          </div>
+          {screenMetrics.streaming && (
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => (screenMetrics.paused ? screenHandleRef.current?.resume() : screenHandleRef.current?.pause())}
+                className="px-2 py-1 rounded bg-slate-800 border border-slate-700 font-mono-hud text-[9px] text-slate-200 cursor-pointer"
+              >
+                {screenMetrics.paused ? 'Resume' : 'Pause'}
+              </button>
+              <span className="font-mono-hud text-[9px] text-slate-400">
+                OK: {screenMetrics.framesAccepted} • Skip: {screenMetrics.framesSkippedSensitive} • Dup: {screenMetrics.framesDeduplicated}
+              </span>
+            </div>
+          )}
+          {screenMetrics.pausedSensitive && (
+            <p className="text-[10px] text-amber-300 bg-amber-500/10 border border-amber-400/40 rounded px-2 py-1">
+              Privacy Guard paused capture before encoding: {screenMetrics.lastPauseReason || 'sensitive screen'}.
+            </p>
+          )}
+          {screenError && !screenMetrics.pausedSensitive && (
+            <p className="text-[10px] text-rose-300">{screenError}</p>
+          )}
+          {lastScreenFrame ? (
+            <img
+              src={lastScreenFrame.dataUrl}
+              alt="Privacy-gated live browser screen preview"
+              className="w-full h-24 object-cover rounded-lg border border-slate-800"
+            />
+          ) : (
+            <p className="text-[10px] text-slate-500">
+              Uses browser <code className="text-cyan-200">getDisplayMedia()</code> with pre-encode privacy gating for passwords, OTPs, banking, and messaging sites.
+            </p>
+          )}
+        </div>
+
+        <div className="p-3.5 rounded-xl bg-[#040812] border border-slate-800 space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="font-mono-hud text-[11px] font-bold text-emerald-300 flex items-center gap-1.5">
+              <Wrench className="w-3.5 h-3.5" />
+              <span>TOOLS &amp; MCP ({tools.length})</span>
+            </h3>
+            <button
+              type="button"
+              onClick={refreshMcpTools}
+              className="px-2 py-1 rounded-md bg-slate-900 border border-slate-700 font-mono-hud text-[9px] text-slate-200 cursor-pointer"
+            >
+              Sync MCP
+            </button>
+          </div>
+          <p className="text-[10px] text-slate-400">{mcpStatus}</p>
+          <div className="max-h-24 overflow-y-auto space-y-1">
+            {toolLogs.length === 0 ? (
+              <p className="text-[10px] text-slate-500">
+                Core tools: {tools.slice(0, 6).map((t) => t.name.replace('browser.', '')).join(', ')}...
+              </p>
+            ) : (
+              toolLogs.slice(0, 5).map((log) => (
+                <div key={log.id} className="text-[9px] font-mono-hud text-slate-300 flex items-center justify-between gap-2">
+                  <span className="truncate">{log.toolName}</span>
+                  <span className={log.status === 'OK' ? 'text-emerald-300' : 'text-amber-300'}>
+                    {log.status} • {log.durationMs}ms
+                  </span>
+                </div>
+              ))
+            )}
+          </div>
+        </div>
+
+        <div className="p-3.5 rounded-xl bg-[#040812] border border-slate-800 space-y-2">
+          <h3 className="font-mono-hud text-[11px] font-bold text-sky-300 flex items-center gap-1.5">
+            <ShieldCheck className="w-3.5 h-3.5" />
+            <span>PERMISSIONS &amp; RECOVERY</span>
+          </h3>
+          <div className="flex flex-wrap gap-1">
+            <span className="font-mono-hud text-[9px] px-1.5 py-0.5 rounded bg-slate-900 text-slate-300 border border-slate-800">
+              Domains: {extStatus.authorizedDomains.length}
+            </span>
+            <span className="font-mono-hud text-[9px] px-1.5 py-0.5 rounded bg-slate-900 text-slate-300 border border-slate-800">
+              Screen: {screenMetrics.streaming ? 'ON' : 'OFF'}
+            </span>
+            <span className="font-mono-hud text-[9px] px-1.5 py-0.5 rounded bg-slate-900 text-slate-300 border border-slate-800">
+              Voice: {voiceListening ? 'LIVE' : voiceLang}
+            </span>
+          </div>
+          {voiceStatus && <p className="text-[10px] text-cyan-200">{voiceStatus}</p>}
+          {checkpoint ? (
+            <div className="p-2 rounded-lg bg-amber-500/10 border border-amber-400/40 space-y-1">
+              <p className="text-[10px] text-amber-200 truncate">Checkpoint: {checkpoint.rawCommand}</p>
+              <div className="flex gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCommand(checkpoint.rawCommand);
+                    runTask(checkpoint.rawCommand);
+                  }}
+                  className="px-2 py-0.5 rounded bg-amber-400/20 border border-amber-400/50 font-mono-hud text-[9px] text-amber-200 cursor-pointer"
+                >
+                  Resume
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    clearAgentCheckpoint();
+                    setCheckpoint(null);
+                  }}
+                  className="px-2 py-0.5 rounded bg-slate-800 font-mono-hud text-[9px] text-slate-300 cursor-pointer"
+                >
+                  Clear
+                </button>
+              </div>
+            </div>
+          ) : (
+            <p className="text-[10px] text-slate-500">No interrupted task checkpoints stored.</p>
           )}
         </div>
       </div>

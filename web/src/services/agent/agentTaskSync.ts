@@ -20,6 +20,48 @@ import {
 } from './sharedAgentContract.js';
 
 const LOCAL_KEY = 'am_ai_web_agent_tasks_v1';
+const CHECKPOINT_KEY = 'am_ai_web_agent_checkpoint_v1';
+
+export interface AgentTaskCheckpoint {
+  taskId: string;
+  rawCommand: string;
+  language: string;
+  nextStepIndex: number;
+  steps: WebAgentStep[];
+  activeApp: string;
+  reason: string;
+  savedAt: number;
+}
+
+export function saveAgentCheckpoint(checkpoint: AgentTaskCheckpoint): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(CHECKPOINT_KEY, JSON.stringify(checkpoint));
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+export function loadAgentCheckpoint(): AgentTaskCheckpoint | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = window.localStorage.getItem(CHECKPOINT_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as AgentTaskCheckpoint;
+    return parsed?.taskId && Array.isArray(parsed.steps) ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+export function clearAgentCheckpoint(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.removeItem(CHECKPOINT_KEY);
+  } catch {
+    // ignore storage errors
+  }
+}
 
 export function loadLocalAgentTasks(): SharedAgentTaskRecord[] {
   if (typeof window === 'undefined') return [];

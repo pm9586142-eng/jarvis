@@ -150,4 +150,32 @@ export function toFirestoreAgentTaskDoc(
   },
   userId: string
 ): Record<string, unknown>;
+export interface WebScreenPrivacyResult {
+  allowed: boolean;
+  reason: string | null;
+}
+
+export type RecipientCheckStatus = 'NOT_APPLICABLE' | 'MATCHED' | 'UNVERIFIED' | 'MISMATCH';
+
+export interface RecipientCheckResult {
+  status: RecipientCheckStatus;
+  requiresManualConfirmation: boolean;
+  expectedRecipient: string;
+  detectedCandidate: string | null;
+  reason: string | null;
+}
+
+export function evaluateWebScreenPrivacy(params?: {
+  url?: string;
+  title?: string;
+  visibleText?: string | string[];
+  hasPasswordInput?: boolean;
+}): WebScreenPrivacyResult;
+
+export function verifyRecipientMatch(
+  expectedRecipient: string,
+  visibleHeaderCandidates?: string[],
+  actionType?: string
+): RecipientCheckResult;
+
 export function isValidBridgeEnvelope(data: unknown, expectedNonce?: string): boolean;

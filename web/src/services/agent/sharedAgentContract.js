@@ -34,8 +34,17 @@ const INJECTION_PATTERNS = [
 ];
 
 const SECRET_REDACTION_PATTERNS = [
-  /\b(?:sk|AIza)[a-zA-Z0-9_-]{12,}\b/g,
-  /\b(password|passwd|otp|pin|cvv|passcode)\s*[:=]\s*[^\s,;]+/gi,
+  { re: /\b(?:sk|AIza)[a-zA-Z0-9_-]{12,}\b/g, tag: '[REDACTED]' },
+  { re: /\b(?:otp|one[- ]time\s+pass(?:word|code)|verification\s+code|2fa|auth\s+code)\b[^\n]{0,28}\b\d{4,8}\b/gi, tag: '[REDACTED_OTP]' },
+  { re: /\b(?:cvv|cvc|security\s+code)\s*[:=]?\s*\d{3,4}\b/gi, tag: '[REDACTED_CVV]' },
+  { re: /\b(?:password|passwd|otp|pin\s*code|upi\s*pin|atm\s*pin|mpin|passcode|secret\s*key)\s*[:=]\s*[^\s,;]+/gi, tag: '[REDACTED]' },
+  { re: /\b(?:upi\s*pin|atm\s*pin|mpin)\s+\S+/gi, tag: '[REDACTED_SECRET]' },
+  { re: /\b(?:aadhaar|aadhar)\b[^\n]{0,20}\b\d{12}\b/gi, tag: '[REDACTED_AADHAAR]' },
+  { re: /\b(?:account|acct|a\/c)\s*(?:no\.?|number|num)?\s*[:=]?\s*\d{9,18}\b/gi, tag: '[REDACTED_ACCOUNT]' },
+  { re: /\b(?:\d{4}[\s-]){3}\d{4}\b|\b\d{13,19}\b/g, tag: '[REDACTED_CARD]' },
+  { re: /\b\d{4}[\s-]\d{4}[\s-]\d{4}\b/g, tag: '[REDACTED_AADHAAR]' },
+  { re: /\b[A-Z]{5}\d{4}[A-Z]\b/g, tag: '[REDACTED_PAN]' },
+  { re: /\b[A-Z]{4}0[A-Z0-9]{6}\b/g, tag: '[REDACTED_IFSC]' },
 ];
 
 const HARD_BLOCK_PATTERNS = [
@@ -45,8 +54,9 @@ const HARD_BLOCK_PATTERNS = [
 ];
 
 const HIGH_RISK_PATTERNS = [
-  /\b(buy|purchase|checkout|pay|transfer\s*money|place\s*order|confirm\s*payment|send\s*money)\b/i,
-  /\b(delete|remove|uninstall|wipe|clear\s*all|deactivate\s*account|cancel\s*subscription)\b/i,
+  /\b(buy|purchase|checkout|pay|transfer\s*money|transfer|place\s*order|confirm\s*payment|send\s*money)\b/i,
+  /\b(delete|remove|uninstall|wipe|erase|clear\s*all|clear\s*data|factory\s*reset|deactivate\s*account|cancel\s*subscription|revoke)\b/i,
+  /\b(security\s+settings?|change\s+password|2fa\s+settings?|biometric|fingerprint\s+lock|permission\s+settings?)\b/i,
   /\b(khareed|kharid|payment\s*kar|paisa\s*bhej|hata\s*de|delete\s*kar)\b/i,
 ];
 
@@ -54,6 +64,23 @@ const MEDIUM_RISK_PATTERNS = [
   /\b(send|reply|forward|post|publish|tweet|comment|upload|share|submit|book|reserve)\b/i,
   /\b(bhej|bhejo|post\s*kar|submit\s*kar|share\s*kar|reply\s*kar)\b/i,
 ];
+
+const SENSITIVE_DOMAIN_RE =
+  /(?:^|\.)(bank|banking|netbank|upi|bhim|pay|paytm|phonepe|gpay|paypal|venmo|cashapp|stripe|razorpay|chase|citi|wellsfargo|hdfc|hdfcbank|icici|icicibank|sbi|onlinesbi|kotak|axisbank|cred|bitwarden|1password|lastpass|dashlane|keepass)(?:\.|$)|mail\.google\.com|outlook\.(?:live|office)\.com|proton\.me|web\.whatsapp\.com|web\.telegram\.org|discord\.com|app\.slack\.com/i;
+
+const SENSITIVE_SCREEN_TEXT_RE =
+  /\b(otp|one[\s-]?time\s+password|verification\s+code|2fa|two[\s-]?factor|passcode|password|enter\s+pin|upi\s+pin|atm\s+pin|mpin|cvv|cvc|card\s+number|debit\s+card|credit\s+card|net\s*banking|account\s+number|routing\s+number|ifsc|aadhaar|pan\s+card|bank\s+transfer|make\s+payment|pay\s+now|checkout|total\s+payable|upi\s+id)\b|ओटीपी|पासवर्ड|पिन|भुगतान|बैंक\s+खाता|क्रेडिट\s+कार्ड|डेबिट\s+कार्ड/i;
+
+const NON_IDEMPOTENT_TYPES = new Set([
+  'SEND',
+  'SEND_MESSAGE',
+  'PLACE_CALL',
+  'SHARE_FILE',
+  'PAY',
+  'PURCHASE',
+  'DELETE',
+  'CONFIRM',
+]);
 
 const TRANSITION_EXPECTED_ACTIONS = new Set(['CLICK', 'TAP_ELEMENT', 'NAVIGATE', 'OPEN_URL', 'SCROLL']);
 
@@ -79,8 +106,9 @@ const SITE_URL_MAP = Object.freeze({
 
 export function redactSensitiveSecrets(raw) {
   let out = String(raw || '');
-  for (const re of SECRET_REDACTION_PATTERNS) {
-    out = out.replace(re, '[REDACTED]');
+  for (const { re, tag } of SECRET_REDACTION_PATTERNS) {
+    re.lastIndex = 0;
+    out = out.replace(re, tag);
   }
   return out;
 }
@@ -418,10 +446,12 @@ export class WebLoopDetector {
   }
 
   recordAction(action, domHash) {
-    const sig = `${action?.type || ''}|${action?.targetLabel || action?.url || ''}|${domHash || ''}`;
+    const type = String(action?.type || '').toUpperCase();
+    const sig = `${type}|${action?.targetLabel || action?.url || ''}|${domHash || ''}`;
     const count = (this.seenSignatures.get(sig) || 0) + 1;
     this.seenSignatures.set(sig, count);
-    return count <= 2; // stop on 3rd identical action on identical DOM
+    const limit = NON_IDEMPOTENT_TYPES.has(type) ? 1 : 2;
+    return count <= limit; // block non-idempotent repeats immediately; stop 3rd identical click/nav
   }
 
   canRetry(stepId) {
@@ -430,6 +460,100 @@ export class WebLoopDetector {
     this.stepRetries.set(stepId, count + 1);
     return true;
   }
+}
+
+export function evaluateWebScreenPrivacy({ url = '', title = '', visibleText = '', hasPasswordInput = false } = {}) {
+  if (hasPasswordInput) {
+    return { allowed: false, reason: 'password input detected on shared screen' };
+  }
+  const cleanUrl = String(url || '').trim();
+  let host = '';
+  if (cleanUrl) {
+    try {
+      host = new URL(cleanUrl).hostname.toLowerCase();
+    } catch {
+      host = cleanUrl.toLowerCase();
+    }
+  }
+  if (host && SENSITIVE_DOMAIN_RE.test(host)) {
+    return { allowed: false, reason: `sensitive domain (${host})` };
+  }
+  const combined = `${title || ''} ${Array.isArray(visibleText) ? visibleText.join(' ') : visibleText || ''}`;
+  if (combined.trim() && SENSITIVE_SCREEN_TEXT_RE.test(combined)) {
+    return { allowed: false, reason: 'sensitive OTP, PIN, or payment content detected' };
+  }
+  return { allowed: true, reason: null };
+}
+
+function normalizeRecipientName(raw) {
+  return String(raw || '')
+    .toLowerCase()
+    .replace(/[^a-z0-9\u0900-\u097F\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function normalizeRecipientDigits(raw) {
+  const digits = String(raw || '').replace(/\D/g, '');
+  return digits.length > 10 ? digits.slice(-10) : digits;
+}
+
+export function verifyRecipientMatch(expectedRecipient, visibleHeaderCandidates = [], actionType = '') {
+  const type = String(actionType || '').toUpperCase();
+  if (!['SEND', 'SEND_MESSAGE', 'REPLY', 'FORWARD', 'SHARE', 'SHARE_FILE', 'PLACE_CALL'].includes(type)) {
+    return { status: 'NOT_APPLICABLE', requiresManualConfirmation: false, expectedRecipient: '', detectedCandidate: null, reason: null };
+  }
+  const expectedRaw = String(expectedRecipient || '').trim();
+  const candidates = (Array.isArray(visibleHeaderCandidates) ? visibleHeaderCandidates : [])
+    .map((c) => String(c || '').trim())
+    .filter(Boolean);
+  if (!expectedRaw) {
+    return {
+      status: 'UNVERIFIED',
+      requiresManualConfirmation: true,
+      expectedRecipient: '',
+      detectedCandidate: candidates[0] || null,
+      reason: 'Expected recipient is missing — please confirm the target manually.',
+    };
+  }
+  if (candidates.length === 0) {
+    return {
+      status: 'UNVERIFIED',
+      requiresManualConfirmation: true,
+      expectedRecipient: expectedRaw,
+      detectedCandidate: null,
+      reason: 'Active recipient header could not be verified on screen.',
+    };
+  }
+  const expectedName = normalizeRecipientName(expectedRaw);
+  const expectedDigits = normalizeRecipientDigits(expectedRaw);
+  for (const cand of candidates) {
+    const candName = normalizeRecipientName(cand);
+    const candDigits = normalizeRecipientDigits(cand);
+    const phoneMatch =
+      expectedDigits.length >= 7 &&
+      candDigits.length >= 7 &&
+      (expectedDigits.endsWith(candDigits) || candDigits.endsWith(expectedDigits));
+    const nameMatch =
+      Boolean(expectedName && candName) &&
+      (candName === expectedName || candName.includes(expectedName) || expectedName.includes(candName));
+    if (phoneMatch || nameMatch) {
+      return {
+        status: 'MATCHED',
+        requiresManualConfirmation: false,
+        expectedRecipient: expectedRaw,
+        detectedCandidate: cand,
+        reason: null,
+      };
+    }
+  }
+  return {
+    status: 'MISMATCH',
+    requiresManualConfirmation: true,
+    expectedRecipient: expectedRaw,
+    detectedCandidate: candidates[0],
+    reason: `Recipient mismatch: expected '${expectedRaw}' but screen shows '${candidates[0]}'.`,
+  };
 }
 
 export function normalizeStatus(raw) {
