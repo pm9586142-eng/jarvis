@@ -1,6 +1,7 @@
 package com.example.agent.observation
 
 import android.content.Context
+import com.example.agent.live.SkydivePrivacyGuard
 import com.example.phone.ScreenMirrorService
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -41,10 +42,6 @@ data class LiveFrameMetrics(
  */
 object LiveFrameStreamer {
 
-    private val SENSITIVE_PACKAGE_HINTS = listOf(
-        "bank", "pay", "upi", "wallet", "auth", "authenticator", "password", "vault", "keypass", "bitwarden", "1password"
-    )
-
     private val _latestFrame = MutableStateFlow<LiveFrameSnapshot?>(null)
     val latestFrame: StateFlow<LiveFrameSnapshot?> = _latestFrame.asStateFlow()
 
@@ -64,19 +61,30 @@ object LiveFrameStreamer {
         _metrics.value = _metrics.value.copy(samplingMode = mode)
     }
 
-    fun updateActivePackageSensitivity(packageName: String, hasPasswordField: Boolean = false) {
-        val lower = packageName.lowercase()
-        val sensitive = hasPasswordField || SENSITIVE_PACKAGE_HINTS.any { lower.contains(it) }
+    fun updateActivePackageSensitivity(
+        packageName: String,
+        hasPasswordField: Boolean = false,
+        visibleText: String = ""
+    ) {
+        val sensitive = hasPasswordField ||
+            SkydivePrivacyGuard.isSensitivePackage(packageName) ||
+            SkydivePrivacyGuard.isSensitiveText(visibleText)
         activeSensitivePackage = sensitive
         _metrics.value = _metrics.value.copy(pausedSensitive = sensitive)
     }
 
+    fun isPausedSensitive(): Boolean = activeSensitivePackage
+
+    fun recordSensitiveFrameSkipped() {
+        _metrics.value = _metrics.value.copy(
+            framesSkippedSensitive = _metrics.value.framesSkippedSensitive + 1L,
+            pausedSensitive = true
+        )
+    }
+
     fun shouldCaptureNow(nowMs: Long = System.currentTimeMillis()): Boolean {
         if (activeSensitivePackage) {
-            _metrics.value = _metrics.value.copy(
-                framesSkippedSensitive = _metrics.value.framesSkippedSensitive + 1L,
-                pausedSensitive = true
-            )
+            recordSensitiveFrameSkipped()
             return false
         }
         val minInterval = _metrics.value.samplingMode.minIntervalMs

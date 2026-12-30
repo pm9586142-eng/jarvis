@@ -185,9 +185,13 @@ class ScreenMirrorService : Service() {
             var image: android.media.Image? = null
             try {
                 image = r.acquireLatestImage() ?: return@setOnImageAvailableListener
-                if (!com.example.agent.observation.LiveFrameStreamer.shouldCaptureNow(now) &&
-                    (now - lastFrameSentAtMs < MIN_FRAME_INTERVAL_MS || frameSink == null)
-                ) {
+                if (com.example.agent.observation.LiveFrameStreamer.isPausedSensitive()) {
+                    com.example.agent.observation.LiveFrameStreamer.recordSensitiveFrameSkipped()
+                    return@setOnImageAvailableListener
+                }
+                val streamerAllows = com.example.agent.observation.LiveFrameStreamer.shouldCaptureNow(now)
+                val sinkReady = frameSink != null && (now - lastFrameSentAtMs >= MIN_FRAME_INTERVAL_MS)
+                if (!streamerAllows && !sinkReady) {
                     return@setOnImageAvailableListener
                 }
                 val planes = image.planes

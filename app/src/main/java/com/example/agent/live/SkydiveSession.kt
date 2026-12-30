@@ -8,8 +8,12 @@ import android.view.*
 import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.*
 import com.example.BuildConfig
+import com.example.agent.core.AgentAction
+import com.example.agent.core.AgentActionType
+import com.example.agent.core.AgentRiskLevel
 import com.example.agent.core.PromptInjectionFence
 import com.example.agent.core.RiskClassifier
+import com.example.agent.planning.AgentRecoveryManager
 import com.example.phone.AMAccessibilityService
 import kotlinx.coroutines.*
 import okhttp3.*
@@ -24,7 +28,6 @@ import kotlin.coroutines.resume
 /** Live observe -> think -> act loop with an on-screen Stop / Allow overlay. */
 object SkydiveSession {
 private const val MAX_STEPS = 15
-private val RISKY = Regex("(?i)send|delete|remove|pay|buy|order|post|publish|call|transfer|submit|confirm|install|भेज|हटा")
 private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 private val http = OkHttpClient.Builder().callTimeout(45, TimeUnit.SECONDS).build()
 private var job: Job? = null
@@ -32,15 +35,22 @@ private var job: Job? = null
 fun stop() { job?.cancel() }
 
 /** Returns an error message, or null when the session started. */
-fun start(goal: String, sendScreenshot: Boolean, speak: (String) -> Unit): String? {
+fun start(
+    goal: String,
+    sendScreenshot: Boolean,
+    plannerOverride: (suspend (goal: String, pkg: String, screen: String, history: List<String>, image: String?) -> JSONObject)? = null,
+    speak: (String) -> Unit
+): String? {
     val service = AMAccessibilityService.current() ?: return "Accessibility Service ON kijiye."
-    if (BuildConfig.GEMINI_API_KEY.let { it.isBlank() || it.startsWith("MY_") }) return "GEMINI_API_KEY set nahi hai."
+    if (plannerOverride == null && BuildConfig.GEMINI_API_KEY.let { it.isBlank() || it.startsWith("MY_") }) {
+        return "GEMINI_API_KEY set nahi hai."
+    }
     RiskClassifier.detectHardBlockReason(goal)?.let { return "Blocked: $it" }
     stop()
     job = scope.launch {
         val ui = Overlay(service) { stop() }
         try {
-            run(service, ui, goal, sendScreenshot, speak)
+            run(service, ui, goal, sendScreenshot, speak, plannerOverride)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -52,11 +62,18 @@ fun start(goal: String, sendScreenshot: Boolean, speak: (String) -> Unit): Strin
     return null
 }
 
-private suspend fun run(s: AMAccessibilityService, ui: Overlay, goal: String, shot: Boolean, speak: (String) -> Unit) {
+private suspend fun run(
+    s: AMAccessibilityService,
+    ui: Overlay,
+    goal: String,
+    shot: Boolean,
+    speak: (String) -> Unit,
+    plannerOverride: (suspend (goal: String, pkg: String, screen: String, history: List<String>, image: String?) -> JSONObject)?
+) {
     val history = mutableListOf<String>()
     val asks = mutableListOf<String>()
     val inbox = mutableListOf<String>()
-    var steps = 0
+    val recovery = AgentRecoveryManager(maxSteps = MAX_STEPS, maxRetriesPerStep = 2)
     val mic = SkydiveMic(s, ui::status) { said ->
         val blocked = RiskClassifier.detectHardBlockReason(said)
         if (blocked != null) ui.status("Blocked: $blocked") else {
@@ -84,8 +101,7 @@ private suspend fun run(s: AMAccessibilityService, ui: Overlay, goal: String, sh
         if (goal.isNotBlank()) inbox += goal else pause("MIC dabakar kaam boliye.")
         while (true) {
             while (mic.listening) delay(200)
-            if (inbox.isNotEmpty()) { asks += inbox; inbox.clear(); steps = 0 }
-            if (steps++ >= MAX_STEPS) { pause("Step limit ho gayi. Aage kya karun?"); continue }
+            if (inbox.isNotEmpty()) { asks += inbox; inbox.clear(); recovery.reset() }
             ui.status("Dekh raha hoon…")
             val root = s.rootInActiveWindow
             val pkg = root?.packageName?.toString().orEmpty()
@@ -97,19 +113,23 @@ private suspend fun run(s: AMAccessibilityService, ui: Overlay, goal: String, sh
                 val label = listOfNotNull(n.text, n.contentDescription).joinToString(" ").take(80)
                 "$i|${n.className?.toString()?.substringAfterLast('.')}|$label|click=${n.isClickable}|edit=${n.isEditable}"
             }.joinToString("\n")
-            val sanitizedScreen = PromptInjectionFence.sanitizeUntrustedText(screen)
             val screenshotPolicy = SkydivePrivacyGuard.evaluateScreenshotPolicy(
                 packageName = pkg,
                 screenText = screen,
                 hasPasswordNode = hasPassword
             )
-            if (shot && !screenshotPolicy.allowed) {
-                ui.status("Screenshot skipped: ${screenshotPolicy.reason ?: "sensitive screen"}")
+            if (!screenshotPolicy.allowed) {
+                val reason = screenshotPolicy.reason ?: "sensitive screen"
+                pause("Privacy pause ($reason): screenshot aur screen text cloud ko nahi bheja gaya. Safe screen par jaakar MIC se 'continue' boliye.")
+                continue
             }
+            val sanitizedScreen = PromptInjectionFence.sanitizeUntrustedText(screen)
 
             val step = try {
-                val screenshot = if (shot && screenshotPolicy.allowed) capture(s) else null
-                think(asks.takeLast(6).joinToString(" | "), pkg, sanitizedScreen, history, screenshot)
+                val screenshot = if (shot) capture(s) else null
+                val goalText = asks.takeLast(6).joinToString(" | ")
+                plannerOverride?.invoke(goalText, pkg, sanitizedScreen, history, screenshot)
+                    ?: think(goalText, pkg, sanitizedScreen, history, screenshot)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -125,10 +145,39 @@ private suspend fun run(s: AMAccessibilityService, ui: Overlay, goal: String, sh
             val label = listOfNotNull(node?.text, node?.contentDescription).joinToString(" ")
             ui.status(say)
             if (action == "done" || action == "ask") { history += "$action: $say"; pause(say); continue }
+
+            val candidateAction = AgentAction(
+                id = "skydive_${history.size}",
+                type = when (action) {
+                    "tap" -> AgentActionType.TAP_ELEMENT
+                    "type" -> AgentActionType.TYPE_TEXT
+                    "scroll" -> AgentActionType.SCROLL
+                    "back" -> AgentActionType.NAVIGATE_BACK
+                    "home" -> AgentActionType.NAVIGATE_HOME
+                    "open" -> AgentActionType.OPEN_APP
+                    else -> AgentActionType.WAIT_FOR_SCREEN
+                },
+                description = say.ifBlank { action },
+                targetPackage = pkg,
+                targetLabel = label.ifBlank { text },
+                parameters = if (text.isNotBlank()) mapOf("text" to text) else emptyMap()
+            )
+            val riskLevel = RiskClassifier.classifyAction(candidateAction)
+            if (riskLevel == AgentRiskLevel.BLOCKED) {
+                history += "blocked $action '$label'"
+                pause("Safety block: $say")
+                continue
+            }
+            recovery.checkBudget(candidateAction)?.let { budgetReason ->
+                history += "budget stop: $budgetReason"
+                pause(budgetReason)
+                continue
+            }
+
             node?.let { ui.highlight(Rect().also(it::getBoundsInScreen)) }
             if (action == "point") { history += "pointed: $say"; pause(say); ui.highlight(null); continue }
             delay(700)
-            if (step.optBoolean("risky") || (action == "tap" && RISKY.containsMatchIn(label))) {
+            if (step.optBoolean("risky") || riskLevel == AgentRiskLevel.HIGH) {
                 if (!ui.confirm("Allow? $say [$label] $text")) {
                     ui.highlight(null)
                     history += "user denied $action '$label'"
@@ -146,7 +195,7 @@ private suspend fun run(s: AMAccessibilityService, ui: Overlay, goal: String, sh
 
             val ok = when (action) {
                 "tap" -> node != null && tap(s, ui, node)
-                "type" -> node != null && node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, Bundle().apply {
+                "type" -> node != null && !node.isPassword && node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, Bundle().apply {
                     putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text)
                 })
                 "scroll" -> s.swipe(if (text == "up") "down" else "up").ok
@@ -205,10 +254,18 @@ private fun open(s: AMAccessibilityService, name: String): Boolean {
 private suspend fun capture(s: AMAccessibilityService): String? = suspendCancellableCoroutine { c ->
     s.captureScreenshotBitmap { result ->
         val encoded = result.getOrNull()?.let { full ->
-            val small = Bitmap.createScaledBitmap(full, 720, 720 * full.height / full.width, true)
-            val out = ByteArrayOutputStream()
-            small.compress(Bitmap.CompressFormat.JPEG, 60, out)
-            Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
+            var small: Bitmap? = null
+            try {
+                if (full.width <= 0 || full.height <= 0) return@let null
+                val targetHeight = (720L * full.height / full.width).toInt().coerceAtLeast(1)
+                small = Bitmap.createScaledBitmap(full, 720, targetHeight, true)
+                val out = ByteArrayOutputStream()
+                small.compress(Bitmap.CompressFormat.JPEG, 60, out)
+                Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
+            } finally {
+                if (small != null && small !== full) small.recycle()
+                full.recycle()
+            }
         }
         if (c.isActive) c.resume(encoded)
     }

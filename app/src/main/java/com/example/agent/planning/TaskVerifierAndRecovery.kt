@@ -187,13 +187,21 @@ class AgentRecoveryManager(
         totalStepsRun = 0
     }
 
+    private val nonIdempotentActions = setOf(
+        AgentActionType.SEND_MESSAGE,
+        AgentActionType.PLACE_CALL,
+        AgentActionType.SHARE_FILE,
+        AgentActionType.CONFIRM
+    )
+
     fun checkBudget(action: AgentAction): String? {
         if (totalStepsRun >= maxSteps) {
             return "Reached safety step budget ($maxSteps steps). Stopped to prevent runaway actions."
         }
         val sig = "${action.type}:${action.targetPackage.orEmpty()}:${action.targetLabel.orEmpty()}:${action.parameters}"
         val count = seenSignatures.getOrDefault(sig, 0)
-        if (count >= 2 && action.type != AgentActionType.SCROLL && action.type != AgentActionType.WAIT_FOR_SCREEN) {
+        val limit = if (action.type in nonIdempotentActions) 1 else 2
+        if (count >= limit && action.type != AgentActionType.SCROLL && action.type != AgentActionType.WAIT_FOR_SCREEN) {
             return "Stopped duplicate action loop for \"${action.description}\"."
         }
         seenSignatures[sig] = count + 1

@@ -122,6 +122,32 @@ data class OpenJarvisRunOutcome(
     val citations: List<String> = emptyList()
 )
 
+data class OpenJarvisMcpTool(
+    val name: String,
+    val description: String = ""
+)
+
+data class OpenJarvisMcpServer(
+    val id: String,
+    val name: String,
+    val transport: String = "http",
+    val url: String = "",
+    val enabled: Boolean = true,
+    val status: String = "untested",
+    val allowedTools: List<String> = emptyList(),
+    val requireConfirmation: Boolean = true,
+    val discoveredTools: List<OpenJarvisMcpTool> = emptyList(),
+    val lastMessage: String = ""
+)
+
+data class OpenJarvisMcpInvokeResult(
+    val ok: Boolean,
+    val requiresConfirmation: Boolean = false,
+    val code: String? = null,
+    val resultJson: String? = null,
+    val error: String? = null
+)
+
 class OpenJarvisRepository(
     private val defaultBackendUrlProvider: () -> String = { normalizeBackendUrl(BuildConfig.BACKEND_URL) }
 ) {
@@ -330,6 +356,90 @@ class OpenJarvisRepository(
             }
         }
 
+    suspend fun listMcpServers(customServiceUrl: String = ""): Result<List<OpenJarvisMcpServer>> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val baseUrl = resolveEffectiveBaseUrl(customServiceUrl)
+                require(baseUrl.isNotBlank()) { "AM AI BACKEND_URL is not configured." }
+                val raw = executeGet("$baseUrl/api/openjarvis/mcp/servers")
+                val json = JSONObject(raw.ifBlank { "{}" })
+                parseMcpServers(json.optJSONArray("servers") ?: JSONArray())
+            }
+        }
+
+    suspend fun registerMcpServer(
+        name: String,
+        url: String,
+        allowedTools: List<String> = emptyList(),
+        requireConfirmation: Boolean = true,
+        customServiceUrl: String = ""
+    ): Result<OpenJarvisMcpServer> = withContext(Dispatchers.IO) {
+        runCatching {
+            val baseUrl = resolveEffectiveBaseUrl(customServiceUrl)
+            require(baseUrl.isNotBlank()) { "AM AI BACKEND_URL is not configured." }
+            val (validUrl, urlErr) = validateRemoteUrl(url)
+            require(validUrl) { urlErr }
+            val body = JSONObject().apply {
+                put("name", name.trim())
+                put("url", url.trim())
+                put("transport", "http")
+                put("requireConfirmation", requireConfirmation)
+                put("allowedTools", JSONArray(allowedTools.map { it.trim() }.filter { it.isNotEmpty() }))
+            }
+            val (code, raw) = executePost("$baseUrl/api/openjarvis/mcp/servers", body)
+            val json = JSONObject(raw.ifBlank { "{}" })
+            if (code !in 200..299 || !json.optBoolean("ok", false)) {
+                throw IllegalStateException(json.optString("error").ifBlank { "HTTP $code registering MCP server" })
+            }
+            parseMcpServer(json.getJSONObject("server"))
+        }
+    }
+
+    suspend fun removeMcpServer(serverId: String, customServiceUrl: String = ""): Result<Boolean> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val baseUrl = resolveEffectiveBaseUrl(customServiceUrl)
+                require(baseUrl.isNotBlank()) { "AM AI BACKEND_URL is not configured." }
+                val (code, raw) = executeDelete("$baseUrl/api/openjarvis/mcp/servers/${serverId.trim()}")
+                val json = JSONObject(raw.ifBlank { "{}" })
+                code in 200..299 && json.optBoolean("ok", false)
+            }
+        }
+
+    suspend fun discoverMcpTools(serverId: String, customServiceUrl: String = ""): Result<List<OpenJarvisMcpTool>> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val baseUrl = resolveEffectiveBaseUrl(customServiceUrl)
+                require(baseUrl.isNotBlank()) { "AM AI BACKEND_URL is not configured." }
+                val (code, raw) = executePost("$baseUrl/api/openjarvis/mcp/servers/${serverId.trim()}/discover", JSONObject())
+                val json = JSONObject(raw.ifBlank { "{}" })
+                if (code !in 200..299 || !json.optBoolean("ok", false)) {
+                    throw IllegalStateException(json.optString("error").ifBlank { "MCP discover failed (HTTP $code)" })
+                }
+                parseMcpTools(json.optJSONArray("tools") ?: JSONArray())
+            }
+        }
+
+    suspend fun invokeMcpTool(
+        serverId: String,
+        toolName: String,
+        arguments: JSONObject = JSONObject(),
+        confirmed: Boolean = false,
+        customServiceUrl: String = ""
+    ): Result<OpenJarvisMcpInvokeResult> = withContext(Dispatchers.IO) {
+        runCatching {
+            val baseUrl = resolveEffectiveBaseUrl(customServiceUrl)
+            require(baseUrl.isNotBlank()) { "AM AI BACKEND_URL is not configured." }
+            val body = JSONObject().apply {
+                put("toolName", toolName.trim())
+                put("arguments", arguments)
+                put("confirmed", confirmed)
+            }
+            val (code, raw) = executePost("$baseUrl/api/openjarvis/mcp/servers/${serverId.trim()}/invoke", body)
+            parseMcpInvokeResult(code, JSONObject(raw.ifBlank { "{}" }))
+        }
+    }
+
     private fun executeGet(url: String): String {
         val reqBuilder = Request.Builder().url(url).get().addHeader("Accept", "application/json")
         if (appAccessToken.isNotBlank()) {
@@ -348,6 +458,19 @@ class OpenJarvisRepository(
         val reqBuilder = Request.Builder()
             .url(url)
             .post(payload.toString().toRequestBody(jsonMediaType))
+            .addHeader("Accept", "application/json")
+        if (appAccessToken.isNotBlank()) {
+            reqBuilder.addHeader("Authorization", "Bearer $appAccessToken")
+        }
+        httpClient.newCall(reqBuilder.build()).execute().use { resp ->
+            return resp.code to resp.body?.string().orEmpty()
+        }
+    }
+
+    private fun executeDelete(url: String): Pair<Int, String> {
+        val reqBuilder = Request.Builder()
+            .url(url)
+            .delete()
             .addHeader("Accept", "application/json")
         if (appAccessToken.isNotBlank()) {
             reqBuilder.addHeader("Authorization", "Bearer $appAccessToken")
@@ -563,6 +686,62 @@ class OpenJarvisRepository(
                 existingAiPreserved = true,
                 cpuCores = hw?.optInt("cpuCores", 0) ?: 0,
                 totalRamGb = hw?.optDouble("totalRamGb", 0.0) ?: 0.0
+            )
+        }
+
+        fun parseMcpTools(arr: JSONArray): List<OpenJarvisMcpTool> = buildList {
+            for (i in 0 until arr.length()) {
+                val t = arr.optJSONObject(i) ?: continue
+                val name = t.optString("name").trim()
+                if (name.isNotEmpty()) {
+                    add(OpenJarvisMcpTool(name = name, description = t.optString("description")))
+                }
+            }
+        }
+
+        fun parseMcpServer(obj: JSONObject): OpenJarvisMcpServer {
+            val allowArr = obj.optJSONArray("allowedTools") ?: JSONArray()
+            val allowed = buildList {
+                for (i in 0 until allowArr.length()) {
+                    val tool = allowArr.optString(i).trim()
+                    if (tool.isNotEmpty()) add(tool)
+                }
+            }
+            return OpenJarvisMcpServer(
+                id = obj.optString("id"),
+                name = obj.optString("name"),
+                transport = obj.optString("transport", "http"),
+                url = obj.optString("url"),
+                enabled = obj.optBoolean("enabled", true),
+                status = obj.optString("status", "untested"),
+                allowedTools = allowed,
+                requireConfirmation = obj.optBoolean("requireConfirmation", true),
+                discoveredTools = parseMcpTools(obj.optJSONArray("discoveredTools") ?: JSONArray()),
+                lastMessage = obj.optString("lastMessage")
+            )
+        }
+
+        fun parseMcpServers(arr: JSONArray): List<OpenJarvisMcpServer> = buildList {
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                add(parseMcpServer(obj))
+            }
+        }
+
+        fun parseMcpInvokeResult(httpCode: Int, json: JSONObject): OpenJarvisMcpInvokeResult {
+            val requiresConfirm = httpCode == 409 || json.optBoolean("requiresConfirmation", false)
+            val ok = httpCode in 200..299 && json.optBoolean("ok", false)
+            val resultRaw = if (json.has("result") && !json.isNull("result")) {
+                json.opt("result")?.toString()
+            } else {
+                null
+            }
+            return OpenJarvisMcpInvokeResult(
+                ok = ok,
+                requiresConfirmation = requiresConfirm,
+                code = json.optString("code").takeIf { it.isNotBlank() },
+                resultJson = resultRaw,
+                error = json.optString("error").takeIf { it.isNotBlank() }
             )
         }
     }

@@ -35,6 +35,17 @@ data class ToolValidationResult(
     val errors: List<String> = emptyList()
 )
 
+data class ExternalMcpToolDescriptor(
+    val serverId: String,
+    val name: String,
+    val description: String = "",
+    val baseRisk: AgentRiskLevel = AgentRiskLevel.HIGH,
+    val requiresConfirmation: Boolean = true
+) {
+    val qualifiedName: String
+        get() = "mcp:${serverId.trim()}:${name.trim()}"
+}
+
 /**
  * Central typed tool registry wrapping AM AI's supported Android actions.
  * Prevents AI planners from inventing unauthorized or malformed tool calls.
@@ -207,6 +218,7 @@ object AgentToolRegistry {
     private val specByName = specs.associateBy { it.name.lowercase() }
     private val statsLock = Any()
     private val usageStatsMap = mutableMapOf<String, ToolUsageStats>()
+    private val externalMcpTools = linkedMapOf<String, ExternalMcpToolDescriptor>()
 
     fun specFor(type: AgentActionType): AgentToolSpec? = specByType[type]
 
@@ -264,9 +276,46 @@ object AgentToolRegistry {
         return ToolValidationResult(valid = errors.isEmpty(), errors = errors)
     }
 
-    fun schemaPromptSummary(): String = specs.joinToString("\n") { spec ->
-        val req = if (spec.requiredParams.isEmpty()) "none" else spec.requiredParams.joinToString(", ")
-        "- ${spec.name} (cat=${spec.category}, risk=${spec.baseRisk.name}, required=[$req]): ${spec.description}"
+    fun registerExternalMcpTools(serverId: String, tools: List<ExternalMcpToolDescriptor>) {
+        val cleanServer = serverId.trim()
+        if (cleanServer.isEmpty()) return
+        synchronized(statsLock) {
+            externalMcpTools.entries.removeAll { it.value.serverId == cleanServer }
+            tools.forEach { tool ->
+                val cleanName = tool.name.trim()
+                if (cleanName.isNotEmpty()) {
+                    val safeTool = tool.copy(
+                        serverId = cleanServer,
+                        name = cleanName,
+                        requiresConfirmation = true // Enforce explicit confirmation for external MCP calls
+                    )
+                    externalMcpTools[safeTool.qualifiedName] = safeTool
+                }
+            }
+        }
+    }
+
+    fun listExternalMcpTools(): List<ExternalMcpToolDescriptor> = synchronized(statsLock) {
+        externalMcpTools.values.toList()
+    }
+
+    fun clearExternalMcpTools() {
+        synchronized(statsLock) {
+            externalMcpTools.clear()
+        }
+    }
+
+    fun schemaPromptSummary(): String {
+        val core = specs.joinToString("\n") { spec ->
+            val req = if (spec.requiredParams.isEmpty()) "none" else spec.requiredParams.joinToString(", ")
+            "- ${spec.name} (cat=${spec.category}, risk=${spec.baseRisk.name}, required=[$req]): ${spec.description}"
+        }
+        val mcp = listExternalMcpTools()
+        if (mcp.isEmpty()) return core
+        val mcpSummary = mcp.joinToString("\n") { tool ->
+            "- ${tool.qualifiedName} (cat=MCP External, risk=${tool.baseRisk.name}, confirm=required): ${tool.description}"
+        }
+        return "$core\n$mcpSummary"
     }
 
     fun screenContextBrief(context: ScreenContext?): String {

@@ -79,9 +79,27 @@ object SkydivePrivacyGuard {
         "(?i)(?:^|\\.)(whatsapp|telegram|signal|messenger|messaging|messages|sms|mms|chat|gmail|outlook|protonmail|mail|discord|slack|viber|snapchat)(?:\\.|$)"
     )
 
+    private val AUTH_OR_VAULT_REGEX = Regex(
+        "(?i)(?:^|\\.)(auth|authenticator|password|vault|keypass|keepass|bitwarden|1password|lastpass|dashlane)(?:\\.|$)|authenticator|bitwarden|1password|keypass|keepass|lastpass|dashlane"
+    )
+
     private val SENSITIVE_CONTENT_REGEX = Regex(
         "(?i)\\b(otp|one[\\s-]?time\\s+password|verification\\s+code|2fa|two[\\s-]?factor|passcode|password|enter\\s+pin|upi\\s+pin|atm\\s+pin|mpin|cvv|cvc|card\\s+number|debit\\s+card|credit\\s+card|expiry\\s+date|net\\s*banking|account\\s+number|routing\\s+number|ifsc|aadhaar|pan\\s+card|bank\\s+transfer|make\\s+payment|pay\\s+now|checkout|total\\s+payable|upi\\s+id)\\b|ओटीपी|पासवर्ड|पिन|भुगतान|बैंक\\s+खाता|क्रेडिट\\s+कार्ड|डेबिट\\s+कार्ड"
     )
+
+    /** Single shared check used by both Skydive and LiveFrameStreamer. */
+    fun isSensitivePackage(packageName: String): Boolean {
+        val pkg = packageName.trim().lowercase()
+        if (pkg.isEmpty()) return false
+        return pkg in BANKING_EXACT_PACKAGES ||
+            BANKING_PACKAGE_REGEX.containsMatchIn(pkg) ||
+            pkg in MESSAGING_EXACT_PACKAGES ||
+            MESSAGING_PACKAGE_REGEX.containsMatchIn(pkg) ||
+            AUTH_OR_VAULT_REGEX.containsMatchIn(pkg)
+    }
+
+    fun isSensitiveText(screenText: String): Boolean =
+        screenText.isNotBlank() && SENSITIVE_CONTENT_REGEX.containsMatchIn(screenText)
 
     fun evaluateScreenshotPolicy(
         packageName: String,
@@ -98,6 +116,9 @@ object SkydivePrivacyGuard {
             }
             if (pkg in MESSAGING_EXACT_PACKAGES || MESSAGING_PACKAGE_REGEX.containsMatchIn(pkg)) {
                 return ScreenshotPolicyResult(false, "messaging or email app")
+            }
+            if (AUTH_OR_VAULT_REGEX.containsMatchIn(pkg)) {
+                return ScreenshotPolicyResult(false, "authenticator or password manager app")
             }
         }
         if (SENSITIVE_CONTENT_REGEX.containsMatchIn(screenText)) {
