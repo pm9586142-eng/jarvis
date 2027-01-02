@@ -488,7 +488,7 @@ export function evaluateWebScreenPrivacy({ url = '', title = '', visibleText = '
 function normalizeRecipientName(raw) {
   return String(raw || '')
     .toLowerCase()
-    .replace(/[^a-z0-9\u0900-\u097F\s]/g, ' ')
+    .replace(/[^\p{L}\p{N}\p{M}\s]/gu, ' ')
     .replace(/\s+/g, ' ')
     .trim();
 }
