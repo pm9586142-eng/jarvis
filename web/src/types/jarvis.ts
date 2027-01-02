@@ -27,6 +27,7 @@ export type ScreenId =
   | 'phone_bridge'
   | 'messages'
   | 'decision_center'
+  | 'freefall'
   | 'profile'
   | 'settings';
 

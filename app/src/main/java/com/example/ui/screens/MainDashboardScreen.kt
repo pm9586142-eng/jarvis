@@ -630,6 +630,12 @@ fun MainDashboardScreen(viewModel: JarvisViewModel) {
                                 modifier = Modifier.widthIn(max = 680.dp)
                             )
 
+                            // 5c. Dedicated Freefall Live Guidance Module Card
+                            com.example.ui.components.FreefallHomeCard(
+                                onOpenFreefall = { viewModel.navigateTo(ScreenDestination.FREEFALL) },
+                                modifier = Modifier.widthIn(max = 680.dp)
+                            )
+
                             // 6. Slim Live Telemetry Strip
                             HomeSystemStatusStrip(
                                 isConnected = telemetry.isConnected,
@@ -1390,6 +1396,9 @@ private fun ClassicDashboardLayout(
                                 },
                                 onSaveActions = { updated -> viewModel.updateQuickActions(updated) },
                                 onResetDefaults = { viewModel.resetQuickActions() }
+                            )
+                            com.example.ui.components.FreefallHomeCard(
+                                onOpenFreefall = { viewModel.navigateTo(ScreenDestination.FREEFALL) }
                             )
                             if (classicActionToast != null) {
                                 Row(

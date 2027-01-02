@@ -5,15 +5,22 @@ import android.content.Context
 import android.content.SharedPreferences
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
 import android.util.Base64
 import androidx.core.content.ContextCompat
 import com.example.data.db.SecurityLogEntity
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import java.security.KeyStore
 import java.security.MessageDigest
 import java.security.SecureRandom
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
 import javax.crypto.SecretKeyFactory
+import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.PBEKeySpec
 
 data class VulnerabilityCheck(
@@ -52,19 +59,65 @@ class SecurityAuditModule(private val context: Context) {
     private val _securityReport = MutableStateFlow(generateInitialReport())
     val securityReport: StateFlow<SecurityReport> = _securityReport.asStateFlow()
 
+    private fun getOrCreateKeystoreKey(): SecretKey? = runCatching {
+        val ks = KeyStore.getInstance(KEYSTORE_PROVIDER).apply { load(null) }
+        val existing = ks.getKey(KEYSTORE_ALIAS, null) as? SecretKey
+        if (existing != null) return@runCatching existing
+        val gen = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, KEYSTORE_PROVIDER)
+        gen.init(
+            KeyGenParameterSpec.Builder(
+                KEYSTORE_ALIAS,
+                KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT
+            )
+                .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                .setKeySize(256)
+                .build()
+        )
+        gen.generateKey()
+    }.getOrNull()
+
+    private fun wrapSecret(raw: ByteArray): Pair<String, Boolean> {
+        val key = getOrCreateKeystoreKey() ?: return Base64.encodeToString(raw, Base64.NO_WRAP) to false
+        return runCatching {
+            val cipher = Cipher.getInstance(AES_GCM_TRANSFORMATION)
+            cipher.init(Cipher.ENCRYPT_MODE, key)
+            val iv = cipher.iv
+            val ciphertext = cipher.doFinal(raw)
+            val payload = Base64.encodeToString(iv, Base64.NO_WRAP) + ":" +
+                Base64.encodeToString(ciphertext, Base64.NO_WRAP)
+            payload to true
+        }.getOrElse {
+            Base64.encodeToString(raw, Base64.NO_WRAP) to false
+        }
+    }
+
+    private fun unwrapSecret(encoded: String, isWrapped: Boolean): ByteArray? = runCatching {
+        if (!isWrapped || !encoded.contains(':')) {
+            return@runCatching Base64.decode(encoded, Base64.NO_WRAP)
+        }
+        val key = getOrCreateKeystoreKey() ?: return@runCatching null
+        val (ivB64, ctB64) = encoded.split(':', limit = 2)
+        val iv = Base64.decode(ivB64, Base64.NO_WRAP)
+        val ciphertext = Base64.decode(ctB64, Base64.NO_WRAP)
+        val cipher = Cipher.getInstance(AES_GCM_TRANSFORMATION)
+        cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(GCM_TAG_BITS, iv))
+        cipher.doFinal(ciphertext)
+    }.getOrNull()
+
+    private fun isKeystoreWrapped(): Boolean = prefs.getBoolean(KEY_PIN_KEYSTORE_WRAPPED, false)
+
     private fun loadSalt(): ByteArray {
         val encoded = prefs.getString(KEY_PIN_SALT, null)
         if (!encoded.isNullOrBlank()) {
-            runCatching { return Base64.decode(encoded, Base64.NO_WRAP) }
+            unwrapSecret(encoded, isKeystoreWrapped())?.takeIf { it.isNotEmpty() }?.let { return it }
         }
         return ByteArray(SALT_BYTES).also { SecureRandom().nextBytes(it) }
     }
 
     private fun loadHash(): ByteArray? {
         val encoded = prefs.getString(KEY_PIN_HASH, null) ?: return null
-        return runCatching { Base64.decode(encoded, Base64.NO_WRAP) }
-            .getOrNull()
-            ?.takeIf { it.isNotEmpty() }
+        return unwrapSecret(encoded, isKeystoreWrapped())?.takeIf { it.isNotEmpty() }
     }
 
     private fun hashPinPbkdf2(pin: String, salt: ByteArray): ByteArray {
@@ -84,9 +137,15 @@ class SecurityAuditModule(private val context: Context) {
     }
 
     private fun persistPinState(salt: ByteArray, hash: ByteArray, enabled: Boolean, algo: String = ALGO_PBKDF2) {
+        val (encodedSalt, saltWrapped) = wrapSecret(salt)
+        val (encodedHash, hashWrapped) = wrapSecret(hash)
+        val bothWrapped = saltWrapped && hashWrapped
+        val finalSalt = if (bothWrapped) encodedSalt else Base64.encodeToString(salt, Base64.NO_WRAP)
+        val finalHash = if (bothWrapped) encodedHash else Base64.encodeToString(hash, Base64.NO_WRAP)
         prefs.edit()
-            .putString(KEY_PIN_SALT, Base64.encodeToString(salt, Base64.NO_WRAP))
-            .putString(KEY_PIN_HASH, Base64.encodeToString(hash, Base64.NO_WRAP))
+            .putString(KEY_PIN_SALT, finalSalt)
+            .putString(KEY_PIN_HASH, finalHash)
+            .putBoolean(KEY_PIN_KEYSTORE_WRAPPED, bothWrapped)
             .putString(KEY_PIN_ALGO, algo)
             .putBoolean(KEY_PIN_PROTECTED, enabled)
             .apply()
@@ -208,6 +267,7 @@ class SecurityAuditModule(private val context: Context) {
             VulnerabilityCheck(
                 title = "Salted PIN Access Gate",
                 description = when {
+                    _isPinProtected.value && pinHash != null && isKeystoreWrapped() -> "Keystore AES-GCM wrapped PBKDF2-HMAC-SHA256 PIN gate engaged"
                     _isPinProtected.value && pinHash != null -> "Persistent salted PBKDF2-HMAC-SHA256 PIN gate engaged"
                     _isPinProtected.value -> "PIN protection enabled — awaiting custom PIN setup"
                     else -> "Optional PIN protection standby"
@@ -276,6 +336,7 @@ class SecurityAuditModule(private val context: Context) {
             .remove(KEY_PIN_SALT)
             .remove(KEY_PIN_HASH)
             .remove(KEY_PIN_ALGO)
+            .remove(KEY_PIN_KEYSTORE_WRAPPED)
             .putBoolean(KEY_PIN_PROTECTED, false)
             .apply()
     }
@@ -304,8 +365,13 @@ class SecurityAuditModule(private val context: Context) {
         private const val KEY_PIN_SALT = "pin_salt_b64"
         private const val KEY_PIN_HASH = "pin_hash_b64"
         private const val KEY_PIN_ALGO = "pin_algo"
+        private const val KEY_PIN_KEYSTORE_WRAPPED = "pin_keystore_wrapped"
         private const val KEY_PIN_PROTECTED = "pin_protected"
         private const val KEY_LOCKDOWN_ACTIVE = "lockdown_active"
+        private const val KEYSTORE_PROVIDER = "AndroidKeyStore"
+        private const val KEYSTORE_ALIAS = "am_ai_pin_vault_key_v1"
+        private const val AES_GCM_TRANSFORMATION = "AES/GCM/NoPadding"
+        private const val GCM_TAG_BITS = 128
         private const val ALGO_PBKDF2 = "pbkdf2_hmac_sha256"
         private const val ALGO_LEGACY_SHA256 = "sha256_salted"
         private const val SALT_BYTES = 16

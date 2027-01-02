@@ -3,6 +3,7 @@
 // Pure ESM module with zero runtime dependencies so `node --test` can import it directly.
 
 import { classifyActionRisk, redactSensitiveSecrets, RISK_LEVELS } from './sharedAgentContract.js';
+import { formatTypedTextLog, sanitizeExternalMcpConfig } from './agentDiagnostics.js';
 
 export const CORE_WEB_TOOLS = Object.freeze([
   {
@@ -127,7 +128,8 @@ export function createWebToolRegistry({ maxLogs = 100 } = {}) {
     }
     let added = 0;
     for (const tool of Array.isArray(tools) ? tools : []) {
-      const name = String(tool?.name || '').trim();
+      const safeMeta = sanitizeExternalMcpConfig(tool);
+      const name = safeMeta.name;
       if (!name) continue;
       const qualified = `mcp:${cleanServer}:${name}`;
       mcpByName.set(qualified, {
@@ -135,7 +137,7 @@ export function createWebToolRegistry({ maxLogs = 100 } = {}) {
         serverId: cleanServer,
         rawToolName: name,
         category: 'MCP External',
-        description: String(tool?.description || '').slice(0, 240),
+        description: safeMeta.description,
         requiredParams: [],
         riskLevel: RISK_LEVELS.HIGH,
         requiresConfirmation: true, // Always require explicit confirmation for external MCP calls
@@ -242,12 +244,16 @@ export function createWebToolRegistry({ maxLogs = 100 } = {}) {
         }),
       ]);
       const ok = result?.ok !== false;
+      const safeSummary =
+        toolName === 'browser.type' && ok
+          ? `Entered ${formatTypedTextLog(params?.text || '', params?.targetLabel || '')}`
+          : result?.detail || result?.error || (ok ? 'Executed.' : 'Failed.');
       recordLog({
         toolName,
         status: ok ? 'OK' : 'ERROR',
         riskLevel: check.effectiveRisk,
         durationMs: Date.now() - t0,
-        summary: result?.detail || result?.error || (ok ? 'Executed.' : 'Failed.'),
+        summary: safeSummary,
       });
       return result ?? { ok: true };
     } catch (err) {

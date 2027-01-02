@@ -220,6 +220,9 @@ const MessagesWorkspaceView = React.lazy(() =>
   import('./views/MessagesWorkspaceView').then((m) => ({ default: m.MessagesWorkspaceView }))
 );
 import { AutomationView } from './views/AutomationView';
+const FreefallView = React.lazy(() =>
+  import('./views/FreefallView').then((m) => ({ default: m.FreefallView }))
+);
 import { ChatView, PendingChatAttachment } from './views/ChatView';
 import { DashboardView, SignatureProtocolId } from './views/DashboardView';
 import { InsightsView } from './views/InsightsView';
@@ -314,6 +317,10 @@ const SCREEN_META: Record<Exclude<ScreenId, 'opening'>, { title: string; subtitl
     title: 'DECISION CENTER',
     subtitle: 'Gemini Decision 1 — Fast Calibrated Yes/No Checks, Categorization & Rubric Scoring',
   },
+  freefall: {
+    title: 'FREEFALL WORKSPACE',
+    subtitle: 'Guide-First Live Guidance • Privacy-Gated Vision • Scoped Notes & Local Export',
+  },
   profile: {
     title: 'USER INFO • PROFILE',
     subtitle: 'Display Name, Email, Joined Date, Linked Accounts & Security',
@@ -346,6 +353,7 @@ const VALID_SCREENS = new Set<ScreenId>([
   'phone_bridge',
   'messages',
   'decision_center',
+  'freefall',
   'profile',
   'settings',
 ]);
@@ -6013,6 +6021,12 @@ export const App: React.FC = () => {
                   );
                 }}
               />
+            </Suspense>
+          )}
+
+          {activeScreen === 'freefall' && (
+            <Suspense fallback={<div className="p-6 text-xs font-mono-hud text-cyan-300">Loading Freefall Workspace...</div>}>
+              <FreefallView onBackToDashboard={() => navigateTo('dashboard', { navKey: 'home' })} />
             </Suspense>
           )}
 

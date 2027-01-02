@@ -176,6 +176,7 @@ enum class ScreenDestination {
     VOICE_HUD,
     MULTI_AGENT,
     AGENT_CONTROL_CENTER,
+    FREEFALL,
     SECURITY,
     SYSTEM_TELEMETRY,
     PLUGINS,

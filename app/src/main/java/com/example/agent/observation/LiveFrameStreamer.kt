@@ -57,6 +57,21 @@ object LiveFrameStreamer {
     @Volatile
     private var activeSensitivePackage: Boolean = false
 
+    @Volatile
+    private var lastAccessibilityFingerprint: String = ""
+
+    fun updateAccessibilityFingerprint(axFingerprint: String): Boolean {
+        val clean = axFingerprint.trim()
+        val unchanged = clean.isNotEmpty() && clean == lastAccessibilityFingerprint
+        lastAccessibilityFingerprint = clean
+        return !unchanged
+    }
+
+    fun isScreenRegionUnchanged(axFingerprint: String): Boolean {
+        val clean = axFingerprint.trim()
+        return clean.isNotEmpty() && clean == lastAccessibilityFingerprint
+    }
+
     fun setSamplingMode(mode: FrameSamplingMode) {
         _metrics.value = _metrics.value.copy(samplingMode = mode)
     }
@@ -162,6 +177,7 @@ object LiveFrameStreamer {
         lastEmitAttemptAtMs = 0L
         lastAcceptedFingerprint = ""
         activeSensitivePackage = false
+        lastAccessibilityFingerprint = ""
         _latestFrame.value = null
         _metrics.value = LiveFrameMetrics()
     }

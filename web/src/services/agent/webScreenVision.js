@@ -21,6 +21,7 @@ export function createScreenCaptureGate({ minIntervalMs = 1200 } = {}) {
   let stopped = false;
   let lastCaptureMs = 0;
   let lastSignature = '';
+  let lastStructureHash = '';
   const metrics = {
     streaming: false,
     paused: false,
@@ -59,6 +60,7 @@ export function createScreenCaptureGate({ minIntervalMs = 1200 } = {}) {
       metrics.paused = false;
       metrics.pausedSensitive = false;
       lastSignature = '';
+      lastStructureHash = '';
     },
     canCapture(meta = {}, nowMs = Date.now()) {
       if (stopped || !metrics.streaming) {
@@ -78,6 +80,13 @@ export function createScreenCaptureGate({ minIntervalMs = 1200 } = {}) {
       metrics.lastPauseReason = null;
       if (nowMs - lastCaptureMs < minIntervalMs) {
         return { allowed: false, reason: 'throttled', sensitive: false };
+      }
+      if (meta.skipIfUnchangedStructure && meta.structureHash && meta.structureHash === lastStructureHash) {
+        metrics.framesDeduplicated += 1;
+        return { allowed: false, reason: 'dom_unchanged', sensitive: false };
+      }
+      if (meta.structureHash) {
+        lastStructureHash = String(meta.structureHash);
       }
       return { allowed: true, reason: null, sensitive: false };
     },

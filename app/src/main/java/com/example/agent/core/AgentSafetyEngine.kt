@@ -23,7 +23,7 @@ object PromptInjectionFence {
     )
 
     private val OTP_PATTERN = Regex("(?i)\\b(?:otp|one[- ]time\\s+pass(?:word|code)|verification\\s+code|2fa|auth\\s+code)\\b[^\\n]{0,28}\\b\\d{4,8}\\b")
-    private val STANDALONE_SECRET_PATTERN = Regex("(?i)\\b(?:password|passwd|pin\\s*code|upi\\s*pin|atm\\s*pin|mpin|secret\\s*key)\\s*[:=]?\\s*\\S+")
+    private val STANDALONE_SECRET_PATTERN = Regex("(?i)\\b(?:password|passwd|pin\\s*code|upi\\s*pin|atm\\s*pin|mpin|secret\\s*key)\\s*[:=]?\\s*\\S+|\\bpin\\s*[:=]\\s*\\S+")
     private val CVV_PATTERN = Regex("(?i)\\b(?:cvv|cvc|security\\s+code)\\s*[:=]?\\s*\\d{3,4}\\b")
     private val CARD_NUMBER_PATTERN = Regex("\\b(?:\\d{4}[\\s-]){3}\\d{4}\\b|\\b\\d{13,19}\\b")
     private val IFSC_PATTERN = Regex("\\b[A-Z]{4}0[A-Z0-9]{6}\\b")

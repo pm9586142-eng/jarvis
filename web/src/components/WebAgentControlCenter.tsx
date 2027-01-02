@@ -56,6 +56,17 @@ import {
   WebToolDescriptor,
   WebToolLogEntry,
 } from '../services/agent/webToolRegistry.js';
+import {
+  InstantCommandResult,
+  parseInstantCommand,
+} from '../services/agent/instantCommandGrammar.js';
+import {
+  buildWebReadinessSnapshot,
+  createSixClockTelemetry,
+  evaluateTypedDecision,
+  loadScopedNotes,
+  saveScopedNote,
+} from '../services/agent/agentDiagnostics.js';
 
 const SAMPLE_PROMPTS = [
   'Open Wikipedia and search for autonomous agents',
@@ -128,6 +139,19 @@ export const WebAgentControlCenter: React.FC = () => {
   const [tools, setTools] = useState<WebToolDescriptor[]>(() => toolRegistryRef.current.listTools());
   const [toolLogs, setToolLogs] = useState<WebToolLogEntry[]>([]);
   const [mcpStatus, setMcpStatus] = useState<string>('Backend MCP not probed yet.');
+  const [mcpServerCount, setMcpServerCount] = useState<number>(0);
+
+  // Freefall v0.5.0 upgrades: fast grammar repeat, six-clock telemetry, screen AI analysis, Laila TTS, scoped notes
+  const lastInstantRef = useRef<{ cmd: InstantCommandResult; atMs: number } | null>(null);
+  const telemetryRef = useRef(createSixClockTelemetry(80));
+  const [telemetryCount, setTelemetryCount] = useState<number>(0);
+  const [screenAnalysis, setScreenAnalysis] = useState<string | null>(null);
+  const [analyzingScreen, setAnalyzingScreen] = useState<boolean>(false);
+  const [guideHint, setGuideHint] = useState<string | null>(null);
+  const [scopedNotes, setScopedNotes] = useState<Record<string, string>>(() => loadScopedNotes());
+  const [noteDraft, setNoteDraft] = useState<string>('');
+  const [showReadiness, setShowReadiness] = useState<boolean>(false);
+  const activeAudioRef = useRef<HTMLAudioElement | null>(null);
 
   const stopRequestedRef = useRef(false);
   const pausedRef = useRef(false);
@@ -154,6 +178,7 @@ export const WebAgentControlCenter: React.FC = () => {
         servers?: Array<{ id: string; name: string; status: string; discoveredTools?: Array<{ name: string; description?: string }> }>;
       };
       const servers = Array.isArray(data?.servers) ? data.servers : [];
+      setMcpServerCount(servers.length);
       let totalDiscovered = 0;
       for (const s of servers) {
         totalDiscovered += toolRegistryRef.current.registerMcpTools(s.id, s.discoveredTools || []);
@@ -213,12 +238,88 @@ export const WebAgentControlCenter: React.FC = () => {
     }
   };
 
-  const handleVoiceBargeIn = () => {
+  const stopLailaAudio = useCallback(() => {
     try {
+      activeAudioRef.current?.pause();
+      activeAudioRef.current = null;
       window.speechSynthesis?.cancel();
     } catch {
-      // ignore speech cancellation errors
+      // ignore cancellation errors
     }
+  }, []);
+
+  const speakWithLaila = useCallback(async (text: string) => {
+    const clean = text.trim().slice(0, 320);
+    if (!clean) return;
+    stopLailaAudio();
+    try {
+      const resp = await fetch('/api/tts/synthesize', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          text: clean,
+          bcp47Lang: voiceLang,
+          femaleVoiceEnabled: true,
+          autoDetectLanguage: true,
+          stylePreset: 'laila_soft',
+          voiceName: 'Laila',
+          responseFormat: 'mp3',
+        }),
+      });
+      if (!resp.ok) return;
+      const contentType = resp.headers.get('content-type') || '';
+      if (!contentType.includes('audio')) return;
+      const blob = await resp.blob();
+      const url = URL.createObjectURL(blob);
+      const audio = new Audio(url);
+      activeAudioRef.current = audio;
+      audio.onended = () => URL.revokeObjectURL(url);
+      audio.onerror = () => URL.revokeObjectURL(url);
+      await audio.play().catch(() => URL.revokeObjectURL(url));
+    } catch {
+      // TTS backend optional when offline
+    }
+  }, [stopLailaAudio, voiceLang]);
+
+  const handleAnalyzeLiveScreen = async () => {
+    if (!lastScreenFrame?.dataUrl || screenMetrics.pausedSensitive) return;
+    setAnalyzingScreen(true);
+    setScreenAnalysis(null);
+    const t0 = Date.now();
+    try {
+      const base64 = lastScreenFrame.dataUrl.replace(/^data:image\/[^;]+;base64,/, '');
+      const resp = await fetch('/api/vision', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          imageBase64: base64,
+          mimeType: 'image/jpeg',
+          mode: 'diagram',
+          question: 'Summarize the visible UI, key text, and next safe action.',
+        }),
+      });
+      if (!resp.ok) {
+        setScreenAnalysis(`Vision endpoint returned HTTP ${resp.status}.`);
+        return;
+      }
+      const data = await resp.json() as { text?: string; analysis?: string; error?: string };
+      const summary = (data.text || data.analysis || data.error || 'No analysis returned.').trim();
+      setScreenAnalysis(summary);
+      telemetryRef.current.record({
+        actionId: `vision_${Date.now().toString(36)}`,
+        actionKind: 'VISION_ANALYZE',
+        inferenceMs: Date.now() - t0,
+      });
+      setTelemetryCount(telemetryRef.current.snapshot().length);
+    } catch {
+      setScreenAnalysis('Vision backend unreachable right now.');
+    } finally {
+      setAnalyzingScreen(false);
+    }
+  };
+
+  const handleVoiceBargeIn = () => {
+    stopLailaAudio();
     if (voiceListening) {
       speechRecRef.current?.stop();
       setVoiceListening(false);
@@ -303,6 +404,46 @@ export const WebAgentControlCenter: React.FC = () => {
       const cleanCmd = rawCmd.trim();
       if (!cleanCmd) return;
 
+      const decision = evaluateTypedDecision({
+        userUtterance: cleanCmd,
+        currentDomHash: observation?.structureHash || '',
+      });
+      if (!decision.isForAgent) {
+        setResultSummary(decision.reason);
+        return;
+      }
+      const instant = parseInstantCommand(cleanCmd, {
+        lastCommand: lastInstantRef.current?.cmd || null,
+        lastCommandAtMs: lastInstantRef.current?.atMs || 0,
+      });
+      if (instant?.kind === 'CLEAR_OVERLAY') {
+        setGuideHint(null);
+        setResultSummary('Overlay hint cleared.');
+        return;
+      }
+      if (instant?.kind === 'POINT_HINT') {
+        setGuideHint(`Guide: highlight "${instant.argument}"`);
+        setResultSummary(`Guide hint set for "${instant.argument}".`);
+        lastInstantRef.current = { cmd: instant, atMs: Date.now() };
+        return;
+      }
+      if (instant?.kind === 'STOP') {
+        stopRequestedRef.current = true;
+        stopLailaAudio();
+        setTaskStatus('CANCELLED');
+        setResultSummary('Stopped by instant command.');
+        return;
+      }
+      if (instant?.kind === 'PAUSE') {
+        pausedRef.current = true;
+        setTaskStatus('PAUSED');
+        setResultSummary('Paused by instant command.');
+        return;
+      }
+      if (instant) {
+        lastInstantRef.current = { cmd: instant, atMs: Date.now() };
+      }
+
       stopRequestedRef.current = false;
       pausedRef.current = false;
 
@@ -315,7 +456,8 @@ export const WebAgentControlCenter: React.FC = () => {
       const status = await extensionBridgeClient.getStatus();
       setExtStatus(status);
 
-      const plan = buildWebAgentPlan(cleanCmd, observation);
+      const effectivePlanCmd = instant?.repeatedFromPrevious ? instant.label : cleanCmd;
+      const plan = buildWebAgentPlan(effectivePlanCmd, observation);
       setSteps(plan.steps);
 
       if (plan.blocked) {
@@ -452,6 +594,12 @@ export const WebAgentControlCenter: React.FC = () => {
         const verification = verifyBrowserStep(step, outcome as unknown as Record<string, unknown>, curObs, afterObs);
         curObs = afterObs || curObs;
         const durationMs = Date.now() - t0;
+        telemetryRef.current.record({
+          actionId: step.id,
+          actionKind: step.type,
+          dispatchMs: durationMs,
+        });
+        setTelemetryCount(telemetryRef.current.snapshot().length);
 
         if (!outcome.ok) {
           updatedSteps[i] = {
@@ -534,8 +682,11 @@ export const WebAgentControlCenter: React.FC = () => {
       });
       setCloudSynced(saved.synced || cloudSynced);
       setHistory((prev) => mergeAgentTaskLists([saved.record], prev));
+      if (finalStatus === 'SUCCEEDED' && summary) {
+        void speakWithLaila(summary);
+      }
     },
-    [activeTabId, cloudSynced, observation]
+    [activeTabId, cloudSynced, observation, speakWithLaila, stopLailaAudio]
   );
 
   const handleEmergencyStop = async () => {
@@ -546,7 +697,7 @@ export const WebAgentControlCenter: React.FC = () => {
     screenHandleRef.current = null;
     try {
       speechRecRef.current?.abort();
-      window.speechSynthesis?.cancel();
+      stopLailaAudio();
     } catch {
       // ignore cancellation errors
     }
@@ -914,11 +1065,26 @@ export const WebAgentControlCenter: React.FC = () => {
             <p className="text-[10px] text-rose-300">{screenError}</p>
           )}
           {lastScreenFrame ? (
-            <img
-              src={lastScreenFrame.dataUrl}
-              alt="Privacy-gated live browser screen preview"
-              className="w-full h-24 object-cover rounded-lg border border-slate-800"
-            />
+            <div className="space-y-1.5">
+              <img
+                src={lastScreenFrame.dataUrl}
+                alt="Privacy-gated live browser screen preview"
+                className="w-full h-24 object-cover rounded-lg border border-slate-800"
+              />
+              <button
+                type="button"
+                disabled={analyzingScreen || screenMetrics.pausedSensitive}
+                onClick={handleAnalyzeLiveScreen}
+                className="w-full px-2 py-1 rounded-md bg-cyan-500/15 border border-cyan-400/40 font-mono-hud text-[9px] text-cyan-200 disabled:opacity-40 cursor-pointer"
+              >
+                {analyzingScreen ? 'Analyzing via /api/vision...' : 'Analyze Frame (AI Vision)'}
+              </button>
+              {screenAnalysis && (
+                <p className="text-[10px] text-slate-300 bg-slate-900/70 border border-slate-800 rounded p-1.5 max-h-20 overflow-y-auto">
+                  {screenAnalysis}
+                </p>
+              )}
+            </div>
           ) : (
             <p className="text-[10px] text-slate-500">
               Uses browser <code className="text-cyan-200">getDisplayMedia()</code> with pre-encode privacy gating for passwords, OTPs, banking, and messaging sites.
@@ -1005,8 +1171,75 @@ export const WebAgentControlCenter: React.FC = () => {
           ) : (
             <p className="text-[10px] text-slate-500">No interrupted task checkpoints stored.</p>
           )}
+          <div className="pt-1 border-t border-slate-800/80 flex items-center justify-between gap-2">
+            <span className="font-mono-hud text-[9px] text-slate-400">
+              Traces: {telemetryCount}
+            </span>
+            <button
+              type="button"
+              onClick={() => setShowReadiness((prev) => !prev)}
+              className="px-2 py-0.5 rounded bg-slate-900 border border-slate-700 font-mono-hud text-[9px] text-cyan-200 cursor-pointer"
+            >
+              {showReadiness ? 'Hide Doctor' : 'Doctor / Notes'}
+            </button>
+          </div>
+          {guideHint && (
+            <p className="text-[10px] text-emerald-300 bg-emerald-500/10 border border-emerald-400/40 rounded px-2 py-1">
+              {guideHint}
+            </p>
+          )}
         </div>
       </div>
+
+      {showReadiness && (
+        <div className="p-3.5 rounded-xl bg-[#040812] border border-cyan-500/30 grid grid-cols-1 lg:grid-cols-2 gap-3">
+          <div className="space-y-1.5">
+            <h3 className="font-mono-hud text-[10px] font-bold text-cyan-300">READINESS DOCTOR (NO KEYS EXPOSED)</h3>
+            {buildWebReadinessSnapshot({
+              extensionConnected: extStatus.connected,
+              authorizedDomains: extStatus.authorizedDomains.length,
+              screenShareActive: screenMetrics.streaming,
+              voiceSupported: typeof window !== 'undefined' && ('SpeechRecognition' in window || 'webkitSpeechRecognition' in window),
+              mcpServersLoaded: mcpServerCount,
+            }).checks.map((c) => (
+              <div key={c.id} className="text-[10px] flex items-start justify-between gap-2 border-b border-slate-900 pb-1">
+                <span className="text-slate-200 font-semibold">{c.label}</span>
+                <span className={c.ok ? 'text-emerald-300 text-right' : 'text-amber-300 text-right'}>{c.detail}</span>
+              </div>
+            ))}
+          </div>
+          <div className="space-y-1.5">
+            <h3 className="font-mono-hud text-[10px] font-bold text-sky-300">
+              PER-SITE SCOPED NOTE ({observation?.hostname || extStatus.activeDomain || 'global'})
+            </h3>
+            <div className="flex gap-1.5">
+              <input
+                type="text"
+                value={noteDraft}
+                onChange={(e) => setNoteDraft(e.target.value)}
+                placeholder="Preference only (never bypasses safety)..."
+                className="flex-1 bg-slate-950 border border-slate-700 rounded px-2 py-1 text-[10px] text-slate-100"
+              />
+              <button
+                type="button"
+                onClick={() => {
+                  const host = observation?.hostname || extStatus.activeDomain || 'global';
+                  setScopedNotes(saveScopedNote(host, noteDraft));
+                  setNoteDraft('');
+                }}
+                className="px-2.5 py-1 rounded bg-sky-500/20 border border-sky-400/50 font-mono-hud text-[9px] text-sky-200 cursor-pointer"
+              >
+                Save
+              </button>
+            </div>
+            {Object.entries(scopedNotes).slice(0, 4).map(([host, val]) => (
+              <p key={host} className="text-[10px] text-slate-400 truncate">
+                <strong className="text-slate-200">{host}:</strong> {val}
+              </p>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* Cross-Platform History (WEB + ANDROID) */}
       <div className="p-3.5 rounded-xl bg-[#040812] border border-slate-800 space-y-2">

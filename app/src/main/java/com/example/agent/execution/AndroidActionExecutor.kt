@@ -281,8 +281,14 @@ class AndroidActionExecutor(
             }
 
             AgentActionType.TYPE_TEXT -> {
-                val res = phoneActionExecutor.inputText(action.parameters["text"].orEmpty())
-                AgentExecutionOutcome(res.ok, res.message, code = res.code, missingPermission = res.missingPermission)
+                val rawText = action.parameters["text"].orEmpty()
+                val res = phoneActionExecutor.inputText(rawText)
+                val safeMsg = if (res.ok) {
+                    "Entered ${com.example.agent.core.AgentDecisionEngine.formatTypedTextLog(rawText, action.targetLabel.orEmpty())}"
+                } else {
+                    res.message
+                }
+                AgentExecutionOutcome(res.ok, safeMsg, code = res.code, missingPermission = res.missingPermission)
             }
 
             AgentActionType.SCROLL -> {

@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
   Activity,
+  ArrowRight,
   Bot,
   Brain,
   Calendar,
@@ -14,6 +15,7 @@ import {
   Command,
   Cpu,
   Database,
+  Eye,
   FileText,
   Globe,
   ListTodo,
@@ -1155,6 +1157,32 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             variant="cosmic"
           />
 
+          {/* 4b2. DEDICATED FREEFALL MODULE CARD */}
+          <button
+            type="button"
+            data-testid="home-freefall-card"
+            onClick={() => onNavigate('freefall', { navKey: 'freefall' })}
+            className="w-full max-w-2xl rounded-2xl hud-panel-interactive border border-cyan-400/50 hover:border-[#00E5FF] bg-[#061327]/85 px-4 py-3.5 flex items-center justify-between gap-3 text-left cursor-pointer transition-colors"
+          >
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="w-10 h-10 rounded-full bg-cyan-500/15 border border-cyan-400/50 flex items-center justify-center shrink-0">
+                <Eye className="w-5 h-5 text-[#00E5FF]" />
+              </div>
+              <div className="min-w-0">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className="font-mono-hud text-xs font-bold text-slate-100 tracking-wider">FREEFALL</span>
+                  <span className="font-mono-hud text-[9px] px-1.5 py-0.5 rounded bg-cyan-500/15 border border-cyan-400/45 text-cyan-200">
+                    GUIDE FIRST
+                  </span>
+                </div>
+                <p className="text-[11px] text-slate-400 truncate">
+                  Live visual guidance, privacy-gated screen vision, instant commands &amp; local export
+                </p>
+              </div>
+            </div>
+            <ArrowRight className="w-4 h-4 text-[#00E5FF] shrink-0" />
+          </button>
+
           {/* 4c. COLLAPSIBLE INTERACTIVE HUD TELEMETRY PANELS */}
           <div className="w-full max-w-5xl space-y-2.5 pt-1">
             <div className="flex items-center justify-center">
@@ -2073,6 +2101,21 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             onUpdateQuickActions={handleQuickActionsChange}
             variant="classic"
           />
+          <button
+            type="button"
+            data-testid="home-freefall-card-classic"
+            onClick={() => onNavigate('freefall', { navKey: 'freefall' })}
+            className="w-full rounded-xl bg-[#070F20] border border-cyan-400/45 hover:border-cyan-300 px-4 py-3 flex items-center justify-between gap-3 text-left cursor-pointer transition-colors"
+          >
+            <div className="flex items-center gap-2.5 min-w-0">
+              <Eye className="w-4 h-4 text-cyan-300 shrink-0" />
+              <div className="min-w-0">
+                <span className="font-mono-hud text-xs font-bold text-cyan-200">FREEFALL • GUIDE FIRST</span>
+                <p className="text-[11px] text-slate-400 truncate">Live screen guidance, Readiness Doctor &amp; local JSON/JSONL export</p>
+              </div>
+            </div>
+            <ArrowRight className="w-4 h-4 text-cyan-300 shrink-0" />
+          </button>
           {actionToast && (
             <div
               role="status"

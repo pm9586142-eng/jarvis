@@ -61,6 +61,7 @@ import androidx.compose.material.icons.filled.TaskAlt
 import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material.icons.filled.TravelExplore
 import androidx.compose.material.icons.filled.ViewInAr
+import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -136,6 +137,7 @@ fun CommandCenterDrawerContent(
         listOf(
             CommandDrawerEntry("Home", Icons.Default.Home, ScreenDestination.DASHBOARD, "drawer_command_center"),
             CommandDrawerEntry("Agent Control", Icons.Default.RocketLaunch, ScreenDestination.AGENT_CONTROL_CENTER, "drawer_agent_control"),
+            CommandDrawerEntry("Freefall", Icons.Default.Visibility, ScreenDestination.FREEFALL, "drawer_freefall"),
             CommandDrawerEntry("AI Chat", Icons.AutoMirrored.Filled.Chat, ScreenDestination.CHAT, "drawer_ai_core"),
             CommandDrawerEntry("AM AI Messages", Icons.AutoMirrored.Filled.Chat, ScreenDestination.MESSAGES, "drawer_am_ai_messages"),
             CommandDrawerEntry("Voice Assistant", Icons.Default.Mic, ScreenDestination.VOICE_HUD, "drawer_voice"),
