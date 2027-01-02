@@ -28,7 +28,7 @@ const PATTERNS = [
 const REPEAT_RE = /^(?:again|do\s+it\s+again|a\s+little\s+more|more|same\s+again|phir\s+se|thoda\s+aur|और\s*थोड़ा|फिर\s*से)$/i;
 const OPEN_URL_RE = /^(?:open|visit|go\s+to)\s+(https?:\/\/\S+)$/i;
 const OPEN_APP_RE = /^(?:open|launch|start)\s+([a-zA-Z0-9][a-zA-Z0-9\s._-]{1,40})$/i;
-const OPEN_APP_HI_RE = /^([a-zA-Z0-9\u0900-\u097F][a-zA-Z0-9\u0900-\u097F\s._-]{1,40})\s+(?:kholo|khol|open\s+karo|खोलो)$/i;
+const OPEN_APP_HI_RE = /^([\p{L}\p{N}][\p{L}\p{N}\p{M}\s._-]{1,40})\s+(?:kholo|khol|open\s+karo|खोलो)$/iu;
 const POINT_RE = /^(?:point\s+(?:at|to)|highlight|circle|arrow|show\s+me\s+where)\s+(.{2,60})$/i;
 
 export function parseInstantCommand(rawInput, { lastCommand = null, lastCommandAtMs = 0, nowMs = Date.now() } = {}) {
